@@ -219,6 +219,10 @@ tbody tr:hover td{background:#fcfcfd}
 .vr-mui{align-self:center;color:#98a2b3;font-size:20px}
 @media(max-width:600px){.vaora{grid-template-columns:1fr}.vr-mui{display:none}}
 .tat{background:#fffaeb;border:1px solid #fedf89;border-radius:10px;padding:8px 12px;font-size:13.5px;color:#93370d;margin:0 0 10px}
+.nx{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:18px 0 8px;padding:9px 12px;border-radius:10px;background:#f9fafb;border:1px solid var(--line)}
+.nx .chip{font-size:11.5px;font-weight:800;letter-spacing:.04em;padding:2px 8px;border-radius:6px;color:#fff}
+.chip.nhap{background:#2e90fa}.chip.xuat{background:var(--accent)}.chip.tien{background:#7a5af8}
+.nx b{font-size:14.5px}.nx .m{font-size:12.5px;flex-basis:100%}
 .cho-lam{background:#f9fafb;border:1px dashed #d0d5dd;border-radius:12px;padding:14px;color:#475467;font-size:14px}
 .xem-them{width:100%;background:#fff;border:1px dashed #d0d5dd;font-size:13px;padding:8px}
 /* Gantt */
@@ -1360,6 +1364,7 @@ function vePA(body){
   if(!PA.data){body.append(mk('div','m','Đang đọc phương án cắt…'));return;}
   const D=PA.data,dsP=D.phieu.slice().sort((a,b)=>(a.trangThai==='cho_cat'?0:1)-(b.trangThai==='cho_cat'?0:1)||b.id-a.id);
   body.append(mk('div','note','Lập phương án cắt trước khi đặt vải và trước khi cắt. Mỗi bàn: tỉ lệ size × số lớp. Máy kiểm lệch so với số đặt gốc (mỗi màu ±'+(D.cauHinh.lechMauPct??'—')+'%, mỗi size ±'+(D.cauHinh.lechSizePct??'—')+'% hoặc '+(D.cauHinh.lechSizeCai??'—')+' cái). Máy tính tìm ra chưa có nghĩa là chắc chắn cắt được: người giác sơ đồ phải xác nhận.'));
+  body.append(dauNX('nhap','Nhập: số đặt gốc, hồ sơ kỹ thuật, vải, bàn cắt','Tự lấy từ phiếu đặt, Hồ sơ kỹ thuật và cấu hình bàn cắt; không phải gõ lại.'),dauNX('xuat','Xuất: phương án đã duyệt','→ phiếu cắt (3. Cắt), nhu cầu vải và NPL (2. Vải, NPL), dự toán tiền vải.'));
   const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
   const lP=mk('label','','Phiếu đặt'),sP=mk('select');sP.append(new Option('— chọn phiếu đặt —',''));
   for(const p of dsP)sP.append(new Option(p.ma+' · '+tenLo(p.dot||'')+(p.soPdh?' · '+p.soPdh:'')+(p.trangThai==='cho_cat'?' (chờ cắt)':''),String(p.id)));
@@ -1473,6 +1478,7 @@ function veVai(body){
   const D=VA.data;
   const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
   if(VA.msg)body.append(mk('div','msg '+VA.msg.k,VA.msg.t));
+  body.append(dauNX('nhap','Nhập vải về','Theo phiếu đặt vải: cân từng cây, số hóa đơn, ảnh bill (các phiếu đặt bên dưới, nút Ghi vải về).'),dauNX('xuat','Xuất vải cho cắt','Xuất các cây vải cho từng lô cắt, vải dư nhập lại kho (bước 2, chưa có).'));
   const cho=D.dat.filter(d=>d.tien_do.some(t=>t.thieu_cay>0)),tre=cho.filter(d=>d.tien_do.some(t=>t.ngay_tre>0));
   const cards=$('cards');const kpi=(v,l,bad)=>{const k=mk('div','kpi'+(bad?' bad':''));k.append(mk('b','',num(v)),mk('span','',l));cards.append(k);};
   kpi(cho.length,'phiếu vải chờ về');kpi(tre.length,'phiếu vải trễ hẹn',tre.length>0);kpi(D.vai.filter(v=>v.trang_thai==='can_xac_nhan').length,'mã vải cần xác nhận số');
@@ -1641,39 +1647,50 @@ function veGC(d,body){
   if(h.chi_phi_lo!=null)body.append(mk('div','','Chi phí đã ghi cho lô: '+num(Math.round(h.chi_phi_lo))+' đ'));
   /* nút */
   const nut=mk('div','loc');
-  const n=(ten,f)=>{const b=mk('button','',ten);b.type='button';b.onclick=()=>{GC.form=f();GC.msg=null;ve();};nut.append(b);};
+  const n=(ten,f,hang)=>{const b=mk('button','',ten);b.type='button';b.onclick=()=>{GC.form=f();GC.msg=null;ve();};(hang||nut).append(b);};
   const dongTu=(cot)=>cat.map(x=>Object.assign({mau:x.mau,size:x.size},Object.fromEntries(cot.map(c=>[c,'']))));
   const buoc=S.tab,cdBuoc=CD_BUOC[buoc]||null;
   /* tự điền từ đầu ra khâu trước: may lấy số in đạt (chưa in thì số cắt); QC lấy số may trả về */
   const datTu=ks=>{const m={};for(const g of (h.gia_cong||[]).filter(g=>ks.includes(g.cong_doan)))for(const x of g.nhan)for(const y of x.dong){const k=y.mau+'|'+(y.size||'');m[k]=(m[k]||0)+y.so_nhan-(ks===CD_BUOC.gc?0:y.so_loi);}return m;};
   const inDat=datTu(CD_BUOC.in),mayVe=datTu(CD_BUOC.gc);
   const tuMap=(m,x)=>{const k=x.mau+'|'+(x.size||'');return k in m?String(m[k]):'';};
-  if(cdBuoc)n(buoc==='in'?'Giao in, thêu':'Giao gia công (may…)',()=>({loai:'giao',cong_doan:cdBuoc[0],don_vi:'',ngay_giao:homNay(),hen_tra:'',dong:cat.map(x=>({mau:x.mau,size:x.size,so:buoc==='gc'&&Object.keys(inDat).length?tuMap(inDat,x):String(x.so_cat)}))}));
-  if(buoc==='qc')n('Ghi kiểm hàng, đóng gói',()=>({loai:'qc',ngay:homNay(),nguoi_kiem:'',dong:dongTu(['dat','loi','tra_sua','thieu','dong_goi','ly_do']).map(x=>Object.assign(x,{dat:tuMap(mayVe,x)}))}));
-  n('Ghi chi phí',()=>({loai:'cp',loai_cp:buoc==='in'?'in':buoc==='gc'?'may':'khac',so_tien:'',ngay:homNay(),doi_tac:'',so_hoa_don:'',chung_tu:''}));
-  body.append(nut);
-  if(GC.form&&GC.form.loai!=='nhan')body.append(formGC(h,cat));
-  /* các lần giao gia công */
+  const formO=loai=>{if(GC.form&&GC.form.loai===loai)body.append(formGC(h,cat));};
   const dsGC=cdBuoc?h.gia_cong.filter(g=>cdBuoc.includes(g.cong_doan)):[];
-  if(cdBuoc)body.append(mk('div','sec',(buoc==='in'?'Các lần giao in, thêu':'Các lần giao gia công')+' ('+dsGC.length+')'));
-  if(cdBuoc&&!dsGC.length)body.append(mk('div','m','Chưa giao lần nào.'));
-  if(dsGC.length){
+  if(cdBuoc){
+    /* XUẤT: giao đi đơn vị in, thêu hoặc may */
+    const tenDi=buoc==='in'?'in, thêu':'may (gia công)';
+    body.append(dauNX('xuat','Xuất đi '+tenDi,'Phiếu giao: số điền sẵn từ đầu ra khâu trước, sửa theo số thực giao. Đã giao '+num(dsGC.reduce((a,g)=>a+g.dong.reduce((b,x)=>b+x.so_giao,0),0))+' cái, '+dsGC.length+' lần.'));
+    const h1=mk('div','loc');n(buoc==='in'?'+ Phiếu giao in, thêu':'+ Phiếu giao may',()=>({loai:'giao',cong_doan:cdBuoc[0],don_vi:'',ngay_giao:homNay(),hen_tra:'',dong:cat.map(x=>({mau:x.mau,size:x.size,so:buoc==='gc'&&Object.keys(inDat).length?tuMap(inDat,x):String(x.so_cat)}))}),h1);
+    body.append(h1);formO('giao');
+    /* NHẬP: hàng về từ đơn vị in, thêu hoặc may */
+    body.append(dauNX('nhap','Nhập hàng '+(buoc==='in'?'in, thêu':'may')+' về','Ghi từng lần về theo phiếu giao: số nhận (gồm cả lỗi) và số lỗi.'));
+    if(!dsGC.length)body.append(mk('div','m','Chưa giao lần nào nên chưa có gì để nhập về.'));
     for(const g of dsGC){const c=mk('div','card'),dd=mk('div','d'),top=mk('div','top');
       const giao=g.dong.reduce((a,x)=>a+x.so_giao,0),nhan=g.nhan.reduce((a,x)=>a+x.dong.reduce((b,y)=>b+y.so_nhan,0),0);
       top.append(mk('span','code',TEN_CD[g.cong_doan]+' · '+g.don_vi),mk('span',nhan>=giao?'ok':g.hen_tra&&g.hen_tra<homNay()?'late':'amber',nhan>=giao?'Đã về đủ':'Còn '+num(giao-nhan)+(g.hen_tra?' · hẹn '+day(g.hen_tra,true):'')));
       dd.append(top,mk('div','m','Giao '+day(g.ngay_giao,true)+': '+num(giao)+' cái'+(g.so_phieu?' · phiếu '+g.so_phieu:'')));
       for(const x of g.nhan)dd.append(mk('div','m','Về '+day(x.ngay,true)+': '+num(x.dong.reduce((a,y)=>a+y.so_nhan,0))+' cái, lỗi '+num(x.dong.reduce((a,y)=>a+y.so_loi,0))));
       const w2=mk('div','loc');
-      const bN=mk('button','primary','Ghi nhận về');bN.type='button';bN.onclick=()=>{GC.form={loai:'nhan',gia_cong_id:g.id,ngay:homNay(),dong:g.dong.map(x=>({mau:x.mau,size:x.size,nhan:'',loi:''}))};GC.msg=null;ve();};w2.append(bN);
+      const bN=mk('button','primary','+ Phiếu nhập về');bN.type='button';bN.onclick=()=>{GC.form={loai:'nhan',gia_cong_id:g.id,ngay:homNay(),dong:g.dong.map(x=>({mau:x.mau,size:x.size,nhan:'',loi:''}))};GC.msg=null;ve();};w2.append(bN);
       if(!g.nhan.length){const bH=mk('button','','Hủy lần giao');bH.type='button';bH.onclick=async()=>{const l=prompt('Lý do hủy?');if(!l||l.trim().length<3)return;if(await guiGC({action:'s4_huy',bang:'giao',id:g.id,ly_do:l})){GC.msg={k:'ok',t:'Đã hủy.'};GC.data=null;taiGC();}};w2.append(bH);}
       for(const x of g.nhan){const bH=mk('button','','Hủy lần về '+day(x.ngay,true));bH.type='button';bH.onclick=async()=>{const l=prompt('Lý do hủy lần nhận?');if(!l||l.trim().length<3)return;if(await guiGC({action:'s4_huy',bang:'nhan',id:x.id,ly_do:l})){GC.msg={k:'ok',t:'Đã hủy.'};GC.data=null;taiGC();}};w2.append(bH);}
-      dd.append(w2);if(GC.form&&GC.form.loai==='nhan'&&GC.form.gia_cong_id===g.id)dd.append(formGC(h,cat));c.append(dd);body.append(c);}}
-  if(buoc==='qc')body.append(mk('div','sec','Các lần kiểm hàng, đóng gói ('+h.qc.length+')'));
-  if(buoc==='qc'&&!h.qc.length)body.append(mk('div','m','Chưa kiểm lần nào.'));
-  if(buoc==='qc'&&h.qc.length){for(const q of h.qc){const t=k=>q.dong.reduce((a,x)=>a+x[k],0);const x=mk('div','top');
-    x.append(mk('span','',day(q.ngay,true)+(q.nguoi_kiem?' · '+q.nguoi_kiem:'')+': đạt '+num(t('so_dat'))+' · lỗi '+num(t('so_loi'))+' · trả sửa '+num(t('so_tra_sua'))+' · thiếu '+num(t('so_thieu'))+' · đóng gói '+num(t('so_dong_goi'))));
-    const bH=mk('button','','Hủy');bH.type='button';bH.onclick=async()=>{const l=prompt('Lý do hủy?');if(!l||l.trim().length<3)return;if(await guiGC({action:'s4_huy',bang:'qc',id:q.id,ly_do:l})){GC.msg={k:'ok',t:'Đã hủy.'};GC.data=null;taiGC();}};x.append(bH);body.append(x);}}
-  if(h.chi_phi.length){body.append(mk('div','sec','Chi phí ('+h.chi_phi.length+')'));for(const c of h.chi_phi){const x=mk('div','top');
+      dd.append(w2);if(GC.form&&GC.form.loai==='nhan'&&GC.form.gia_cong_id===g.id)dd.append(formGC(h,cat));c.append(dd);body.append(c);}
+  }
+  if(buoc==='qc'){
+    /* NHẬP: thực nhận từ may (tự lấy) */
+    body.append(dauNX('nhap','Nhập hàng may trả về (thực nhận)',sk.may?'Đơn vị may đã trả '+num(sk.may.ve)+' cái (lỗi '+num(sk.may.loi)+'). Số này điền sẵn vào cột Đạt khi ghi kiểm.':'Chưa có lần may trả về nào (ghi ở 5. Gia công). Ghi kiểm lúc này là làm tắt.'));
+    /* XUẤT: kiểm, đóng gói xong → giao Magickids */
+    body.append(dauNX('xuat','Xuất: hàng đã kiểm, đóng gói','Ghi đạt, lỗi, trả sửa, thiếu, đã đóng gói theo màu × size. Số đóng gói là đầu vào của 7. Giao Magickids.'));
+    const h2=mk('div','loc');n('+ Phiếu kiểm, đóng gói',()=>({loai:'qc',ngay:homNay(),nguoi_kiem:'',dong:dongTu(['dat','loi','tra_sua','thieu','dong_goi','ly_do']).map(x=>Object.assign(x,{dat:tuMap(mayVe,x)}))}),h2);body.append(h2);formO('qc');
+    if(!h.qc.length)body.append(mk('div','m','Chưa kiểm lần nào.'));
+    for(const q of h.qc){const t=k=>q.dong.reduce((a,x)=>a+x[k],0);const x=mk('div','top');
+      x.append(mk('span','',day(q.ngay,true)+(q.nguoi_kiem?' · '+q.nguoi_kiem:'')+': đạt '+num(t('so_dat'))+' · lỗi '+num(t('so_loi'))+' · trả sửa '+num(t('so_tra_sua'))+' · thiếu '+num(t('so_thieu'))+' · đóng gói '+num(t('so_dong_goi'))));
+      const bH=mk('button','','Hủy');bH.type='button';bH.onclick=async()=>{const l=prompt('Lý do hủy?');if(!l||l.trim().length<3)return;if(await guiGC({action:'s4_huy',bang:'qc',id:q.id,ly_do:l})){GC.msg={k:'ok',t:'Đã hủy.'};GC.data=null;taiGC();}};x.append(bH);body.append(x);}
+  }
+  /* TIỀN của khâu */
+  body.append(dauNX('tien','Chi phí, hóa đơn','Oanh ghi. Chi phí thực của xưởng (cắt, may, in) chờ anh thống nhất với anh Dũng.'));
+  const h3=mk('div','loc');n('+ Ghi chi phí',()=>({loai:'cp',loai_cp:buoc==='in'?'in':buoc==='gc'?'may':'khac',so_tien:'',ngay:homNay(),doi_tac:'',so_hoa_don:'',chung_tu:''}),h3);body.append(h3);formO('cp');
+  if(h.chi_phi.length){for(const c of h.chi_phi){const x=mk('div','top');
     x.append(mk('span','',day(c.ngay,true)+' · '+TEN_CP[c.loai]+(c.doi_tac?' · '+c.doi_tac:'')+(c.so_hoa_don?' · HĐ '+c.so_hoa_don:'')+': '+num(Math.round(c.so_tien))+' đ'));
     const bH=mk('button','','Hủy');bH.type='button';bH.onclick=async()=>{const l=prompt('Lý do hủy?');if(!l||l.trim().length<3)return;if(await guiGC({action:'s4_huy',bang:'chi_phi',id:c.id,ly_do:l})){GC.msg={k:'ok',t:'Đã hủy.'};GC.data=null;taiGC();}};x.append(bH);body.append(x);}}
 }
@@ -2122,6 +2139,8 @@ function chuoiLo(h,dang){
     o('7. Giao Magickids','tra',s.giao||null,''),o('Kho đếm','kho',s.kho||null,s.giao&&s.kho&&s.kho!==s.giao?'lệch '+(s.kho-s.giao>0?'+':'')+num(s.kho-s.giao):'')];
   ds.forEach((b,i)=>{if(i)w.append(mk('span','ck-mui','→'));w.append(b);});return w;
 }
+/* tiêu đề khối NHẬP / XUẤT / TIỀN của một khâu */
+function dauNX(loai,tieuDe,moTa){const w=mk('div','nx');w.append(mk('span','chip '+loai,loai==='nhap'?'NHẬP':loai==='xuat'?'XUẤT':'TIỀN'),mk('b','',tieuDe));if(moTa)w.append(mk('span','m',moTa));return w;}
 function oVaoRa(vao,ra){
   const w=mk('div','vaora'),hop=(lop,x,ten)=>{const b=mk('div','vr '+lop);b.append(mk('span','vr-ten',ten+' '+x[0]),mk('b','',x[1]));if(x[2])b.append(mk('span','m',x[2]));return b;};
   w.append(hop('vao',vao,'Đầu vào'),mk('span','vr-mui','→'),hop('ra',ra,'Đầu ra'));return w;
@@ -2197,6 +2216,7 @@ function veCongNo(body){
 function veCat(d,body){
   const cho=d.don.filter(p=>p.choCat>0).sort((a,b)=>String(a.duKienCat||'9')<String(b.duKienCat||'9')?-1:1);
   body.append(oVaoRa(['từ 1. Phương án cắt',num(cho.reduce((a,p)=>a+p.choCat,0)),cho.length+' phiếu chờ cắt (số đặt; phương án đã duyệt: chưa có)'],['sang 4. In, thêu / 5. May',num(d.los.reduce((a,x)=>a+(x.soCat||0),0)),'tổng đã cắt của '+d.los.length+' lô']));
+  body.append(dauNX('nhap','Nhập vải cho bàn cắt','Chọn các cây vải đã dùng cho lô và cân vải dư theo mã vải, màu; máy tính kg đã dùng và hao hụt (làm ở bước 2, chưa có).'));
   body.append(mk('div','sec','Đơn chờ cắt ('+cho.length+')'));
   if(!cho.length)body.append(mk('div','m','Không có đơn chờ cắt.'));
   else{const tb=mk('table'),bd=mk('tbody'),hr=mk('tr');for(const h of ['Đơn','Đặt','Chờ cắt','Dự kiến cắt'])hr.append(mk('th',h==='Đơn'||h==='Dự kiến cắt'?'':'num',h));const th=mk('thead');th.append(hr);
@@ -2204,17 +2224,18 @@ function veCat(d,body){
     tb.append(th,bd);const w=mk('div','scroll');w.append(tb);body.append(w);}
   const daCat=d.los.filter(x=>x.ngayCat).sort((a,b)=>a.ngayCat<b.ngayCat?1:-1).slice(0,8);
   if(daCat.length){body.append(mk('div','sec','Lô cắt gần đây'));for(const x of daCat)body.append(mk('div','m',day(x.ngayCat,true)+' · '+x.ma+' · '+tenLo(x.lo)+' · cắt '+num(x.soCat)));}
-  body.append(mk('div','sec','Nhập phiếu cắt'));
+  body.append(dauNX('xuat','Xuất: phiếu cắt (thành phẩm cắt)','Số cắt thực tế theo màu × size của lô; là đầu vào của 4. In, thêu hoặc 5. May. Thợ cắt gửi ảnh phiếu qua Zalo, chị Hiền xác nhận.'));
   veNhap(d,body,'cat');
 }
 /* bước 7: Trả hàng, phiếu xuất kho — nhập phiếu đóng gói giao Magickids, các đợt trả gần đây */
 function veTraHang(d,body){
   {const giao=d.los.reduce((a,x)=>a+(x.daGiao||0),0),kho=d.los.reduce((a,x)=>a+(x.khoDem||0),0);
    body.append(oVaoRa(['từ 6. QC, đóng gói','chưa ghi','QC chưa có số: đang lấy thẳng số xưởng giao'],['sang Kho Magickids',num(kho),'kho đếm / xưởng giao '+num(giao)]));}
+  body.append(dauNX('xuat','Xuất kho giao Magickids','Phiếu xuất từng chuyến theo màu × size (đầu vào: số đã đóng gói ở 6. QC).'));
   veNhap(d,body,'giao');
   const dot=[];for(const x of d.los)for(const v of (x.lanVe||[]))dot.push({x,v});
   dot.sort((a,b)=>a.v.ngay<b.v.ngay?1:a.v.ngay>b.v.ngay?-1:0);
-  body.append(mk('div','sec','Các đợt xưởng trả gần đây'));
+  body.append(dauNX('nhap','Kho Magickids nhập (kiểm nhận)','Kho đếm lại từng chuyến; lệch với số xưởng giao thì vào Đối chiếu lệch.'));
   if(!dot.length){body.append(mk('div','m','Chưa có đợt trả nào.'));return;}
   const tb=mk('table'),bd=mk('tbody'),hr=mk('tr');for(const h of ['Ngày','Lô','Xưởng trả','Kho đếm'])hr.append(mk('th',h==='Ngày'||h==='Lô'?'':'num',h));const th=mk('thead');th.append(hr);
   for(const {x,v} of dot.slice(0,20)){const r=mk('tr');r.append(mk('td','',day(v.ngay,true)),mk('td','',x.ma+' · '+tenLo(x.lo)),mk('td','num',num(v.giao)),mk('td','num'+(v.choDem?' hot':''),v.choDem&&!v.khoDem?'chờ đếm':num(v.khoDem)));bd.append(r);}
