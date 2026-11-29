@@ -198,6 +198,29 @@ table.t td.z{color:#b6bcc6}
 </style>
 </head>
 <body data-mode="DH">
+<dialog id="dlgDoiMk" style="max-width:380px;width:92vw">
+  <h3 style="margin-top:0">Đổi mật khẩu</h3>
+  <label for="dmTdn" style="display:block;margin:8px 0 4px">Tên đăng nhập</label>
+  <input id="dmTdn" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" style="width:100%;box-sizing:border-box">
+  <label for="dmCu" style="display:block;margin:8px 0 4px">Mật khẩu cũ</label>
+  <input id="dmCu" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box">
+  <label for="dmMoi" style="display:block;margin:8px 0 4px">Mật khẩu mới (ít nhất 8 ký tự)</label>
+  <input id="dmMoi" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box">
+  <label for="dmMoi2" style="display:block;margin:8px 0 4px">Nhập lại mật khẩu mới</label>
+  <input id="dmMoi2" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box">
+  <div id="dmMsg" style="margin:10px 0;font-weight:600"></div>
+  <div><button id="dmOk" type="button" class="primary">Đổi mật khẩu</button> <button id="dmDong" type="button">Đóng</button></div>
+</dialog>
+<dialog id="dlgDn" style="max-width:380px;width:92vw">
+  <h3 style="margin-top:0">Đăng nhập để xem từ xa</h3>
+  <label for="dnTdn" style="display:block;margin:8px 0 4px">Tên đăng nhập</label>
+  <input id="dnTdn" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" style="width:100%;box-sizing:border-box">
+  <label for="dnMk" style="display:block;margin:8px 0 4px">Mật khẩu</label>
+  <input id="dnMk" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box">
+  <div class="hint">Dùng mã truy cập cũ: bỏ trống tên đăng nhập, dán mã vào ô mật khẩu.</div>
+  <div id="dnMsg" style="margin:10px 0;font-weight:600;color:#b91c1c"></div>
+  <div><button id="dnOk" type="button" class="primary">Đăng nhập</button> <button id="dnDong" type="button">Đóng</button></div>
+</dialog>
 
 <header>
   <h1>Magickids · Quay đóng hàng</h1>
@@ -438,6 +461,7 @@ table.t td.z{color:#b6bcc6}
     <div><button id="btnRemote" disabled>Xem từ xa (không cần thư mục, không mở được video)</button></div>
     <div id="gateMsg"></div>
     <div class="hint" id="gateDung"></div>
+    <div id="gateTam" hidden style="margin-top:6px;font-weight:700;color:#b45309;cursor:pointer">Đang dùng mật khẩu tạm, nên đổi: bấm vào đây.</div>
     <div><button id="btnPickDir" hidden>Chọn thư mục khác để lưu video</button></div>
     <div class="hint">Lần đầu sẽ hỏi thư mục lưu video và quyền dùng camera. Các lần sau chỉ cần bấm nút này.</div>
   </div>
@@ -467,7 +491,10 @@ table.t td.z{color:#b6bcc6}
     <label for="sMk">Đăng nhập dịch vụ</label>
     <div>
       <div id="sDung" class="hint"></div>
-      <input id="sMk" type="password" placeholder="Mật khẩu riêng" autocomplete="current-password" style="width:200px"> <button id="btnLogin" type="button">Đăng nhập</button> <button id="btnLogout" type="button" hidden>Đăng xuất</button>
+      <div id="sTam" hidden style="margin:4px 0;font-weight:700;color:#b45309">Đang dùng mật khẩu tạm, nên đổi: bấm "Đổi mật khẩu".</div>
+      <input id="sTdn" placeholder="Tên đăng nhập" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:160px">
+      <input id="sMk" type="password" placeholder="Mật khẩu" autocomplete="current-password" style="width:160px"> <button id="btnLogin" type="button">Đăng nhập</button>
+      <button id="btnDoiMk" type="button" hidden>Đổi mật khẩu</button> <button id="btnLogout" type="button" hidden>Đăng xuất</button>
       <div class="hint"><a href="#" id="sCuLink">Dùng mã truy cập cũ</a></div>
     </div>
     <label for="sKey" id="sKeyLbl" hidden>Mã truy cập dịch vụ (cũ)</label>
@@ -1542,10 +1569,11 @@ async function api(params,timeout){
 const checkOn=()=>TEST||!!(S.settings.apiUrl&&S.settings.apiKey);
 /* mã truy cập giữ thêm một bản ở localStorage: có điện thoại không giữ được bộ nhớ chính (IndexedDB) giữa các lần mở */
 const keyLS={get(){try{return localStorage.getItem('mkKhoKey')||'';}catch(e){return '';}},set(v){try{if(v)localStorage.setItem('mkKhoKey',v);else localStorage.removeItem('mkKhoKey');}catch(e){}}};
-/* đăng nhập bằng mật khẩu riêng (anh Tùng chốt 30/11/2026): máy chủ trả vé có tên người, vé thay chỗ mã truy cập (apiKey) nên mọi lời gọi cũ giữ nguyên */
+/* đăng nhập bằng tên đăng nhập + mật khẩu (anh Tùng chốt 30/11/2026): máy chủ trả vé có tên người, vé thay chỗ mã truy cập (apiKey) nên mọi lời gọi cũ giữ nguyên.
+   Bỏ trống tên đăng nhập và dán mã truy cập cũ vào ô mật khẩu thì vẫn vào được khi Magickids chưa tắt mã chung. */
 function tenVe(v){const m=/^v2\.kho\.([A-Za-z0-9_-]+)\./.exec(v||'');if(!m)return '';try{return new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)));}catch(e){return '';}}
-async function dangNhapKho(mk,apiUrl){
-  const r=await fetch(new URL('/api/dang-nhap',apiUrl),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({app:'kho',mat_khau:mk})});
+async function dangNhapKho(tdn,mk,apiUrl){
+  const r=await fetch(new URL('/api/dang-nhap',apiUrl),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({app:'kho',ten_dang_nhap:tdn,mat_khau:mk})});
   let b=null;try{b=await r.json();}catch(e){}
   if(r.status!==200||!b||!b.ok||!b.ve){const e=new Error(b&&b.error||('HTTP '+r.status));e.status=r.status;throw e;}
   return b;
@@ -1553,12 +1581,15 @@ async function dangNhapKho(mk,apiUrl){
 function hienNguoiKho(){
   const k=S.settings&&S.settings.apiKey||'',t=tenVe(k);
   const txt=t?'Đang dùng: '+t:(k?'Đang dùng mã truy cập chung (máy chủ chưa biết ai).':'Chưa đăng nhập.');
+  const tam=!!(t&&S.settings.apiTam);
   if($('gateDung'))$('gateDung').textContent=k?txt:'';
-  if($('sDung')){$('sDung').textContent=txt;$('btnLogout').hidden=!k;}
+  if($('gateTam'))$('gateTam').hidden=!tam;
+  if($('sDung')){$('sDung').textContent=txt;$('btnLogout').hidden=!k;$('btnDoiMk').hidden=!t;$('sTam').hidden=!tam;}
 }
-async function luuKhoaKho(v){
+/* v: vé hoặc mã; b: kết quả đăng nhập (tên đăng nhập, còn mật khẩu tạm) để nhắc đổi mật khẩu */
+async function luuKhoaKho(v,b,tdn){
   const truoc=S.settings.apiKey||'';
-  S.settings=Object.assign({},S.settings,{apiKey:v});keyLS.set(v);$('sKey').value=v;
+  S.settings=Object.assign({},S.settings,{apiKey:v,apiTam:!!(b&&b.can_doi_mk)},tdn?{apiTdn:tdn.toLowerCase()}:{});keyLS.set(v);$('sKey').value=v;
   try{await kvSet('settings',S.settings);}catch(e){}
   hienNguoiKho();
   if(!truoc&&v&&!S.catalog.size)loadCatalog();
@@ -2625,13 +2656,10 @@ async function startRemote(){
   const msg=$('gateMsg');msg.textContent='';
   try{
     if(!checkOn()){
-      const k=prompt('Nhập mật khẩu riêng (hoặc mã truy cập cũ) để xem từ xa:');
-      if(!k||!k.trim())return;
-      let ve=k.trim();
-      try{ve=(await dangNhapKho(ve,S.settings.apiUrl)).ve;}
-      catch(e){if(e.status!==404){msg.textContent='Chưa đăng nhập được: '+(e.status?e.message:'không kết nối được máy chủ')+'.';return;}}  /* 404: máy chủ cũ chưa có đăng nhập, dùng như mã */
-      S.settings=Object.assign({},S.settings,{apiKey:ve});
-      try{await kvSet('settings',S.settings);}catch(e){}
+      /* chưa đăng nhập: mở hộp đăng nhập, đăng nhập xong hộp gọi lại startRemote */
+      $('dnTdn').value=S.settings.apiTdn||'';$('dnMk').value='';$('dnMsg').textContent='';
+      $('dlgDn').showModal();$($('dnTdn').value?'dnMk':'dnTdn').focus();
+      return;
     }
     msg.textContent='Đang tải sổ video từ máy chủ…';
     S.remote=true;
@@ -4002,7 +4030,7 @@ async function openSettings(){
   const sq=$('sQual');sq.textContent='';
   for(const k of Object.keys(QUAL)){const o=document.createElement('option');o.value=k;o.textContent=QUAL[k].label;sq.append(o);}
   sq.value=S.settings.quality;$('sMax').value=S.settings.maxMin;$('sDel').value=S.settings.autoDelDays;$('sDelH').value=S.settings.hoanDelDays|0;
-  $('sApi').value=S.settings.apiUrl||'';$('sKey').value=S.settings.apiKey||'';$('sMk').value='';hienNguoiKho();
+  $('sApi').value=S.settings.apiUrl||'';$('sKey').value=S.settings.apiKey||'';$('sMk').value='';$('sTdn').value=S.settings.apiTdn||'';hienNguoiKho();
   const sc=$('sCam');sc.textContent='';
   const o0=document.createElement('option');o0.value='';o0.textContent='Tự chọn';sc.append(o0);
   const s2=$('sCam2');s2.textContent='';
@@ -4198,13 +4226,55 @@ $('btnStop').onclick=stopRec;
 $('btnSet').onclick=openSettings;$('btnSetClose').onclick=()=>$('dlgSet').close();$('btnSetSave').onclick=saveSettings;
 $('btnDir').onclick=chooseDir;$('btnRescan').onclick=rescan;$('btnCsv').onclick=exportCsv;
 $('btnLogin').onclick=async()=>{
-  const mk=$('sMk').value.trim(),api=$('sApi').value.trim()||S.settings.apiUrl;if(!mk){$('sMk').focus();return;}
+  const tdn=$('sTdn').value.trim(),mk=$('sMk').value.trim(),api=$('sApi').value.trim()||S.settings.apiUrl;if(!mk){$('sMk').focus();return;}
   $('btnLogin').disabled=true;$('sDung').textContent='Đang đăng nhập…';
-  try{const b=await dangNhapKho(mk,api);$('sMk').value='';await luuKhoaKho(b.ve);banner(b.ten?'Đã đăng nhập: '+b.ten+'.':'Đã vào bằng mã truy cập chung.','ok');}
+  try{const b=await dangNhapKho(tdn,mk,api);$('sMk').value='';await luuKhoaKho(b.ve,b,tdn);
+    banner(b.ten?'Đã đăng nhập: '+b.ten+'.'+(b.can_doi_mk?' Đang dùng mật khẩu tạm, nên đổi (Cài đặt → Đổi mật khẩu).':''):'Đã vào bằng mã truy cập chung.',b.can_doi_mk?'warn':'ok');}
   catch(e){$('sDung').textContent='Chưa đăng nhập được: '+(e.status?e.message:'không kết nối được máy chủ ('+(e.message||e.name)+')')+'.';}
   finally{$('btnLogin').disabled=false;}
 };
 $('sMk').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('btnLogin').click();}});
+$('sTdn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('sMk').focus();}});
+/* ---------- đổi mật khẩu (giống nhau ở /kho, /quan-ly-kho, /xuong): mật khẩu mới ít nhất 8 ký tự, khác mật khẩu cũ ---------- */
+function moDoiMk(tdn){
+  for(const id of ['dmCu','dmMoi','dmMoi2'])document.getElementById(id).value='';
+  document.getElementById('dmTdn').value=tdn||'';document.getElementById('dmMsg').textContent='';
+  document.getElementById('dlgDoiMk').showModal();document.getElementById(tdn?'dmCu':'dmTdn').focus();
+}
+async function guiDoiMk(url,app,xong){
+  const g=id=>document.getElementById(id),m=g('dmMsg'),bao=(t,mau)=>{m.style.color=mau||'#b91c1c';m.textContent=t;};
+  const tdn=g('dmTdn').value.trim(),cu=g('dmCu').value,moi=g('dmMoi').value;
+  if(!tdn||!cu.trim())return bao('Nhập tên đăng nhập và mật khẩu cũ.');
+  if(moi.trim().length<8)return bao('Mật khẩu mới phải có ít nhất 8 ký tự.');
+  if(moi!==g('dmMoi2').value)return bao('Hai lần nhập mật khẩu mới không giống nhau.');
+  if(moi.trim()===cu.trim())return bao('Mật khẩu mới phải khác mật khẩu cũ.');
+  g('dmOk').disabled=true;bao('Đang đổi…','inherit');
+  try{
+    const r=await fetch(url,{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app,ten_dang_nhap:tdn,mat_khau_cu:cu,mat_khau_moi:moi})});
+    let b=null;try{b=await r.json();}catch(e){}
+    if(r.status!==200||!b||!b.ok||!b.ve)return bao(b&&b.error||'Máy chủ báo lỗi '+r.status+'.');
+    for(const id of ['dmCu','dmMoi','dmMoi2'])g(id).value='';
+    await xong(b,tdn.toLowerCase());
+    bao('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.','#15803d');
+  }catch(e){bao('Không kết nối được máy chủ. Thử lại.');}
+  finally{g('dmOk').disabled=false;}
+}
+document.getElementById('dmDong').onclick=()=>document.getElementById('dlgDoiMk').close();
+$('btnDoiMk').onclick=$('gateTam').onclick=()=>moDoiMk(S.settings.apiTdn||'');
+$('dmOk').onclick=()=>guiDoiMk(new URL('/api/doi-mat-khau',$('sApi').value.trim()||S.settings.apiUrl).href,'kho',(b,tdn)=>luuKhoaKho(b.ve,b,tdn));
+$('dnDong').onclick=()=>$('dlgDn').close();
+$('dnMk').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('dnOk').click();}});
+$('dnTdn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('dnMk').focus();}});
+$('dnOk').onclick=async()=>{
+  const tdn=$('dnTdn').value.trim(),mk=$('dnMk').value.trim();if(!mk){$('dnMk').focus();return;}
+  $('dnOk').disabled=true;$('dnMsg').textContent='';
+  try{
+    let b=null;
+    try{b=await dangNhapKho(tdn,mk,S.settings.apiUrl);}
+    catch(e){if(e.status!==404||tdn){$('dnMsg').textContent='Chưa đăng nhập được: '+(e.status?e.message:'không kết nối được máy chủ')+'.';return;}}  /* 404: máy chủ cũ chưa có đăng nhập, dùng như mã */
+    await luuKhoaKho(b?b.ve:mk,b,tdn);$('dlgDn').close();startRemote();
+  }finally{$('dnOk').disabled=false;}
+};
 $('btnLogout').onclick=async()=>{if(!confirm('Đăng xuất dịch vụ trên máy này? Video và hàng chờ gửi vẫn giữ trên máy; chưa đăng nhập lại thì chưa tra được đơn.'))return;await luuKhoaKho('');};
 $('sCuLink').onclick=e=>{e.preventDefault();const an=!$('sKey').hidden;$('sKey').hidden=an;$('sKeyLbl').hidden=an;if(!an)$('sKey').focus();};
 $('sKey').oninput=()=>{const t=tenVe($('sKey').value);$('sDung').textContent=t?'Đang dùng: '+t:($('sKey').value?'Mã truy cập chung (bấm Lưu để dùng).':'Chưa đăng nhập.');};

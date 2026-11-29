@@ -1,19 +1,21 @@
 /**
- * Tạo câu lệnh SQL đặt (hoặc đặt lại) mật khẩu riêng cho người dùng trang kho / xưởng (bảng tai_khoan_app, migration 0047).
+ * Tạo câu lệnh SQL cấp tài khoản (hoặc đặt lại mật khẩu tạm) cho trang kho / xưởng (bảng tai_khoan_app, migration 0047 + 0048).
  *
  *   Đưa danh sách JSON vào STDIN, nhận SQL ở STDOUT:
- *     npx tsx scripts/dat-mat-khau.ts < mat-khau.json > dat-mat-khau.sql
- *   mat-khau.json: [{ "app": "kho", "ten": "Tên người", "mat_khau": "..." }, { "app": "xuong", "ten": "...", "mat_khau": "...", "bat": true }]
- *   Rồi dán dat-mat-khau.sql vào Supabase → SQL Editor và chạy.
+ *     npx tsx scripts/dat-mat-khau.ts < tai-khoan.json > dat-mat-khau.sql
+ *   tai-khoan.json: [{ "app": "kho", "ten": "Tên hiển thị", "ten_dang_nhap": "tendangnhap", "mat_khau": "<mật khẩu tạm>" }, …]
+ *   (thêm "bat": false để khóa người đó). Mọi người có thể dùng chung một mật khẩu tạm; người dùng tự đổi sau khi đăng nhập.
+ *   Rồi chạy dat-mat-khau.sql trên Supabase (SQL không có begin/commit: công cụ chạy tự bọc giao dịch).
  *
+ * Mỗi dòng: upsert theo (app, ten), đặt ten_dang_nhap, mk_hash và doi_mk_luc = null (bắt đổi lại mật khẩu tạm).
  * SQL chỉ có chuỗi băm scrypt, KHÔNG có mật khẩu. File JSON chứa mật khẩu thật: để NGOÀI repo (repo công khai) và xóa sau khi chạy.
- * Mật khẩu tối thiểu 6 ký tự; hai người cùng app không được trùng mật khẩu (không biết ai đăng nhập).
  */
-import { bamMatKhau, laApp, MK_TOI_DA, MK_TOI_THIEU } from "../src/lib/tai-khoan";
+import { bamMatKhau, chuanTenDangNhap, laApp, MK_TOI_DA, MK_TOI_THIEU } from "../src/lib/tai-khoan";
 
 export interface Dong {
   app: string;
   ten: string;
+  ten_dang_nhap: string;
   mat_khau: string;
   bat?: boolean;
 }
@@ -22,35 +24,40 @@ const sql = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /** Kiểm danh sách; trả lỗi (tiếng Việt, không chứa mật khẩu) hoặc danh sách đã chuẩn hóa. */
 export function kiemDanhSach(v: unknown): { ok: true; rows: Dong[] } | { ok: false; loi: string[] } {
-  if (!Array.isArray(v) || !v.length) return { ok: false, loi: ["Cần một mảng JSON [{ app, ten, mat_khau }]"] };
+  if (!Array.isArray(v) || !v.length) return { ok: false, loi: ["Cần một mảng JSON [{ app, ten, ten_dang_nhap, mat_khau }]"] };
   const loi: string[] = [];
   const rows: Dong[] = [];
-  const daCo = new Map<string, number>();
+  const tenDaCo = new Map<string, number>();
+  const tdnDaCo = new Map<string, number>();
   v.forEach((x: any, i) => {
     const so = `Dòng ${i + 1}`;
     const ten = typeof x?.ten === "string" ? x.ten.replace(/\s+/g, " ").trim() : "";
+    const tdn = chuanTenDangNhap(x?.ten_dang_nhap);
     const mk = typeof x?.mat_khau === "string" ? x.mat_khau.trim() : "";
     if (!laApp(x?.app)) return void loi.push(`${so}: app phải là "kho" hoặc "xuong"`);
     if (!ten || ten.length > 60) return void loi.push(`${so}: tên phải có 1 đến 60 ký tự`);
+    if (!tdn) return void loi.push(`${so} (${ten}): tên đăng nhập phải có 1 đến 40 ký tự, không có khoảng trắng`);
     if (mk.length < MK_TOI_THIEU || mk.length > MK_TOI_DA) return void loi.push(`${so} (${ten}): mật khẩu phải có ít nhất ${MK_TOI_THIEU} ký tự`);
-    const k = `${x.app}|${mk}`;
-    if (daCo.has(k)) return void loi.push(`${so} (${ten}): trùng mật khẩu với dòng ${daCo.get(k)! + 1} cùng app`);
-    daCo.set(k, i);
-    rows.push({ app: x.app, ten, mat_khau: mk, bat: x?.bat !== false });
+    const kTen = `${x.app}|${ten}`;
+    const kTdn = `${x.app}|${tdn}`;
+    if (tenDaCo.has(kTen)) return void loi.push(`${so} (${ten}): trùng tên với dòng ${tenDaCo.get(kTen)! + 1} cùng app`);
+    if (tdnDaCo.has(kTdn)) return void loi.push(`${so} (${ten}): trùng tên đăng nhập với dòng ${tdnDaCo.get(kTdn)! + 1} cùng app`);
+    tenDaCo.set(kTen, i);
+    tdnDaCo.set(kTdn, i);
+    rows.push({ app: x.app, ten, ten_dang_nhap: tdn, mat_khau: mk, bat: x?.bat !== false });
   });
   return loi.length ? { ok: false, loi } : { ok: true, rows };
 }
 
 export async function taoSql(rows: Dong[]): Promise<string> {
-  const out = ["-- Đặt mật khẩu riêng (scripts/dat-mat-khau.ts). Chỉ có chuỗi băm, không có mật khẩu.", "begin;"];
+  const out = ["-- Cấp tài khoản / đặt lại mật khẩu tạm (scripts/dat-mat-khau.ts). Chỉ có chuỗi băm, không có mật khẩu."];
   for (const r of rows) {
     const h = await bamMatKhau(r.mat_khau);
     out.push(
-      `insert into tai_khoan_app (app, ten, mk_hash, bat) values (${sql(r.app)}, ${sql(r.ten)}, ${sql(h)}, ${r.bat !== false})` +
-        ` on conflict (app, ten) do update set mk_hash = excluded.mk_hash, bat = excluded.bat, cap_nhat = now();`,
+      `insert into tai_khoan_app (app, ten, ten_dang_nhap, mk_hash, bat, doi_mk_luc) values (${sql(r.app)}, ${sql(r.ten)}, ${sql(r.ten_dang_nhap)}, ${sql(h)}, ${r.bat !== false}, null)` +
+        ` on conflict (app, ten) do update set ten_dang_nhap = excluded.ten_dang_nhap, mk_hash = excluded.mk_hash, bat = excluded.bat, doi_mk_luc = null, cap_nhat = now();`,
     );
   }
-  out.push("commit;");
   return out.join("\n") + "\n";
 }
 

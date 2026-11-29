@@ -137,21 +137,39 @@ table.nhap button{padding:4px 10px}
 </style>
 </head>
 <body>
+<dialog id="dlgDoiMk" style="max-width:380px;width:92vw">
+  <h3 style="margin-top:0">Đổi mật khẩu</h3>
+  <label for="dmTdn" style="display:block;margin:8px 0 4px">Tên đăng nhập</label>
+  <input id="dmTdn" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" style="width:100%;box-sizing:border-box">
+  <label for="dmCu" style="display:block;margin:8px 0 4px">Mật khẩu cũ</label>
+  <input id="dmCu" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box">
+  <label for="dmMoi" style="display:block;margin:8px 0 4px">Mật khẩu mới (ít nhất 8 ký tự)</label>
+  <input id="dmMoi" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box">
+  <label for="dmMoi2" style="display:block;margin:8px 0 4px">Nhập lại mật khẩu mới</label>
+  <input id="dmMoi2" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box">
+  <div id="dmMsg" style="margin:10px 0;font-weight:600"></div>
+  <div><button id="dmOk" type="button" class="primary">Đổi mật khẩu</button> <button id="dmDong" type="button">Đóng</button></div>
+</dialog>
 <header>
   <h1>Magickids · Hàng xưởng</h1>
   <button id="btnReload" type="button">Tải lại</button>
   <span class="dung" id="dangDung" hidden></span>
+  <button id="btnDoiMk" type="button" hidden>Đổi mật khẩu</button>
   <button id="btnKey" type="button">Đăng xuất</button>
 </header>
+<div class="thu" id="tamBar" hidden style="cursor:pointer">Đang dùng mật khẩu tạm, nên đổi: bấm vào đây hoặc nút "Đổi mật khẩu".</div>
 <div class="thu" id="thuBar" hidden>Bản chạy thử: số liệu giả, lưu thử chỉ nằm trong máy này, không gửi lên máy chủ.</div>
 
 <div id="gate" hidden>
   <h2>Đăng nhập</h2>
-  <div class="m">Nhập mật khẩu riêng của mình (Magickids đặt cho từng người). Mật khẩu chung hoặc mã truy cập cũ vẫn dùng được trong thời gian chuyển. Máy nhớ đăng nhập 60 ngày.</div>
+  <div class="m" id="gateHint">Nhập tên đăng nhập và mật khẩu Magickids cấp cho mình. Máy nhớ đăng nhập 60 ngày.</div>
+  <div id="tdnO"><label for="tdnIn">Tên đăng nhập</label>
+  <input id="tdnIn" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
   <label for="keyIn">Mật khẩu</label>
   <input id="keyIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">
   <div class="msg err" id="gateMsg"></div>
   <button class="primary" id="keyOk" type="button">Đăng nhập</button>
+  <div class="m" style="margin-top:12px"><a href="#" id="maCuLink">Dùng mã truy cập cũ</a></div>
 </div>
 
 <main id="app" hidden>
@@ -327,7 +345,8 @@ const loiMang=e=>e&&e.name==='AbortError'?'quá thời gian chờ':'không kết
 
 function hoiMa(msg){
   $('app').hidden=true;$('gate').hidden=false;$('gateMsg').textContent=msg||'';$('keyIn').value='';
-  try{$('keyIn').focus();}catch(e){}
+  if(!$('tdnO').hidden&&!$('tdnIn').value)$('tdnIn').value=store.get('mk_xuong_tdn');
+  try{$(!$('tdnO').hidden&&!$('tdnIn').value?'tdnIn':'keyIn').focus();}catch(e){}
 }
 async function tai(){
   if(S.busy)return;
@@ -1680,24 +1699,65 @@ function veNhap(d,body){
 for(const b of $('tabs').children)b.onclick=()=>{S.tab=b.dataset.t;S.saved=null;PH.xem=false;ve();};
 $('btnReload').onclick=()=>{S.saved=null;tai();};
 /* người đang dùng (đăng nhập bằng mật khẩu riêng); mã chung thì không có tên */
-function hienNguoi(){const t=THU?'':store.get('mk_xuong_dung');$('dangDung').hidden=!t;$('dangDung').textContent=t?'Đang dùng: '+t:'';}
-$('btnKey').onclick=()=>{if(THU)return;S.key='';store.set('mk_xuong_key','');store.set('mk_xuong_dung','');hienNguoi();S.data=null;hoiMa('');};
+/* ---------- đổi mật khẩu (giống nhau ở /kho, /quan-ly-kho, /xuong): mật khẩu mới ít nhất 8 ký tự, khác mật khẩu cũ ---------- */
+function moDoiMk(tdn){
+  for(const id of ['dmCu','dmMoi','dmMoi2'])document.getElementById(id).value='';
+  document.getElementById('dmTdn').value=tdn||'';document.getElementById('dmMsg').textContent='';
+  document.getElementById('dlgDoiMk').showModal();document.getElementById(tdn?'dmCu':'dmTdn').focus();
+}
+async function guiDoiMk(url,app,xong){
+  const g=id=>document.getElementById(id),m=g('dmMsg'),bao=(t,mau)=>{m.style.color=mau||'#b91c1c';m.textContent=t;};
+  const tdn=g('dmTdn').value.trim(),cu=g('dmCu').value,moi=g('dmMoi').value;
+  if(!tdn||!cu.trim())return bao('Nhập tên đăng nhập và mật khẩu cũ.');
+  if(moi.trim().length<8)return bao('Mật khẩu mới phải có ít nhất 8 ký tự.');
+  if(moi!==g('dmMoi2').value)return bao('Hai lần nhập mật khẩu mới không giống nhau.');
+  if(moi.trim()===cu.trim())return bao('Mật khẩu mới phải khác mật khẩu cũ.');
+  g('dmOk').disabled=true;bao('Đang đổi…','inherit');
+  try{
+    const r=await fetch(url,{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app,ten_dang_nhap:tdn,mat_khau_cu:cu,mat_khau_moi:moi})});
+    let b=null;try{b=await r.json();}catch(e){}
+    if(r.status!==200||!b||!b.ok||!b.ve)return bao(b&&b.error||'Máy chủ báo lỗi '+r.status+'.');
+    for(const id of ['dmCu','dmMoi','dmMoi2'])g(id).value='';
+    await xong(b,tdn.toLowerCase());
+    bao('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.','#15803d');
+  }catch(e){bao('Không kết nối được máy chủ. Thử lại.');}
+  finally{g('dmOk').disabled=false;}
+}
+document.getElementById('dmDong').onclick=()=>document.getElementById('dlgDoiMk').close();
+function hienNguoi(){
+  const t=THU?'':store.get('mk_xuong_dung');$('dangDung').hidden=!t;$('dangDung').textContent=t?'Đang dùng: '+t:'';
+  $('btnDoiMk').hidden=!t;$('tamBar').hidden=!t||!store.get('mk_xuong_tam');
+}
+$('btnKey').onclick=()=>{if(THU)return;S.key='';store.set('mk_xuong_key','');store.set('mk_xuong_dung','');store.set('mk_xuong_tam','');hienNguoi();S.data=null;hoiMa('');};
+$('btnDoiMk').onclick=$('tamBar').onclick=()=>moDoiMk(store.get('mk_xuong_tdn'));
+$('dmOk').onclick=()=>guiDoiMk('/api/doi-mat-khau','xuong',b=>{
+  S.key=b.ve;store.set('mk_xuong_key',b.ve);store.set('mk_xuong_tam','');
+  if(b.ten){store.set('mk_xuong_dung',b.ten);S.ten=b.ten;store.set('mk_xuong_ten',b.ten);}hienNguoi();
+});
+/* mã chung cũ: bỏ trống tên đăng nhập, gõ mã vào ô mật khẩu (chỉ dùng được khi Magickids chưa tắt mã chung) */
+$('maCuLink').onclick=e=>{e.preventDefault();const cu=!$('tdnO').hidden;$('tdnO').hidden=cu;if(cu)$('tdnIn').value='';
+  $('maCuLink').textContent=cu?'Đăng nhập bằng tên đăng nhập':'Dùng mã truy cập cũ';
+  $('gateHint').textContent=cu?'Gõ mật khẩu chung hoặc mã truy cập cũ (chỉ dùng được khi Magickids chưa tắt mã chung).':'Nhập tên đăng nhập và mật khẩu Magickids cấp cho mình. Máy nhớ đăng nhập 60 ngày.';
+  $('gateMsg').textContent='';$(cu?'keyIn':'tdnIn').focus();};
 $('keyOk').onclick=async()=>{
-  const k=$('keyIn').value.trim(),nut=$('keyOk'),tb=$('gateMsg');
+  const k=$('keyIn').value.trim(),tdn=$('tdnO').hidden?'':$('tdnIn').value.trim(),nut=$('keyOk'),tb=$('gateMsg');
+  if(!$('tdnO').hidden&&!tdn){tb.textContent='Chưa nhập tên đăng nhập.';return;}
   if(!k){tb.textContent='Chưa nhập mật khẩu.';return;}
   nut.disabled=true;tb.className='msg m';tb.textContent='Đang đăng nhập…';
   try{
-    const r=await fetch('/api/dang-nhap',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app:'xuong',mat_khau:k})});
+    const r=await fetch('/api/dang-nhap',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app:'xuong',ten_dang_nhap:tdn,mat_khau:k})});
     const b=await r.json().catch(()=>null);
     tb.className='msg err';
     if(r.status===401||r.status===429){tb.textContent=b&&b.error||'Mật khẩu không đúng.';return;}
     if(r.status!==200||!b||!b.ok||!b.ve){tb.textContent='Chưa đăng nhập được: '+(b&&b.error||'máy chủ báo lỗi '+r.status)+'.';return;}
     tb.textContent='';S.key=b.ve;store.set('mk_xuong_key',b.ve);
-    store.set('mk_xuong_dung',b.ten||'');if(b.ten){S.ten=b.ten;store.set('mk_xuong_ten',b.ten);}hienNguoi();tai();
+    store.set('mk_xuong_dung',b.ten||'');store.set('mk_xuong_tam',b.can_doi_mk?'1':'');if(tdn)store.set('mk_xuong_tdn',tdn.toLowerCase());
+    if(b.ten){S.ten=b.ten;store.set('mk_xuong_ten',b.ten);}hienNguoi();tai();
   }catch(e){tb.className='msg err';tb.textContent='Chưa đăng nhập được ('+loiMang(e)+'). Thử lại.';}
   finally{nut.disabled=false;}
 };
 $('keyIn').onkeydown=e=>{if(e.key==='Enter')$('keyOk').click();};
+$('tdnIn').onkeydown=e=>{if(e.key==='Enter')$('keyIn').focus();};
 if(THU){$('thuBar').hidden=false;$('btnKey').hidden=true;}
 hienNguoi();tai();
 </script>
