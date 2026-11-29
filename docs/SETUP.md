@@ -154,3 +154,27 @@ To run with the same variables as Vercel, use `vercel env pull .env.local`.
 | Doctor: `Could not find the table … in the schema cache` | The migration hasn't run. See step 3. |
 | Tool says "this key is read-only" | The key was issued with **Read only**. Connect again with **Read + write**. |
 | Response ends with `[truncated …]` | Responses are capped at 100k characters. Use a smaller `page_size` or fewer ids. |
+
+## Đăng nhập trang kho và trang xưởng (mật khẩu riêng từng người)
+
+Trang `/kho`, `/quan-ly-kho` và `/xuong` đăng nhập bằng **mật khẩu riêng của từng người** (từ 30/11/2026), để máy chủ biết ai đang dùng.
+Tên người nằm trong vé đăng nhập (hạn 60 ngày) và được ghi vào cột `nguoi` của phiên đóng, dòng sổ kho, yêu cầu chốt kiểm và các lệnh ghi của trang xưởng.
+
+- Bảng `tai_khoan_app` (migration `0047_tai_khoan_app.sql`) lưu tên và chuỗi băm scrypt, không lưu mật khẩu. Mật khẩu tối thiểu 6 ký tự.
+- Đăng nhập: `POST /api/dang-nhap` `{ app: "kho" | "xuong", mat_khau }` → `{ ve, ten, han }`. Một máy (IP) nhập sai 5 lần thì bị khóa 15 phút (bảng `dang_nhap_sai`).
+- Vé kho chỉ mở được API kho, vé xưởng chỉ mở được API xưởng (ký bằng `KHO_API_KEY` / `XUONG_API_KEY`).
+
+**Thêm người hoặc đặt lại mật khẩu**
+
+1. Ghi file JSON **ngoài repo**, ví dụ `mat-khau.json`: `[{ "app": "kho", "ten": "Tên người", "mat_khau": "..." }]`
+   (`app` là `kho` hoặc `xuong`; một người dùng cả hai trang thì ghi hai dòng).
+2. `npx tsx scripts/dat-mat-khau.ts < mat-khau.json > dat-mat-khau.sql`. File SQL chỉ có chuỗi băm.
+3. Dán `dat-mat-khau.sql` vào Supabase → SQL Editor và chạy. Chạy lại với cùng `app` + `ten` là đặt lại mật khẩu. Xóa file JSON sau khi xong.
+
+**Khóa một người:** `update tai_khoan_app set bat = false, cap_nhat = now() where app = 'kho' and ten = '...';`
+Người đó không đăng nhập lại được, nhưng vé đã cấp vẫn dùng tới hết hạn (tối đa 60 ngày). Muốn cắt ngay mọi vé của một app thì đổi
+`KHO_API_KEY` / `XUONG_API_KEY` trên Vercel (mọi người của app đó phải đăng nhập lại).
+
+**Tắt mã truy cập chung cũ:** khi mọi người đã có mật khẩu riêng, đặt `TAT_MA_CHUNG_KHO=1` (mã `KHO_API_KEY` dán thẳng hết dùng)
+và/hoặc `TAT_MA_CHUNG_XUONG=1` (mã `XUONG_API_KEY`, mật khẩu chung `XUONG_MAT_KHAU` và vé v1 hết dùng), rồi deploy lại.
+Trước khi đặt, các trang vẫn có lối "Dùng mã truy cập cũ". Lưu ý: công cụ nào gọi `/api/kho/don` hoặc `/api/xuong` bằng mã chung cũng sẽ bị chặn sau khi tắt.

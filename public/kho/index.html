@@ -437,6 +437,7 @@ table.t td.z{color:#b6bcc6}
     <div><button id="btnView" disabled>Chỉ xem quản lý (máy không có camera)</button></div>
     <div><button id="btnRemote" disabled>Xem từ xa (không cần thư mục, không mở được video)</button></div>
     <div id="gateMsg"></div>
+    <div class="hint" id="gateDung"></div>
     <div><button id="btnPickDir" hidden>Chọn thư mục khác để lưu video</button></div>
     <div class="hint">Lần đầu sẽ hỏi thư mục lưu video và quyền dùng camera. Các lần sau chỉ cần bấm nút này.</div>
   </div>
@@ -463,8 +464,14 @@ table.t td.z{color:#b6bcc6}
     <div><input id="sDelH" type="number" min="0" max="3650" style="width:110px"> <span class="hint">0 = không xóa sớm. Kiện thiếu, lỗi, sai hoặc chưa ghi tình trạng thì không xóa sớm.</span></div>
     <label for="sApi">Địa chỉ dịch vụ tra đơn</label>
     <input id="sApi" type="url" autocomplete="off">
-    <label for="sKey">Mã truy cập dịch vụ</label>
-    <input id="sKey" type="password" placeholder="Để trống = không soát sản phẩm" autocomplete="off">
+    <label for="sMk">Đăng nhập dịch vụ</label>
+    <div>
+      <div id="sDung" class="hint"></div>
+      <input id="sMk" type="password" placeholder="Mật khẩu riêng" autocomplete="current-password" style="width:200px"> <button id="btnLogin" type="button">Đăng nhập</button> <button id="btnLogout" type="button" hidden>Đăng xuất</button>
+      <div class="hint"><a href="#" id="sCuLink">Dùng mã truy cập cũ</a></div>
+    </div>
+    <label for="sKey" id="sKeyLbl" hidden>Mã truy cập dịch vụ (cũ)</label>
+    <input id="sKey" type="password" placeholder="Để trống = không soát sản phẩm" autocomplete="off" hidden>
     <label for="sCach">Khi chuẩn bị hàng Shopee</label>
     <select id="sCach"><option value="pickup">Hãng tới kho lấy (khung giờ sớm nhất)</option><option value="dropoff">Kho tự mang ra bưu cục</option></select>
     <label for="sSoKho">Sổ kho</label>
@@ -1535,6 +1542,27 @@ async function api(params,timeout){
 const checkOn=()=>TEST||!!(S.settings.apiUrl&&S.settings.apiKey);
 /* mã truy cập giữ thêm một bản ở localStorage: có điện thoại không giữ được bộ nhớ chính (IndexedDB) giữa các lần mở */
 const keyLS={get(){try{return localStorage.getItem('mkKhoKey')||'';}catch(e){return '';}},set(v){try{if(v)localStorage.setItem('mkKhoKey',v);else localStorage.removeItem('mkKhoKey');}catch(e){}}};
+/* đăng nhập bằng mật khẩu riêng (anh Tùng chốt 30/11/2026): máy chủ trả vé có tên người, vé thay chỗ mã truy cập (apiKey) nên mọi lời gọi cũ giữ nguyên */
+function tenVe(v){const m=/^v2\.kho\.([A-Za-z0-9_-]+)\./.exec(v||'');if(!m)return '';try{return new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)));}catch(e){return '';}}
+async function dangNhapKho(mk,apiUrl){
+  const r=await fetch(new URL('/api/dang-nhap',apiUrl),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({app:'kho',mat_khau:mk})});
+  let b=null;try{b=await r.json();}catch(e){}
+  if(r.status!==200||!b||!b.ok||!b.ve){const e=new Error(b&&b.error||('HTTP '+r.status));e.status=r.status;throw e;}
+  return b;
+}
+function hienNguoiKho(){
+  const k=S.settings&&S.settings.apiKey||'',t=tenVe(k);
+  const txt=t?'Đang dùng: '+t:(k?'Đang dùng mã truy cập chung (máy chủ chưa biết ai).':'Chưa đăng nhập.');
+  if($('gateDung'))$('gateDung').textContent=k?txt:'';
+  if($('sDung')){$('sDung').textContent=txt;$('btnLogout').hidden=!k;}
+}
+async function luuKhoaKho(v){
+  const truoc=S.settings.apiKey||'';
+  S.settings=Object.assign({},S.settings,{apiKey:v});keyLS.set(v);$('sKey').value=v;
+  try{await kvSet('settings',S.settings);}catch(e){}
+  hienNguoiKho();
+  if(!truoc&&v&&!S.catalog.size)loadCatalog();
+}
 async function loadCatalog(){
   if(!checkOn())return;
   try{
@@ -2311,7 +2339,7 @@ async function ngoaiSync(){
   catch(e){NGOAI.err='Không đọc được danh sách đơn Viettel hôm nay ('+(e.message||e.name)+').';}
   ngoaiResolve();
 }
-const NO_KEY_MSG='CHƯA NHẬP MÃ TRUY CẬP DỊCH VỤ nên chưa tra được đơn và chưa đưa được danh sách lên máy chủ. Vào Cài đặt, dán mã truy cập, rồi tải lại trang (F5).';
+const NO_KEY_MSG='CHƯA ĐĂNG NHẬP DỊCH VỤ nên chưa tra được đơn và chưa đưa được danh sách lên máy chủ. Vào Cài đặt, nhập mật khẩu riêng, bấm Đăng nhập, rồi tải lại trang (F5).';
 const ngoaiFail=()=>!checkOn()?NO_KEY_MSG:(NGOAI.fail||'');
 async function ngoaiResolve(){
   if(NGOAI.busy)return;
@@ -2331,7 +2359,7 @@ async function ngoaiResolve(){
         catch(e){
           bad++;
           const m=String(e&&(e.message||e.name)||'');
-          if(/HTTP 40[13]/.test(m)){stop=true;NGOAI.fail='MÃ TRUY CẬP DỊCH VỤ KHÔNG ĐÚNG nên không tra được đơn. Vào Cài đặt, dán lại mã truy cập, rồi tải lại trang (F5).';}
+          if(/HTTP 40[13]/.test(m)){stop=true;NGOAI.fail='ĐĂNG NHẬP DỊCH VỤ ĐÃ HẾT HẠN HOẶC MÃ KHÔNG ĐÚNG nên không tra được đơn. Vào Cài đặt, đăng nhập lại bằng mật khẩu riêng, rồi tải lại trang (F5).';}
           else if(!NGOAI.fail)NGOAI.fail='Chưa tra được '+'một số mã vì không gọi được máy chủ ('+m+'). Kiểm tra mạng rồi bấm lại mục Đơn cần đóng.';
         }
         if(i%8===0&&S.view==='xuat')renderXuat();
@@ -2597,16 +2625,19 @@ async function startRemote(){
   const msg=$('gateMsg');msg.textContent='';
   try{
     if(!checkOn()){
-      const k=prompt('Dán mã truy cập dịch vụ để xem từ xa:');
+      const k=prompt('Nhập mật khẩu riêng (hoặc mã truy cập cũ) để xem từ xa:');
       if(!k||!k.trim())return;
-      S.settings=Object.assign({},S.settings,{apiKey:k.trim()});
+      let ve=k.trim();
+      try{ve=(await dangNhapKho(ve,S.settings.apiUrl)).ve;}
+      catch(e){if(e.status!==404){msg.textContent='Chưa đăng nhập được: '+(e.status?e.message:'không kết nối được máy chủ')+'.';return;}}  /* 404: máy chủ cũ chưa có đăng nhập, dùng như mã */
+      S.settings=Object.assign({},S.settings,{apiKey:ve});
       try{await kvSet('settings',S.settings);}catch(e){}
     }
     msg.textContent='Đang tải sổ video từ máy chủ…';
     S.remote=true;
     try{await remoteVideos();}catch(e){S.remote=false;throw e;}
     S.viewOnly=true;S.dirOK=false;
-    keyLS.set(S.settings.apiKey||'');
+    keyLS.set(S.settings.apiKey||'');hienNguoiKho();
     try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
     $('gate').hidden=true;$('gate').style.display='none';
     chips();go(location.hash==='#sx'?'sxlo':S.lite||innerWidth<700?'tien':'home');
@@ -3971,7 +4002,7 @@ async function openSettings(){
   const sq=$('sQual');sq.textContent='';
   for(const k of Object.keys(QUAL)){const o=document.createElement('option');o.value=k;o.textContent=QUAL[k].label;sq.append(o);}
   sq.value=S.settings.quality;$('sMax').value=S.settings.maxMin;$('sDel').value=S.settings.autoDelDays;$('sDelH').value=S.settings.hoanDelDays|0;
-  $('sApi').value=S.settings.apiUrl||'';$('sKey').value=S.settings.apiKey||'';
+  $('sApi').value=S.settings.apiUrl||'';$('sKey').value=S.settings.apiKey||'';$('sMk').value='';hienNguoiKho();
   const sc=$('sCam');sc.textContent='';
   const o0=document.createElement('option');o0.value='';o0.textContent='Tự chọn';sc.append(o0);
   const s2=$('sCam2');s2.textContent='';
@@ -4091,7 +4122,7 @@ async function init(){
     try{S.settings=Object.assign({},DEFAULTS,await kvGet('settings')||{});}
     catch(e){S.settings=Object.assign({},DEFAULTS);}                /* bộ nhớ chính không mở được: vẫn cho xem, mã lấy ở localStorage */
     if(!S.settings.apiKey&&keyLS.get())S.settings.apiKey=keyLS.get();
-    S.lite=true;
+    S.lite=true;hienNguoiKho();
     $('gateInfo').textContent='Máy này chỉ xem số liệu, không quay video'+(miss.length?' (trình duyệt thiếu: '+miss.join(', ')+')':'')+'. Muốn quay thì mở bằng Google Chrome trên máy tính ở quầy.';
     $('btnStart').hidden=true;$('btnView').hidden=true;$('gate').querySelector('.hint').hidden=true;
     $('btnRemote').textContent='Xem tiến độ đóng hàng';$('btnRemote').className='primary';$('btnRemote').disabled=false;
@@ -4101,6 +4132,7 @@ async function init(){
   try{
     S.settings=Object.assign({},DEFAULTS,await kvGet('settings')||{});
     if(!S.settings.apiKey&&keyLS.get())S.settings.apiKey=keyLS.get();
+    hienNguoiKho();
     S.dir=TEST?await navigator.storage.getDirectory():(await kvGet('dir')||null);
     S.videos=await tx('videos','readonly',s=>s.getAll())||[];
     await countPending();
@@ -4165,6 +4197,17 @@ $('q2').oninput=renderBig;$('d1').onchange=renderBig;$('d2').onchange=renderBig;
 $('btnStop').onclick=stopRec;
 $('btnSet').onclick=openSettings;$('btnSetClose').onclick=()=>$('dlgSet').close();$('btnSetSave').onclick=saveSettings;
 $('btnDir').onclick=chooseDir;$('btnRescan').onclick=rescan;$('btnCsv').onclick=exportCsv;
+$('btnLogin').onclick=async()=>{
+  const mk=$('sMk').value.trim(),api=$('sApi').value.trim()||S.settings.apiUrl;if(!mk){$('sMk').focus();return;}
+  $('btnLogin').disabled=true;$('sDung').textContent='Đang đăng nhập…';
+  try{const b=await dangNhapKho(mk,api);$('sMk').value='';await luuKhoaKho(b.ve);banner(b.ten?'Đã đăng nhập: '+b.ten+'.':'Đã vào bằng mã truy cập chung.','ok');}
+  catch(e){$('sDung').textContent='Chưa đăng nhập được: '+(e.status?e.message:'không kết nối được máy chủ ('+(e.message||e.name)+')')+'.';}
+  finally{$('btnLogin').disabled=false;}
+};
+$('sMk').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('btnLogin').click();}});
+$('btnLogout').onclick=async()=>{if(!confirm('Đăng xuất dịch vụ trên máy này? Video và hàng chờ gửi vẫn giữ trên máy; chưa đăng nhập lại thì chưa tra được đơn.'))return;await luuKhoaKho('');};
+$('sCuLink').onclick=e=>{e.preventDefault();const an=!$('sKey').hidden;$('sKey').hidden=an;$('sKeyLbl').hidden=an;if(!an)$('sKey').focus();};
+$('sKey').oninput=()=>{const t=tenVe($('sKey').value);$('sDung').textContent=t?'Đang dùng: '+t:($('sKey').value?'Mã truy cập chung (bấm Lưu để dùng).':'Chưa đăng nhập.');};
 $('btnFlush').onclick=flushPending;$('btnPendDl').onclick=downloadPending;
 $('mgQ').oninput=mergeFill;$('btnMergeGo').onclick=mergeRun;$('btnMergeClose').onclick=mergeClose;$('btnMergeDl').onclick=()=>{if(MERGE.out){downloadBlob(MERGE.out.blob,MERGE.out.name);banner('Đã tải '+MERGE.out.name+' về thư mục Downloads.','ok');}};
 $('dlgMerge').addEventListener('cancel',e=>{e.preventDefault();mergeClose();});
