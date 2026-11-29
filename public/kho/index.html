@@ -241,6 +241,7 @@ table.t td.z{color:#b6bcc6}
   <button data-v="skxuat">Xuất kho</button>
   <button data-v="sknhap">Nhập kho</button>
   <button data-v="skkiem">Kiểm kho</button>
+  <button data-v="skton">Tồn kho</button>
 </nav>
 <main id="vRec">
   <section class="card left">
@@ -276,6 +277,7 @@ table.t td.z{color:#b6bcc6}
   <div class="hint" id="skInfo" style="margin:8px 0;white-space:normal"></div>
   <div class="cards" id="skCards"></div>
   <div id="skBody"></div>
+  <iframe id="skFrame" title="Tồn kho" hidden style="width:100%;height:calc(100vh - 140px);min-height:480px;border:0;display:block"></iframe>
 </section>
 <section id="vSxlo" class="card view" hidden>
   <h2>Sản xuất · Tiến độ theo lô</h2>
@@ -2878,8 +2880,11 @@ const SK={day:'',data:null,err:'',busy:false};
 const SK_NGUON={quet:'quét',tam_tinh_video:'tạm tính theo video',kiem_dem:'kho đếm',xac_nhan_tay:'xác nhận tay',dieu_chinh_tay:'điều chỉnh'};
 async function skOpen(view){
   if(!$('skDay').value)$('skDay').value=dayStr(new Date());
-  const title={skxuat:'Xuất kho',sknhap:'Nhập kho',skkiem:'Kiểm kho'}[view]||'Sổ kho';$('skTitle').textContent=title;
-  $('skDay').parentElement.hidden=view==='skkiem';$('skLink').hidden=view!=='skkiem';
+  const title={skxuat:'Xuất kho',sknhap:'Nhập kho',skkiem:'Kiểm kho',skton:'Tồn kho'}[view]||'Sổ kho';$('skTitle').textContent=title;
+  const ton=view==='skton',fr=$('skFrame');
+  $('skDay').parentElement.hidden=view==='skkiem'||ton;$('btnSkReload').hidden=ton;$('skLink').hidden=view!=='skkiem'&&!ton;
+  $('skInfo').hidden=ton;$('skCards').hidden=ton;$('skBody').hidden=ton;fr.hidden=!ton;
+  if(ton){const src='/quan-ly-kho/'+(TEST?'?thu=1':'');if(fr.getAttribute('src')!==src)fr.setAttribute('src',src);return;}   /* nhúng nguyên trang Quản lý kho; trang đó tự lấy mã truy cập đã lưu trên máy */
   const body=$('skBody'),cards=$('skCards');body.textContent='';cards.textContent='';
   if(!checkOn()){$('skInfo').textContent='Máy này chưa nhập mã truy cập dịch vụ (Cài đặt).';return;}
   $('skInfo').textContent='Đang tải…';
