@@ -360,8 +360,8 @@ describe("Trạm chuyển tiếp TikTok Ads (máy chủ ở Mumbai bị TikTok c
     assert.equal(verifyRelay("abc", old, relaySignature("abc", old)), false);
   });
 
-  it("chạy ở bom1 thì báo cáo đi qua /api/tiktok/ads/relay, kết quả như gọi thẳng", async () => {
-    process.env.VERCEL_REGION = "bom1";
+  it("chạy trên Vercel thì báo cáo đi qua /api/tiktok/ads/relay, kết quả như gọi thẳng", async () => {
+    process.env.VERCEL = "1";
     process.env.APP_URL = "https://app.test";
     try {
       adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
@@ -371,7 +371,7 @@ describe("Trạm chuyển tiếp TikTok Ads (máy chủ ở Mumbai bị TikTok c
       const tk = calls.find((c) => c.url.pathname === "/open_api/v1.3/report/integrated/get/")!;
       assert.equal(tk.headers.get("access-token"), "ads-token");
     } finally {
-      delete process.env.VERCEL_REGION;
+      delete process.env.VERCEL;
       delete process.env.APP_URL;
     }
   });
