@@ -1,7 +1,7 @@
 import { normSku } from "./autopilot/pancake";
 import { productCatalog } from "./kho";
 import { cached, veList, type KiemKe } from "./kho-store";
-import { skuXuong } from "./so-kho";
+import { NGAY_NHAP_XUONG_TU, skuXuong } from "./so-kho";
 import { soKhoSauHangVe } from "./so-kho-nhap";
 import { allRows, db } from "./supabase";
 
@@ -75,7 +75,8 @@ export async function dsPhieuVe(ngay = 30): Promise<{ phieu: PhieuVe[]; lo: Arra
   const los = await allRows<any>(() => db().from("sx_lo_cat").select("id, ma_hang, lo, dong:sx_lo_cat_dong(mau, size, so_cat)").eq("trang_thai", "dang_ve").order("ma_hang"));
   const loBy = await loCua([...new Set(hv.map((h) => Number(h.lo_id)))]);
   return {
-    phieu: hv.map((h) => hinhPhieu(h, loBy.get(Number(h.lo_id)))),
+    // Phiếu chưa ký từ trước ngày mở sổ kho (hàng đã nằm trong số kiểm 29/11) không hiện ở "chờ kiểm" (anh Tùng 30/11/2026).
+    phieu: hv.map((h) => hinhPhieu(h, loBy.get(Number(h.lo_id)))).filter((p) => p.trang_thai === "da_chot" || p.ngay >= NGAY_NHAP_XUONG_TU),
     lo: los.map((l) => ({ id: Number(l.id), ma_hang: l.ma_hang, lo: l.lo, dong: (l.dong ?? []).map((d: any) => ({ mau: d.mau ?? "", size: String(d.size ?? ""), so_cat: Number(d.so_cat) || 0 })) })),
   };
 }
@@ -152,6 +153,7 @@ export async function chotKiemVe(id: number, gan: Record<string, string>, nguoi:
   const ten = String(nguoi ?? "").trim().slice(0, 60);
   if (!ten) throw new Error("Cần tên người chốt (đăng nhập bằng tài khoản kho)");
   const kq = await xemKiemVe(id, gan);
+  if (kq.phieu.ngay < NGAY_NHAP_XUONG_TU) throw new Error(`Phiếu #${id} ngày ${kq.phieu.ngay} có từ trước khi mở sổ kho: không kiểm trên trang kho. Báo phòng Vận hành xử lý trên phần mềm xưởng.`);
   if (kq.phieu.trang_thai === "da_chot") throw new Error(`Phiếu #${id} đã chốt (${kq.phieu.nguoi_ky}). Muốn sửa thì báo phòng Vận hành sửa trên phần mềm xưởng.`);
   if (kq.ngoai.length) throw new Error(`Còn ${kq.ngoai.length} mã quét ngoài phiếu chưa gán vào dòng nào: ${kq.ngoai.map((x) => x.sku).join(", ")}`);
   if (!kq.so_luot) throw new Error("Phiếu chưa có lượt quét nào");
