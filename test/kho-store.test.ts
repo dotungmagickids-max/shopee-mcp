@@ -27,6 +27,7 @@ describe("kho-store", () => {
     const m = cleanMark({ state: "dung", khac: 1, items: [{ code: "1893-10", name: "Áo", ok: true, at: 5, la: 1 }, { code: "" }], need: [{ sku: "qd26036den150", name: "Quần", quantity: 2 }, { sku: "X1", quantity: 0 }], codes: ["spx1", ""], code: "spx1", gone: 9 });
     assert.deepEqual(m, { state: "dung", items: [{ code: "1893-10", name: "Áo", ok: true, at: 5 }], need: [{ sku: "QD26036DEN150", name: "Quần", quantity: 2 }, { sku: "X1", name: "", quantity: 1 }], codes: ["SPX1"], code: "SPX1", gone: 9 });
     assert.deepEqual(cleanMark({ note: "a" }), { note: "a" });
+    assert.deepEqual(cleanMark({ state: "dung", nguoi: "  Nhân viên A  " }), { state: "dung", nguoi: "Nhân viên A" });
     assert.deepEqual(cleanMark(null), {});
   });
 

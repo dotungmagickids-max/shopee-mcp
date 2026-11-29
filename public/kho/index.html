@@ -189,6 +189,7 @@ details.log div{max-height:120px;overflow:auto;font-family:Consolas,monospace}
 .sxamber{color:var(--amber);font-weight:700}
 .sxscroll{overflow-x:auto}
 table.t td.z{color:#b6bcc6}
+#camQ[hidden]{display:none!important}
 table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 @media (max-width:700px){
   header{padding:8px 10px;gap:8px}
@@ -416,6 +417,13 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <div class="filters" style="margin-bottom:8px">
     <input id="hScan" autocomplete="off" spellcheck="false" placeholder="Kiện hoàn vừa về: quét hoặc gõ mã đơn, mã vận đơn rồi Enter" style="min-width:min(420px,100%);font-size:17px;padding:8px 10px">
     <button id="btnHScan" class="primary">Ghi đã về</button>
+    <button id="btnHCam" type="button" hidden>📷 Quét bằng camera</button>
+  </div>
+  <div id="camQ" hidden style="position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column">
+    <video id="camQv" playsinline muted style="flex:1;width:100%;min-height:0;object-fit:cover"></video>
+    <div style="position:absolute;left:8%;right:8%;top:32%;height:22%;border:3px solid #22c55e;border-radius:12px;box-shadow:0 0 0 2000px rgba(0,0,0,.35);pointer-events:none"></div>
+    <div id="camQmsg" style="position:absolute;left:0;right:0;top:12px;text-align:center;color:#fff;font-size:16px;padding:0 12px;text-shadow:0 1px 3px #000">Đưa mã vạch hoặc QR trên tem kiện hoàn vào khung xanh</div>
+    <button id="camQx" type="button" style="position:absolute;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:18px;padding:12px 28px">Đóng</button>
   </div>
   <div class="hint" style="margin:0 0 8px;white-space:normal">Quét mã kiện (cả gói đơn hủy sau khi đóng, lấy lại lên kệ) → bóc hàng → chọn tình trạng ngay bên dưới. Không cần quay video; chỉ quay khi nghi khách gian dối (để khiếu nại). Phiếu mờ thì gõ 5 số cuối trở lên. Sản phẩm của đơn tự sang mục Nhập hàng hoàn.</div>
   <div id="hQuick" hidden style="border:2px solid var(--dh);border-radius:10px;padding:10px 12px;margin:0 0 12px;background:#f3fbf6"></div>
@@ -1072,6 +1080,7 @@ const S={dir:null,dirOK:false,worker:null,stream:null,track:null,camOK:false,cam
   mode:'DH',view:'rec',listMode:'DH',viewOnly:false,rec:null,sessions:new Map(),seq:0,videos:[],pending:0,saving:0,settings:Object.assign({},DEFAULTS),check:null,catalog:new Set(),pair:new Map(),keepBanner:false,
   cam2:{track:null,ok:false,worker:null,raw:'',rawAt:0,cand:'',candN:0,candAt:0,pending:false,blocks:new Map(),retry:false},started:false,ac:null,retrying:false,playing:null};
 if(TEST)window.__mk=S;
+if(TEST)window.__thu={code128:t=>code128(t),camQuet:f=>camQuet(f),hoan:()=>HOAN,arrive:c=>hoanArrive(c)};   /* chỉ chế độ thử: để kiểm camera giả */
 
 const p2=n=>String(n).padStart(2,'0');
 const dayStr=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
@@ -2751,16 +2760,27 @@ async function hoanMarksLoad(){
     return merged;
   }catch(e){return local;}
 }
+/* Lấy tình trạng mới nhất của một kiện trên máy chủ (máy khác, người khác có thể vừa ghi). Lỗi mạng thì dùng bản đang có. */
+async function hoanMarkMoi(key){
+  if(!cloudOn())return;
+  try{
+    const d=await api({hoanmarks:1},10000),sv=d&&d.marks||{};
+    if(sv[key]&&(sv[key].at||0)>=((HOAN.marks[key]||{}).at||0))HOAN.marks=Object.assign({},HOAN.marks,{[key]:Object.assign({},HOAN.marks[key],sv[key])});
+  }catch(e){}
+}
 let hoanChain=Promise.resolve();
 function hoanMarkSave(key,patch){
+  /* ghi tên người quét / chọn tình trạng (đăng nhập bằng tài khoản riêng) để biết ai đã làm kiện nào */
+  {const ai=tenVe(S.settings&&S.settings.apiKey||'');if(ai&&patch&&patch.state)patch=Object.assign({},patch,{nguoi:ai});}
   const run=hoanChain.then(async()=>{
     if(S.remote){
-      const m=Object.assign({},HOAN.marks[key],patch,{at:Date.now()});
-      await apiPost({action:'hoanmark',khoa:key,du_lieu:m},15000);
-      HOAN.marks=Object.assign({},HOAN.marks,{[key]:m});return HOAN.marks;
+      /* chỉ gửi phần đổi: máy chủ gộp theo từng trường, không đè lựa chọn người khác vừa ghi bằng bản cũ trên máy này */
+      const p=Object.assign({},patch,{at:Date.now()});
+      await apiPost({action:'hoanmark',khoa:key,du_lieu:p},15000);
+      HOAN.marks=Object.assign({},HOAN.marks,{[key]:Object.assign({},HOAN.marks[key],p)});return HOAN.marks;
     }
     const marks=await hoanMarksLoadLocal();
-    marks[key]=Object.assign({},marks[key],patch,{at:Date.now()});
+    marks[key]=Object.assign({},marks[key],HOAN.marks[key]||{},patch,{at:Date.now()});   /* gộp cả bản mới nhất từ máy chủ (người khác vừa ghi) */
     const d=await S.dir.getDirectoryHandle('soat-hoan',{create:true});
     const fh=await d.getFileHandle('kien-hoan.json',{create:true});
     const w=await fh.createWritable();await w.write(JSON.stringify({marks,updatedAt:Date.now()}));await w.close();
@@ -2811,9 +2831,12 @@ async function hoanArrive(raw){
     if(hit.length>1){banner('Mã '+q+' khớp '+hit.length+' kiện ('+hit.slice(0,4).map(x=>x.r.id).join(', ')+(hit.length>4?'…':'')+'). Gõ thêm vài số để chọn đúng một kiện.','warn');beep('warn');return;}
     if(hit.length){
       const x=hit[0];
-      if(x.arrived){banner('Kiện '+x.r.id+' ĐÃ GHI VỀ trước đó'+(x.mark.at?' lúc '+vnTime(x.mark.at).slice(0,16):'')+'. Không ghi lại; sửa tình trạng ở ô bên dưới nếu cần.','warn');beep('warn');hoanQuick(x.key,x.r.id,x.r.channel,Array.isArray(x.mark.need)?x.mark.need:hoanNeedOf(x.r.items));return;}
+      /* nhiều người cùng làm hàng hoàn (anh Tùng dặn 30/11/2026): xem máy chủ trước khi ghi, kiện người khác vừa quét thì không ghi lại */
+      await hoanMarkMoi(x.key);
+      const mm=HOAN.marks[x.key]||{};
+      if(x.arrived||mm.state||mm.gone){banner('Kiện '+x.r.id+' ĐÃ GHI VỀ trước đó'+(mm.at?' lúc '+vnTime(mm.at).slice(0,16):'')+(mm.nguoi?' ('+mm.nguoi+')':'')+'. Không ghi lại; sửa tình trạng ở ô bên dưới nếu cần.','warn');beep('warn');renderHoan();hoanQuick(x.key,x.r.id,x.r.channel,Array.isArray(mm.need)?mm.need:hoanNeedOf(x.r.items));return;}
       const need=hoanNeedOf(x.r.items);
-      await hoanMarkSave(x.key,{state:x.mark.state||'khongvideo',need,code:norm(x.r.id)});
+      await hoanMarkSave(x.key,{state:mm.state||'khongvideo',need,code:norm(x.r.id)});
       banner('ĐÃ VỀ: kiện '+x.r.id+' ('+x.r.channel+')'+(need.length?' · '+need.map(u=>u.sku+(u.quantity>1?' ×'+u.quantity:'')).join(', ')+'. Đã đưa sang Nhập hàng hoàn.':' · chưa có sản phẩm của đơn, kiểm tay.'),need.length?'ok':'warn');beep(need.length?'ok':'warn');
       renderHoan();hoanQuick(x.key,x.r.id,x.r.channel,need);return;
     }
@@ -2821,7 +2844,8 @@ async function hoanArrive(raw){
     let d=null;try{d=checkOn()?await api({ma:q},10000):null;}catch(e){}
     if(!d||!d.found){banner('KHÔNG TÌM THẤY kiện '+q+' trong danh sách hoàn và trên Pancake. Để riêng, báo chị Hiền.','err');beep('err');bigAlert('KHÔNG TÌM THẤY KIỆN',q);return;}
     const key='Q:'+norm(d.order.id);
-    if(HOAN.marks[key]&&HOAN.marks[key].state){banner('Kiện '+d.order.id+' ĐÃ GHI VỀ trước đó. Không ghi lại.','warn');beep('warn');return;}
+    await hoanMarkMoi(key);
+    if(HOAN.marks[key]&&HOAN.marks[key].state){const mq=HOAN.marks[key];banner('Kiện '+d.order.id+' ĐÃ GHI VỀ trước đó'+(mq.at?' lúc '+vnTime(mq.at).slice(0,16):'')+(mq.nguoi?' ('+mq.nguoi+')':'')+'. Không ghi lại.','warn');beep('warn');return;}
     const need=hoanNeedOf(d.items);
     /* đơn hủy sau khi đóng (anh Tùng chốt 30/11/2026): xử lý như hàng hoàn: ghi lấy lại, chọn tình trạng, nhập kho ở mục Nhập hàng hoàn */
     if(d.order.cancelled){
@@ -2855,7 +2879,7 @@ function hoanQuick(key,id,kenh,need){
     const b=mk('button',val==='dung'?'primary':'',label);if(m.state===val)b.style.outline='3px solid var(--amber)';
     b.onclick=()=>{
       if(val!=='dung'&&!note.value.trim()){banner('Ghi rõ vào ô ghi chú: '+label.toLowerCase()+' thế nào, rồi bấm lại.','warn');beep('warn');note.focus();return;}
-      save({state:val,note:note.value.trim()}).then(()=>{for(const x of row.querySelectorAll('button'))x.style.outline='';b.style.outline='3px solid var(--amber)';$('hScan').focus();});
+      save({state:val,note:note.value.trim()}).then(()=>{for(const x of row.querySelectorAll('button'))x.style.outline='';b.style.outline='3px solid var(--amber)';if(!S.lite)$('hScan').focus();});
     };
     row.append(b);
   }
@@ -2870,9 +2894,65 @@ function hoanQuick(key,id,kenh,need){
   box.append(row,note,st);
 }
 function hoanScanWire(){
-  const fire=()=>{const v=$('hScan').value;$('hScan').value='';hoanArrive(v).finally(()=>$('hScan').focus());};
+  const fire=()=>{const v=$('hScan').value;$('hScan').value='';hoanArrive(v).finally(()=>{if(!S.lite)$('hScan').focus();});};
   $('hScan').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();fire();}});
   $('btnHScan').onclick=fire;
+  /* Điện thoại (anh Tùng 30/11/2026): quét kiện hoàn bằng camera sau của điện thoại, rồi chọn tình trạng như ở quầy */
+  $('btnHCam').hidden=!(S.lite&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+  $('btnHCam').onclick=()=>camQuet(code=>hoanArrive(code).finally(()=>{const q=$('hQuick');if(!q.hidden)q.scrollIntoView({behavior:'smooth',block:'start'});}));
+  $('camQx').onclick=()=>camQuetDong();
+}
+/* Quét một mã bằng camera điện thoại. Mã vạch nhận ngay; QR chỉ nhận ngay khi chắc là mã đơn / mã vận đơn
+   (tem Viettel Post có cả QR không phải mã đơn), không thì chờ thêm 2,5 giây tìm mã vạch rồi mới dùng QR. */
+const CAMQ={stream:null,timer:0,det:null,zx:null,cv:null,qrAt:0,qr:''};
+function camQuetDong(){
+  clearInterval(CAMQ.timer);CAMQ.timer=0;
+  if(CAMQ.stream){for(const t of CAMQ.stream.getTracks())t.stop();CAMQ.stream=null;}
+  $('camQv').srcObject=null;$('camQ').hidden=true;
+}
+const camQChac=t=>/SPXVN[0-9A-Z]{8,20}|PKE\d{8,20}|(?:^|[^A-Z0-9])\d{6}(?=[A-Z0-9]{0,7}[A-Z])[A-Z0-9]{8}(?![A-Z0-9])/.test(String(t||'').toUpperCase());
+async function camQuet(onCode){
+  const v=$('camQv'),msg=$('camQmsg');
+  CAMQ.qr='';CAMQ.qrAt=0;$('camQ').hidden=false;msg.textContent='Đang mở camera…';
+  try{CAMQ.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});}
+  catch(e){camQuetDong();banner('Không mở được camera ('+(e.message||e.name)+'). Cho phép trình duyệt dùng camera rồi bấm lại.','err');return;}
+  v.srcObject=CAMQ.stream;try{await v.play();}catch(e){}
+  msg.textContent='Đưa mã vạch hoặc QR trên tem kiện hoàn vào khung xanh';
+  if(!CAMQ.det&&'BarcodeDetector' in window){try{CAMQ.det=new BarcodeDetector({formats:['code_128','qr_code','code_39','ean_13']});}catch(e){CAMQ.det=null;}}
+  if(!CAMQ.det&&!CAMQ.zx){
+    try{if(!window.ZXing)(0,eval)($('zx').textContent);const Z=window.ZXing,h=new Map();h.set(Z.DecodeHintType.TRY_HARDER,true);h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.QR_CODE,Z.BarcodeFormat.CODE_39]);const r=new Z.MultiFormatReader();r.setHints(h);CAMQ.zx={Z,r};}
+    catch(e){camQuetDong();banner('Máy này không đọc được mã bằng camera. Gõ mã vào ô rồi bấm Ghi đã về.','err');return;}
+  }
+  let busy=false;
+  const xong=code=>{camQuetDong();try{navigator.vibrate&&navigator.vibrate(120);}catch(e){}beep('ok');onCode(code);};
+  const xet=(text,laQR)=>{
+    const code=camExtract(text);if(!code)return false;
+    if(!laQR||camQChac(text)){xong(code);return true;}
+    if(!CAMQ.qr){CAMQ.qr=code;CAMQ.qrAt=Date.now();msg.textContent='Đã thấy QR, đang tìm mã vạch trên tem…';}
+    return false;
+  };
+  CAMQ.timer=setInterval(async()=>{
+    if(busy||!CAMQ.stream||v.readyState<2)return;busy=true;
+    try{
+      if(CAMQ.det){
+        const rs=await CAMQ.det.detect(v);
+        for(const r of rs.sort((a,b)=>(a.format==='qr_code')-(b.format==='qr_code')))if(xet(r.rawValue,r.format==='qr_code'))return;
+      }else{
+        /* cắt phần giữa khung hình (vùng khung xanh) rồi đọc; xoay 90 độ nếu chưa thấy để đọc mã vạch nằm dọc */
+        const vw=v.videoWidth,vh=v.videoHeight,cw=Math.min(960,vw),ch=Math.round(cw*vh/vw);
+        const cv=CAMQ.cv||(CAMQ.cv=document.createElement('canvas'));cv.width=cw;cv.height=ch;
+        const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(v,0,0,cw,ch);
+        const px=g.getImageData(0,0,cw,ch).data,lum=new Uint8ClampedArray(cw*ch);
+        for(let i=0,j=0;j<lum.length;i+=4,j++)lum[j]=(px[i]*77+px[i+1]*150+px[i+2]*29)>>8;
+        const Z=CAMQ.zx.Z,doc=(l,w,h)=>{try{const r=CAMQ.zx.r.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(l,w,h))));return r;}catch(e){return null;}};
+        let r=doc(lum,cw,ch);
+        if(!r){const o=new Uint8ClampedArray(cw*ch);for(let y=0;y<ch;y++)for(let x=0;x<cw;x++)o[x*ch+(ch-1-y)]=lum[y*cw+x];r=doc(o,ch,cw);}
+        if(r&&xet(r.getText(),r.getBarcodeFormat()===Z.BarcodeFormat.QR_CODE))return;
+      }
+      if(CAMQ.qr&&Date.now()-CAMQ.qrAt>2500)xong(CAMQ.qr);
+    }catch(e){}
+    finally{busy=false;}
+  },250);
 }
 async function hoanLoad(){
   if(HOAN.loading)return;
@@ -3062,6 +3142,7 @@ async function skOpen(view){
   }catch(e){$('skInfo').textContent='Chưa tải được ('+(e.message||e.name)+'). Bấm "Tải lại".';}
 }
 async function hoanOpen(){
+  $('btnHCam').hidden=!(S.lite&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);   /* nút camera chỉ hiện trên điện thoại */
   if(!HOAN.data){try{HOAN.data=await kvGet('hoan')||null;}catch(e){}}
   if(!$('hFrom').value){
     /* kiện tạo trước ngày bắt đầu dùng phần mềm thì không có video, không tính là "chưa về" */

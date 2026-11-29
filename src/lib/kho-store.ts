@@ -48,6 +48,7 @@ export function cleanMark(v: any): Record<string, unknown> {
   if (Array.isArray(v?.codes)) o.codes = v.codes.slice(0, 10).map((x: unknown) => normSku(str(x, 60))).filter(Boolean);
   if (v?.code != null) o.code = normSku(str(v.code, 60));
   if (num(v?.gone) > 0) o.gone = num(v.gone);
+  if (v?.nguoi) o.nguoi = str(v.nguoi, 60).trim();   // người quét / chọn tình trạng (tên tài khoản kho, không phải khách)
   return o;
 }
 
