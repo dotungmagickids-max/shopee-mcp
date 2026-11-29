@@ -4,9 +4,10 @@ import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
 import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { chupPancake, dsChup, soChieuDoc } from "@/lib/so-kho-chieu";
+import { chotKiemVe, dsPhieuVe, taoPhieuVe, xemKiemVe } from "@/lib/kho-xuong-ve";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
-import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, videoList, videoUpsert } from "@/lib/kho-store";
+import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,7 +46,9 @@ export function OPTIONS() {
  *   GET /api/kho/don?giaovtp=1                           → { at, ngay, rows[], marks{} } đơn Viettel Post giao có vấn đề (theo báo cáo mail) và kết quả xử lý đã ghi
  *   GET /api/kho/don?sochieu=1&tu=moc|<lần chụp>&den=nay|<lần chụp> → so chiếu sổ kho với Pancake giữa hai thời điểm:
  *                                                          { tu, den, rows[{ sku, kiem, so_doi, xuat, nhap, khac, pk_doi, chenh, so_nay, pk_nay }], so_ma, khong_so, lech_nay[], chups[] }
- *   GET /api/kho/don?pancakechup=1                       → { chups[{ khoa, at }] } các lần chụp tồn Pancake (45 ngày)
+ *   GET /api/kho/don?veds=1                              → { phieu[], lo[] } phiếu hàng xưởng về 30 ngày (chờ kiểm / đã chốt) và lô đang về
+ *   GET /api/kho/don?vexem=<id phiếu>                    → { phieu, dong[{ mau, size, sku, xuong_giao, dem, lech }], ngoai[], luot[] } kết quả quét chưa chốt
+ *   GET /api/kho/don?pancakechup=1                      → { chups[{ khoa, at }] } các lần chụp tồn Pancake (45 ngày)
  *   GET /api/kho/don?sanxuat=1                          → { at, homNay, tomTat, los[], ngay[], phieu[] } sổ hàng xưởng, chỉ đọc, đã bỏ giá
  */
 export async function GET(request: Request) {
@@ -73,6 +76,19 @@ export async function GET(request: Request) {
     if (sp.get("huy")) return json(await cancelledRecent());
     if (sp.get("tonpancake")) return json(await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi));
     if (sp.get("pancakechup")) return json({ chups: await dsChup() });
+    if (sp.get("veds")) return json(await dsPhieuVe());
+    const vx = Number(sp.get("vexem"));
+    if (sp.get("vexem") != null) {
+      if (!Number.isInteger(vx) || vx <= 0) return json({ error: "vexem phải là id phiếu hàng về" }, 400);
+      let gan: Record<string, string> = {};
+      try {
+        const g = JSON.parse(sp.get("gan") || "{}");
+        if (g && typeof g === "object") gan = Object.fromEntries(Object.entries(g).map(([k, v]) => [String(k).toUpperCase(), String(v)]));
+      } catch {
+        /* gán hỏng thì bỏ qua */
+      }
+      return json(await xemKiemVe(vx, gan));
+    }
     if (sp.get("sochieu")) {
       const tu = sp.get("tu") || "moc", den = sp.get("den") || "nay";
       return json(await soChieuDoc(tu, den, () => docTon(), () => cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi)));
@@ -115,6 +131,9 @@ export async function GET(request: Request) {
  *   action "duyetchot" { dot, ma, duyet } → chốt theo yêu cầu khi anh Tùng đã duyệt (Thu Hà gọi, không đặt trên trang kho)
  *   action "giaomark" { ma, du_lieu: { state?: "phat-lai" | "cho-hoan" | "sua-thong-tin" | "chua-lien-lac" | "", note? } } → { ok }
  *                     kết quả xử lý một đơn giao có vấn đề; chỉ ghi sổ mình, không bấm gì trên Viettel Post hay Pancake
+ *   action "vescan"   { phieu, rows: [{ id, sku, code, qty, at, may }] } → { saved, skipped } lượt quét kiểm hàng xưởng về (qty âm = hủy lượt)
+ *   action "vechot"   { phieu, gan?: { mã: "màu|size" } } → chốt phiếu kiểm: ghi số kho đếm + người ký vào phiếu, sổ kho cộng nhập ngay
+ *   action "vetao"    { ma_hang, lo, ngay?, so_phieu?, dong: [{ mau, size, so }] } → { id } kho tự thêm phiếu xưởng giao
  *   action "chuppancake" {} → { khoa, at, so_ma } chụp tồn Pancake bây giờ (chỉ đọc Pancake) để so chiếu với sổ kho
  *   action "huymark"  { ma, du_lieu: { state?: "lay-lai" | "da-di" | "", note? } } → { ok }
  *                     kho ghi đã lấy lại hàng của đơn hủy sau khi đóng; chỉ ghi sổ mình
@@ -147,6 +166,19 @@ export async function POST(request: Request) {
     }
     if (body?.action === "video") return json(await videoUpsert(body?.rows, body?.may));
     if (body?.action === "chuppancake") return json(await chupPancake());   // chụp tồn Pancake (chỉ đọc Pancake, lưu ở sổ mình)
+    // Kiểm hàng xưởng về bằng máy quét (anh Tùng chốt 30/11/2026)
+    if (body?.action === "vescan" || body?.action === "vechot" || body?.action === "vetao") {
+      const nguoi = ten || String(body?.nguoi ?? "").trim();
+      if (body.action === "vetao") return json(await taoPhieuVe(body, nguoi));
+      const phieu = Number(body?.phieu);
+      if (!Number.isInteger(phieu) || phieu <= 0) return json({ error: "phieu phải là id phiếu hàng về" }, 400);
+      if (body.action === "vescan") {
+        const rows = (Array.isArray(body?.rows) ? body.rows : []).map((r: any) => (r && typeof r === "object" ? { ...r, nguoi: nguoi || r.nguoi } : r));
+        return json(await veAdd(phieu, rows));
+      }
+      const gan = body?.gan && typeof body.gan === "object" ? Object.fromEntries(Object.entries(body.gan).map(([k, v]) => [String(k).toUpperCase(), String(v)])) : {};
+      return json(await chotKiemVe(phieu, gan, nguoi));
+    }
     if (body?.action === "hoanvtp" || body?.action === "giaovtp") {
       if (!validDay(body?.ngay)) return json({ error: "ngay phải có dạng YYYY-MM-DD" }, 400);
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
