@@ -7,6 +7,8 @@ import { checkXuongKey, docLenhGhi, docMaAnh, locAnh, loiGhi, soChoXuong, suaDuo
 import { docAnhPhieu, docAnhVao } from "@/lib/xuong-doc-anh";
 import { congDongCat, docLenhNhap, loiNhap, nguonCongThem } from "@/lib/xuong-nhap";
 import { soKhoSauHangVe } from "@/lib/so-kho-nhap";
+import { docBan, docCauHinh, kiemPhuongAn, soCatTheoO } from "@/lib/phuong-an-data";
+import type { KetQuaPhuongAn } from "@/lib/phuong-an-cat";
 import { CHUA_BAT_PHIEU, chuaCoBang, docPhieu, soTiep, trungSo, type PhieuDaLuu, type PhieuGui } from "@/lib/xuong-phieu";
 
 export const runtime = "nodejs";
@@ -36,6 +38,7 @@ export async function GET(request: Request) {
   if (tuChoi) return tuChoi;
   const sp = new URL(request.url).searchParams;
   if (sp.get("phieu")) return docDanhSachPhieu();
+  if (sp.get("pa")) return docPhuongAn();
   if (sp.get("anh")) return docAnh(docMaAnh(sp.get("anh")));
   try {
     return json(soChoXuong(await docSoSanXuat(), homNayVN()));
@@ -55,6 +58,11 @@ export async function GET(request: Request) {
  *   { action: "doc_anh", loai: "cat" | "giao" | "vai", anh: "data:image/…;base64,…" }                         → AI đọc ảnh phiếu ra bảng để soát, KHÔNG ghi gì
  *   { action: "phieu_luu", id?, nguoi?, phieu }                                                → lưu phiếu gửi đối tác, trả { ok, id, so }
  *   { action: "phieu_xoa", id, nguoi? }                                                        → xóa mềm phiếu
+ *   { action: "pa_tinh", phieu_dat_id, ban }                → kiểm phương án cắt (không lưu): sản lượng, lệch, ngưỡng
+ *   { action: "pa_luu", phieu_dat_id, ten, ban, nguoi, ghi_chu? } → lưu phiên bản phương án mới
+ *   { action: "pa_giac", id, nguoi, ghi_chu? }              → người giác sơ đồ xác nhận giác được
+ *   { action: "pa_duyet", id, nguoi }                       → quản lý xưởng chốt (chỉ phương án trong ngưỡng)
+ *   { action: "pa_bo", id, ly_do, nguoi }                   → bỏ phương án chưa duyệt
  * Trả { ok: true } hoặc { error } tiếng Việt. Không ghi số kho đếm, không đụng Pancake.
  */
 export async function POST(request: Request) {
@@ -69,6 +77,7 @@ export async function POST(request: Request) {
   const action = (body as { action?: unknown } | null)?.action;
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
+  if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
   if (action === "cat" || action === "giao" || action === "giao_sua") return nhapPhieu(body);
   if (action === "doc_anh") return docAnh1(body);
   const lenh = docLenhGhi(body, homNayVN());
@@ -166,6 +175,100 @@ async function xoaPhieu(body: unknown): Promise<Response> {
   } catch (err) {
     console.error("[xuong] xóa phiếu lỗi:", err);
     return json({ error: "Máy chủ chưa xóa được phiếu, thử lại sau ít phút" }, 502);
+  }
+}
+
+// ---------- Phương án cắt (Sprint 2; bảng sx_phuong_an, migration 0064 ở repo sao lưu) ----------
+
+const loiPa = (viec: string, error: { code?: string | null; message?: string | null }): Response => {
+  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
+    return json({ error: "Máy chủ chưa bật phần phương án cắt", chuaBat: true }, 501);
+  }
+  if (error.code === "P0001") return json({ error: error.message }, 400);
+  console.error(`[xuong] ${viec} lỗi:`, error.message);
+  return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
+};
+
+/** Phiếu đặt (chưa hủy) kèm số đặt gốc theo màu × size, cấu hình, phương án cắt, hồ sơ kỹ thuật. Không có giá. */
+async function docPhuongAn(): Promise<Response> {
+  try {
+    const [phieu, moc, dong, pa, kt, cauHinh] = await Promise.all([
+      db().from("sx_phieu_dat").select("id, ma_hang, dot, so_pdh, trang_thai").neq("trang_thai", "huy").order("id"),
+      db().from("sx_so_luong_moc_hien_tai").select("phieu_dat_id, mau, size, so, loai_so").eq("moc", "dat_goc"),
+      db().from("sx_phieu_dat_dong").select("phieu_id, mau, size, so_luong"),
+      db().rpc("mk_sx_pa_list", { p_agent: "trang_xuong", p_phieu_dat_id: null }),
+      db().from("sx_ky_thuat").select("ma_hang, ten, thu_muc_drive, vai_theo_mau, ghi_chu"),
+      docCauHinh(),
+    ]);
+    for (const r of [phieu, moc, dong, pa, kt]) if (r.error) return loiPa("đọc phương án", r.error);
+    const mocDs = (moc.data ?? []) as { phieu_dat_id: number; mau: string; size: string; so: number | null; loai_so: string }[];
+    const dongDs = (dong.data ?? []) as { phieu_id: number; mau: string; size: string; so_luong: number }[];
+    const ds = ((phieu.data ?? []) as { id: number; ma_hang: string; dot: string; so_pdh: string | null; trang_thai: string }[]).map((p) => {
+      const g = mocDs.filter((m) => m.phieu_dat_id === p.id);
+      const daXacMinh = g.length > 0 && g.every((m) => m.so != null);
+      return {
+        id: p.id, ma: p.ma_hang, dot: p.dot, soPdh: p.so_pdh, trangThai: p.trang_thai,
+        nguonDat: daXacMinh ? "dat_goc" : "so_dat_dang_ghi",
+        dat: daXacMinh
+          ? g.map((m) => ({ mau: m.mau, size: m.size, so: m.so as number }))
+          : dongDs.filter((d) => d.phieu_id === p.id).map((d) => ({ mau: d.mau, size: d.size, so: d.so_luong })),
+      };
+    });
+    return json({ cauHinh, phieu: ds, phuongAn: pa.data ?? [], kyThuat: kt.data ?? [] });
+  } catch (err) {
+    console.error("[xuong] đọc phương án lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được phương án cắt, thử lại sau ít phút" }, 502);
+  }
+}
+
+async function phuongAn(action: string, body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const id = Number(b.id), phieuId = Number(b.phieu_dat_id);
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  try {
+    if (action === "pa_tinh" || action === "pa_luu") {
+      if (!Number.isSafeInteger(phieuId) || phieuId <= 0) return json({ error: "Thiếu phiếu đặt" }, 400);
+      const ban = docBan(b.ban);
+      if (!ban.ok) return json({ error: ban.error }, 400);
+      const { kq, nguonDat } = await kiemPhuongAn(phieuId, ban.ban);
+      if (action === "pa_tinh") return json({ ok: true, kq, nguonDat });
+      if (!nguoi) return json({ error: "Ghi tên người lập phương án" }, 400);
+      const ten = typeof b.ten === "string" && b.ten.trim() ? b.ten.trim().slice(0, 20) : "PA1";
+      const ghiChu = typeof b.ghi_chu === "string" ? b.ghi_chu.trim().slice(0, 1000) || null : null;
+      const { data, error } = await db().rpc("mk_sx_pa_save", {
+        p_agent: "trang_xuong", p_phieu_dat_id: phieuId, p_ten: ten, p_ban: ban.ban, p_ket_qua: { ...kq, nguonDat },
+        p_dat_nguong: kq.datNguong, p_nguoi: nguoi, p_ghi_chu: ghiChu,
+      });
+      if (error) return loiPa("lưu phương án", error);
+      return json({ ok: true, phuongAn: data, kq });
+    }
+    if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Thiếu phương án" }, 400);
+    if (!nguoi) return json({ error: "Ghi tên người xác nhận" }, 400);
+    if (action === "pa_giac") {
+      const ghiChu = typeof b.ghi_chu === "string" ? b.ghi_chu.trim().slice(0, 500) || null : null;
+      const { error } = await db().rpc("mk_sx_pa_giac", { p_agent: "trang_xuong", p_id: id, p_nguoi: nguoi, p_ghi_chu: ghiChu });
+      return error ? loiPa("xác nhận giác", error) : json({ ok: true });
+    }
+    if (action === "pa_duyet") {
+      // Trang xưởng chỉ chốt với vai trò quản lý xưởng: hàm database từ chối phương án vượt ngưỡng (chỉ Magickids duyệt).
+      const r = await db().from("sx_phuong_an").select("ket_qua").eq("id", id).maybeSingle();
+      if (r.error) return loiPa("đọc phương án", r.error);
+      if (!r.data) return json({ error: "Không có phương án này" }, 404);
+      const { error } = await db().rpc("mk_sx_pa_duyet", {
+        p_agent: "trang_xuong", p_id: id, p_nguoi: nguoi, p_vai_tro: "xuong",
+        p_nguon: `Trang xưởng: ${nguoi} chốt phương án trong ngưỡng`, p_lines: soCatTheoO(r.data.ket_qua as KetQuaPhuongAn),
+      });
+      return error ? loiPa("duyệt phương án", error) : json({ ok: true });
+    }
+    if (action === "pa_bo") {
+      const lyDo = typeof b.ly_do === "string" ? b.ly_do.trim().slice(0, 300) : "";
+      const { error } = await db().rpc("mk_sx_pa_bo", { p_agent: "trang_xuong", p_id: id, p_ly_do: `${lyDo} (${nguoi})` });
+      return error ? loiPa("bỏ phương án", error) : json({ ok: true });
+    }
+    return json({ error: "Không rõ thao tác" }, 400);
+  } catch (err) {
+    console.error(`[xuong] ${action} lỗi:`, err);
+    return json({ error: "Máy chủ chưa xử lý được phương án, thử lại sau ít phút" }, 502);
   }
 }
 

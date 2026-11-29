@@ -161,6 +161,7 @@ table.nhap button{padding:4px 10px}
     <button type="button" data-t="tra"><i class="dai">Tiến độ trả hàng</i><i class="ngan">Tiến độ</i></button>
     <button type="button" data-t="sua"><i class="dai">Cập nhật tiến độ</i><i class="ngan">Cập nhật</i></button>
     <button type="button" data-t="nhap"><i class="dai">Nhập phiếu</i><i class="ngan">Nhập phiếu</i></button>
+    <button type="button" data-t="pa"><i class="dai">Phương án cắt</i><i class="ngan">Phương án</i></button>
     <button type="button" data-t="phieu"><i class="dai">Làm phiếu</i><i class="ngan">Làm phiếu</i></button>
   </div>
   <div id="body"></div>
@@ -303,6 +304,7 @@ async function goi(method,body,query){
     await new Promise(r=>setTimeout(r,200));
     if(!MOCK)MOCK=mock();
     if(query==='phieu'||(body&&/^phieu_/.test(body.action||'')))return mockPhieu(method,body);
+    if(query==='pa'||(body&&/^pa_/.test(body.action||'')))return mockPA(method,body);
     if(body&&(body.action==='cat'||body.action==='giao'||body.action==='giao_sua'))return mockNhap(body);
     if(body&&body.action==='doc_anh'){await new Promise(r=>setTimeout(r,900));return mockDocAnh(body);}
     return method==='GET'?{status:200,body:JSON.parse(JSON.stringify(MOCK))}:mockGhi(body);
@@ -378,6 +380,7 @@ function ve(){
   const cards=$('cards'),body=$('body');cards.textContent='';body.textContent='';
   /* màn Làm phiếu không cần sổ: mất mạng vẫn soạn và in được */
   if(S.tab==='phieu'){vePhieu(d,body);return;}
+  if(S.tab==='pa'){vePA(body);return;}
   if(!d)return;
   const t=d.tomTat;
   const kpi=(v,l,bad)=>{const k=mk('div','kpi'+(bad?' bad':''));k.append(mk('b','',num(v)),mk('span','',l));cards.append(k);};
@@ -822,6 +825,175 @@ function moPhieu(x){
   for(const k of ['can','lienHe','ma','lo','viTri','kieu','yeuCau','ghiChu'])if(p[k]==null)p[k]='';
   if(p.gui&&!PH.gui.ten)PH.gui=Object.assign({ten:'',diaChi:'',sdt:'',nguoi:''},p.gui);
   delete p.gui;PH.luu=null;PH.xem=false;ve();scrollTo(0,0);
+}
+/* ---------- phương án cắt (Sprint 2): bàn = tỉ lệ size × số lớp; máy chủ kiểm lệch so với số đặt gốc ----------
+   Ba trạng thái tách riêng: đạt số học (máy tính) → giác được (người giác sơ đồ xác nhận) → đã duyệt sản xuất.
+   Trong ngưỡng: quản lý xưởng chốt ở đây. Vượt ngưỡng: chỉ Magickids duyệt (không có nút ở trang này). */
+/*PA-TINH-START*/
+function tinhPA(dat,ban,ch){
+  const soSz=s=>/^\d+(\.\d+)?$/.test(s)?Number(s):Infinity,km=m=>String(m).trim().toLowerCase();
+  const chuaKiem=[];if(ch.soLopToiDa==null)chuaKiem.push('số lớp tối đa');if(ch.soLopToiThieu==null)chuaKiem.push('số lớp tối thiểu');
+  if(ch.banDai==null||ch.chuaDau==null)chuaKiem.push('chiều dài sơ đồ so với bàn cắt (thiếu phần chừa đầu bàn)');if(ch.soAoToiDa==null)chuaKiem.push('số áo tối đa trên sơ đồ');
+  const kb=ban.map(b=>{const soCat={};let ao=0;for(const [s,t] of Object.entries(b.tyLe)){const n=Math.max(0,Math.round(Number(t)||0));ao+=n;soCat[s]=n*b.soLop;}
+    const cb=[];if(ch.soLopToiDa!=null&&b.soLop>ch.soLopToiDa)cb.push('số lớp '+b.soLop+' vượt tối đa '+ch.soLopToiDa);
+    if(ch.soLopToiThieu!=null&&b.soLop<ch.soLopToiThieu)cb.push('số lớp '+b.soLop+' dưới tối thiểu '+ch.soLopToiThieu);
+    if(ch.soAoToiDa!=null&&ao>ch.soAoToiDa)cb.push(ao+' áo/sơ đồ vượt tối đa '+ch.soAoToiDa);
+    if(ch.banDai!=null&&ch.chuaDau!=null){const dai=ch.banDai-ch.chuaDau;if(b.daiChinh!=null&&b.daiChinh>dai)cb.push('sơ đồ vải chính '+b.daiChinh+' m dài hơn bàn ('+dai+' m)');if(b.daiPhoi!=null&&b.daiPhoi>dai)cb.push('sơ đồ vải phối '+b.daiPhoi+' m dài hơn bàn ('+dai+' m)');}
+    if(ao===0)cb.push('bàn không có áo nào');if(b.soLop<=0)cb.push('số lớp phải lớn hơn 0');
+    return {mau:String(b.mau).trim(),ten:String(b.ten).trim(),aoSoDo:ao,soLop:b.soLop,slBan:ao*b.soLop,soCat,canhBao:cb};});
+  const mauDs=[];for(const m of [...dat.map(d=>d.mau),...kb.map(b=>b.mau)])if(!mauDs.some(x=>km(x)===km(m)))mauDs.push(String(m).trim());
+  const lyDo=[];
+  const kmau=mauDs.map(m=>{const dm=dat.filter(d=>km(d.mau)===km(m)),bm=kb.filter(b=>km(b.mau)===km(m));
+    const szs=[...new Set([...dm.map(d=>String(d.size).trim()),...bm.flatMap(b=>Object.keys(b.soCat).filter(s=>b.soCat[s]>0))])].sort((a,b)=>soSz(a)-soSz(b)||a.localeCompare(b,'vi'));
+    const sizes=szs.map(s=>{const dt=dm.filter(d=>String(d.size).trim()===s).reduce((a,d)=>a+d.so,0),ct=bm.reduce((a,b)=>a+(b.soCat[s]||0),0),lech=ct-dt,ngoai=dt===0&&ct>0;
+      const ng=ch.lechSizePct==null&&ch.lechSizeCai==null?null:Math.max(dt*(ch.lechSizePct||0)/100,ch.lechSizeCai||0);
+      return {size:s,dat:dt,cat:ct,lech,nguong:ng,vuot:ngoai||(ng!=null&&Math.abs(lech)>ng),ngoaiPhieu:ngoai};});
+    const dt=sizes.reduce((a,x)=>a+x.dat,0),ct=sizes.reduce((a,x)=>a+x.cat,0),lech=ct-dt,pct=dt>0?lech*100/dt:null,ngoai=dm.length===0&&ct>0;
+    const vuotMau=ngoai||(ch.lechMauPct!=null&&pct!=null&&Math.abs(pct)>ch.lechMauPct),sv=sizes.filter(x=>x.vuot).length;
+    if(ngoai)lyDo.push(m+': màu không có trong phiếu đặt');else if(!bm.length)lyDo.push(m+': chưa có bàn cắt nào');
+    else{if(vuotMau)lyDo.push(m+': lệch tổng '+(lech>0?'+':'')+lech+' ('+pct.toFixed(1)+'%) vượt ±'+ch.lechMauPct+'%');
+      for(const x of sizes.filter(y=>y.vuot))lyDo.push(x.ngoaiPhieu?m+' size '+x.size+': cắt '+x.cat+' nhưng phiếu không đặt':m+' size '+x.size+': lệch '+(x.lech>0?'+':'')+x.lech+' vượt ngưỡng ±'+Math.round(x.nguong*10)/10);}
+    return {mau:m,dat:dt,cat:ct,lech,lechPct:pct,sizes,soSizeVuot:sv,vuotMau,ngoaiPhieu:ngoai,soBan:bm.length,du:sizes.reduce((a,x)=>a+Math.max(0,x.lech),0),thieu:sizes.reduce((a,x)=>a+Math.max(0,-x.lech),0),datNguong:!vuotMau&&sv===0&&bm.length>0};});
+  for(const b of kb)for(const c of b.canhBao)lyDo.push(b.mau+' bàn '+b.ten+': '+c);
+  const tong={dat:kmau.reduce((a,x)=>a+x.dat,0),cat:kmau.reduce((a,x)=>a+x.cat,0),lech:0,du:kmau.reduce((a,x)=>a+x.du,0),thieu:kmau.reduce((a,x)=>a+x.thieu,0),soBan:kb.length};tong.lech=tong.cat-tong.dat;
+  return {ban:kb,mau:kmau,tong,datNguong:lyDo.length===0&&kb.length>0,lyDo,chuaKiem};
+}
+/*PA-TINH-END*/
+const PA={data:null,busy:false,err:'',phieu:null,sua:null,kq:null,msg:null,mo:null};
+const NHAN_PA={vuot_nguong:['late','Vượt ngưỡng · chờ Magickids'],dat_so_hoc:['amber','Đạt số học · chờ giác sơ đồ'],da_giac:['amber','Đã giác được · chờ chốt'],da_duyet:['ok','Đã duyệt sản xuất'],bo:['m','Đã bỏ']};
+async function taiPA(buoc){
+  if(PA.busy||(PA.data&&!buoc))return;
+  PA.busy=true;PA.err='';
+  try{const r=await goi('GET',null,'pa');
+    if(r.status===401){S.key='';store.set('mk_xuong_key','');PA.busy=false;hoiMa('Phiên đăng nhập đã hết hạn hoặc mật khẩu đã đổi. Đăng nhập lại.');return;}
+    if(r.status!==200)throw new Error(r.body&&r.body.error||'máy chủ báo lỗi '+r.status);PA.data=r.body;}
+  catch(e){PA.err='Chưa đọc được phương án cắt ('+(e.message||loiMang(e))+').';}
+  PA.busy=false;if(S.tab==='pa')ve();
+}
+function bangKQ(m){
+  const wrap=mk('div','scroll'),tb=mk('table'),hr=mk('tr');hr.append(mk('th','',m.mau));for(const x of m.sizes)hr.append(mk('th','num',x.size));hr.append(mk('th','num','Tổng'));
+  const th=mk('thead');th.append(hr);const bd=mk('tbody');
+  const dong=(ten,f,lop)=>{const r=mk('tr');r.append(mk('td','',ten));for(const x of m.sizes){const v=f(x);r.append(mk('td','num'+(lop?lop(x):''),v));}return r;};
+  const r1=dong('Đặt gốc',x=>num(x.dat));r1.append(mk('td','num',num(m.dat)));
+  const r2=dong('Cắt',x=>num(x.cat));r2.append(mk('td','num',num(m.cat)));
+  const r3=dong('Lệch',x=>(x.lech>0?'+':'')+num(x.lech),x=>x.vuot?' late':'');r3.append(mk('td','num'+(m.vuotMau?' late':''),(m.lech>0?'+':'')+num(m.lech)+(m.lechPct!=null?' ('+m.lechPct.toFixed(1)+'%)':'')));
+  const r4=dong('Cho phép ±',x=>x.nguong==null?'—':num(Math.round(x.nguong*10)/10));r4.append(mk('td','num',''));
+  bd.append(r1,r2,r3,r4);tb.append(th,bd);wrap.append(tb);return wrap;
+}
+function veKQ(kq,hop){
+  hop.append(mk('div',kq.datNguong?'ok':'late',kq.datNguong?'Trong ngưỡng: quản lý xưởng chốt được sau khi giác sơ đồ.':'Vượt ngưỡng: chỉ Magickids duyệt.'));
+  hop.append(mk('div','m','Đặt '+num(kq.tong.dat)+' · cắt '+num(kq.tong.cat)+' · lệch '+(kq.tong.lech>0?'+':'')+num(kq.tong.lech)+' · dư '+num(kq.tong.du)+' · thiếu '+num(kq.tong.thieu)+' · '+kq.tong.soBan+' bàn'));
+  for(const m of kq.mau)hop.append(bangKQ(m));
+  if(kq.lyDo.length){const ul=mk('ul');for(const x of kq.lyDo)ul.append(mk('li','',x));hop.append(ul);}
+  if(kq.chuaKiem&&kq.chuaKiem.length)hop.append(mk('div','m','Chưa kiểm được (thông số chưa xác minh): '+kq.chuaKiem.join(', ')+'.'));
+}
+function bangBan(ban,sizes){
+  const wrap=mk('div','scroll'),tb=mk('table'),hr=mk('tr');hr.append(mk('th','','Màu'),mk('th','','Bàn'));for(const s of sizes)hr.append(mk('th','num',s));hr.append(mk('th','num','Áo/sơ đồ'),mk('th','num','Số lớp'),mk('th','num','SL bàn'));
+  const th=mk('thead');th.append(hr);const bd=mk('tbody');
+  for(const b of ban){const r=mk('tr'),ao=Object.values(b.tyLe).reduce((a,n)=>a+(Number(n)||0),0);r.append(mk('td','',b.mau),mk('td','',b.ten));for(const s of sizes)r.append(mk('td','num',b.tyLe[s]?String(b.tyLe[s]):''));r.append(mk('td','num',String(ao)),mk('td','num',String(b.soLop)),mk('td','num',num(ao*b.soLop)));bd.append(r);}
+  tb.append(th,bd);wrap.append(tb);return wrap;
+}
+async function guiPA(body){
+  try{const k=await goi('POST',body);
+    if(k.status===401){S.key='';store.set('mk_xuong_key','');hoiMa('Phiên đăng nhập đã hết hạn hoặc mật khẩu đã đổi. Đăng nhập lại.');return null;}
+    if(k.status!==200||!k.body||!k.body.ok){PA.msg={k:'err',t:'Chưa được: '+(k.body&&k.body.error||'máy chủ báo lỗi '+k.status)};ve();return null;}
+    return k.body;}
+  catch(e){PA.msg={k:'err',t:'Chưa được ('+loiMang(e)+').'};ve();return null;}
+}
+function vePA(body){
+  taiPA();
+  if(PA.err){body.append(mk('div','msg err',PA.err));return;}
+  if(!PA.data){body.append(mk('div','m','Đang đọc phương án cắt…'));return;}
+  const D=PA.data,dsP=D.phieu.slice().sort((a,b)=>(a.trangThai==='cho_cat'?0:1)-(b.trangThai==='cho_cat'?0:1)||b.id-a.id);
+  body.append(mk('div','note','Lập phương án cắt trước khi đặt vải và trước khi cắt. Mỗi bàn: tỉ lệ size × số lớp. Máy kiểm lệch so với số đặt gốc (mỗi màu ±'+(D.cauHinh.lechMauPct??'—')+'%, mỗi size ±'+(D.cauHinh.lechSizePct??'—')+'% hoặc '+(D.cauHinh.lechSizeCai??'—')+' cái). Máy tính tìm ra chưa có nghĩa là chắc chắn cắt được: người giác sơ đồ phải xác nhận.'));
+  const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
+  const lP=mk('label','','Phiếu đặt'),sP=mk('select');sP.append(new Option('— chọn phiếu đặt —',''));
+  for(const p of dsP)sP.append(new Option(p.ma+' · '+tenLo(p.dot||'')+(p.soPdh?' · '+p.soPdh:'')+(p.trangThai==='cho_cat'?' (chờ cắt)':''),String(p.id)));
+  sP.value=PA.phieu?String(PA.phieu):'';sP.onchange=()=>{PA.phieu=sP.value?Number(sP.value):null;PA.sua=null;PA.kq=null;PA.msg=null;ve();};
+  const w=mk('div');w.append(lP,sP);body.append(w);
+  if(!PA.phieu)return;
+  const p=D.phieu.find(x=>x.id===PA.phieu);if(!p)return;
+  const sizes=[...new Set(p.dat.map(d=>d.size))].sort((a,b)=>Number(a)-Number(b)),maus=[...new Set(p.dat.map(d=>d.mau))];
+  const kt=D.kyThuat.find(k=>k.ma_hang===p.ma);
+  if(kt){const x=mk('div','m','Hồ sơ kỹ thuật: '+(kt.ten||p.ma)+(kt.thu_muc_drive?' · '+kt.thu_muc_drive:'')+((kt.vai_theo_mau||[]).length?' · '+kt.vai_theo_mau.map(v=>v.mau_ao+': '+v.vai_chinh+(v.vai_phoi?' + '+v.vai_phoi:'')).join('; '):''));body.append(x);}
+  body.append(mk('div','sec','Số đặt gốc'));
+  if(p.nguonDat!=='dat_goc')body.append(mk('div','amber','Phiếu chưa có số đặt gốc đã xác minh: đang dùng số đặt đang ghi.'));
+  const mt={sizes,hang:maus.map(m=>{const o=sizes.map(s=>{const d=p.dat.find(x=>x.mau===m&&x.size===s);return d?d.so:null;});return {mau:m,o,tong:o.reduce((a,x)=>a+(x||0),0)};})};
+  mt.tong=sizes.map((_,i)=>mt.hang.reduce((a,h)=>a+(h.o[i]||0),0));mt.tongCong=mt.tong.reduce((a,b)=>a+b,0);body.append(bang(mt,'Đặt',false));
+  if(PA.msg)body.append(mk('div','msg '+PA.msg.k,PA.msg.t));
+  /* các phương án đã lưu */
+  const ds=D.phuongAn.filter(x=>x.phieu_dat_id===p.id);
+  body.append(mk('div','sec','Phương án đã lưu ('+ds.length+')'));
+  if(!ds.length)body.append(mk('div','m','Chưa có phương án nào.'));
+  for(const x of ds){
+    const c=mk('details','card');c.open=PA.mo===x.id;c.ontoggle=()=>{if(c.open)PA.mo=x.id;};
+    const s=mk('summary'),top=mk('div','top'),n=NHAN_PA[x.trang_thai]||['m',x.trang_thai];
+    top.append(mk('span','code',x.ten+' · bản '+x.phien_ban),mk('span',n[0],n[1]));
+    const t=x.ket_qua&&x.ket_qua.tong;
+    s.append(top,mk('div','m','Lập: '+x.nguoi_lap+' '+day(String(x.lap_luc).slice(0,10),true)+(t?' · cắt '+num(t.cat)+' · lệch '+(t.lech>0?'+':'')+num(t.lech)+' · '+t.soBan+' bàn':'')+(x.giac_nguoi?' · giác: '+x.giac_nguoi:'')+(x.duyet_nguoi?' · duyệt: '+x.duyet_nguoi+(x.duyet_vai_tro==='magickids'?' (Magickids)':' (xưởng)'):'')+(x.bo_ly_do?' · bỏ: '+x.bo_ly_do:'')));
+    const d=mk('div','d');d.append(bangBan(x.ban,sizes));if(x.ket_qua&&x.ket_qua.mau)veKQ(x.ket_qua,d);if(x.ghi_chu)d.append(mk('div','m','Ghi chú: '+x.ghi_chu));
+    const nut=mk('div','loc');
+    const b=(ten,cls,fn)=>{const k=mk('button',cls,ten);k.type='button';k.onclick=async e=>{e.preventDefault();if(!S.ten){PA.msg={k:'err',t:'Ghi tên người thao tác trước.'};ve();return;}await fn();};nut.append(k);};
+    if(x.trang_thai==='dat_so_hoc'||x.trang_thai==='vuot_nguong')b('Xác nhận giác được sơ đồ','primary',async()=>{if(!confirm('Xác nhận đã giác được sơ đồ cho '+x.ten+' bản '+x.phien_ban+'?'))return;if(await guiPA({action:'pa_giac',id:x.id,nguoi:S.ten})){PA.msg={k:'ok',t:'Đã xác nhận giác được.'};await taiPA(true);}});
+    if(x.trang_thai==='da_giac'&&x.dat_nguong)b('Chốt phương án (quản lý xưởng)','primary',async()=>{if(!confirm('Chốt '+x.ten+' bản '+x.phien_ban+' để sản xuất? Phương án đã chốt trước đó của phiếu này (nếu có) sẽ bị thay.'))return;if(await guiPA({action:'pa_duyet',id:x.id,nguoi:S.ten})){PA.msg={k:'ok',t:'Đã chốt phương án.'};await taiPA(true);}});
+    if(x.trang_thai==='da_giac'&&!x.dat_nguong)nut.append(mk('div','amber','Vượt ngưỡng: chờ Magickids duyệt.'));
+    if(x.trang_thai!=='bo')b('Sửa thành bản mới','',async()=>{PA.sua={ten:x.ten,ban:JSON.parse(JSON.stringify(x.ban)),ghiChu:''};PA.kq=null;ve();scrollTo(0,document.body.scrollHeight);});
+    if(x.trang_thai!=='bo'&&x.trang_thai!=='da_duyet')b('Bỏ','',async()=>{const l=prompt('Lý do bỏ phương án?');if(!l||l.trim().length<3)return;if(await guiPA({action:'pa_bo',id:x.id,ly_do:l,nguoi:S.ten})){PA.msg={k:'ok',t:'Đã bỏ phương án.'};await taiPA(true);}});
+    d.append(nut);c.append(s,d);body.append(c);
+  }
+  /* lập phương án mới */
+  const nut0=mk('div','loc'),bm=mk('button','','+ Lập phương án mới');bm.type='button';
+  bm.onclick=()=>{const ten='PA'+(new Set(ds.map(x=>x.ten)).size+1);PA.sua={ten,ban:maus.map((m,i)=>({mau:m,ten:'A',tyLe:{},soLop:'',daiChinh:'',daiPhoi:''})),ghiChu:''};PA.kq=null;ve();};
+  nut0.append(bm);body.append(nut0);
+  if(PA.sua)veSuaPA(body,p,sizes,maus);
+}
+function veSuaPA(body,p,sizes,maus){
+  const f=PA.sua,box=mk('div','card'),d=mk('div','d');
+  d.append(mk('b','','Phương án '+f.ten+' (lưu thành bản mới)'));
+  const [wT,iT]=o('Tên phương án','text',f.ten,20);iT.oninput=()=>{f.ten=iT.value;};d.append(wT);
+  const wrap=mk('div','scroll'),tb=mk('table','nhap'),hr=mk('tr');hr.append(mk('th','','Màu'),mk('th','','Bàn'));for(const s of sizes)hr.append(mk('th','num',s));hr.append(mk('th','num','Số lớp'),mk('th','num','Dài sơ đồ chính (m)'),mk('th','num','Dài sơ đồ phối (m)'),mk('th',''));
+  const th=mk('thead');th.append(hr);const bd=mk('tbody');
+  f.ban.forEach((b,i)=>{const r=mk('tr');
+    const tdM=mk('td'),sM=mk('select');for(const m of maus)sM.append(new Option(m,m));if(!maus.includes(b.mau))sM.append(new Option(b.mau,b.mau));sM.value=b.mau;sM.onchange=()=>{b.mau=sM.value;PA.kq=null;};tdM.append(sM);
+    const tdB=mk('td'),iB=mk('input');iB.value=b.ten;iB.maxLength=10;iB.className='so';iB.oninput=()=>{b.ten=iB.value;};tdB.append(iB);r.append(tdM,tdB);
+    for(const s of sizes){const td=mk('td'),inp=mk('input');inp.inputMode='numeric';inp.className='so';inp.value=b.tyLe[s]!=null&&b.tyLe[s]!==0?String(b.tyLe[s]):'';inp.oninput=()=>{b.tyLe[s]=inp.value;PA.kq=null;};td.append(inp);r.append(td);}
+    for(const k of ['soLop','daiChinh','daiPhoi']){const td=mk('td'),inp=mk('input');inp.inputMode='decimal';inp.className='so';inp.value=b[k]==null?'':String(b[k]);inp.oninput=()=>{b[k]=inp.value;PA.kq=null;};td.append(inp);r.append(td);}
+    const tdX=mk('td');if(f.ban.length>1){const x=mk('button','','×');x.type='button';x.onclick=()=>{f.ban.splice(i,1);PA.kq=null;ve();};tdX.append(x);}r.append(tdX);bd.append(r);});
+  tb.append(th,bd);wrap.append(tb);d.append(wrap);
+  const them=mk('button','','+ Thêm bàn');them.type='button';them.onclick=()=>{const cu=f.ban[f.ban.length-1];f.ban.push({mau:cu?cu.mau:maus[0],ten:String.fromCharCode(65+f.ban.filter(b=>b.mau===(cu?cu.mau:maus[0])).length),tyLe:{},soLop:'',daiChinh:'',daiPhoi:''});ve();};d.append(them);
+  const [wG,iG]=o('Ghi chú (vì sao chọn phương án này, xử lý vải dư…)','text',f.ghiChu,300);iG.oninput=()=>{f.ghiChu=iG.value;};d.append(wG);
+  const gui=()=>({phieu_dat_id:p.id,ten:f.ten,nguoi:S.ten,ghi_chu:f.ghiChu||undefined,ban:f.ban.map(b=>({mau:b.mau,ten:b.ten,soLop:b.soLop,daiChinh:b.daiChinh,daiPhoi:b.daiPhoi,tyLe:Object.fromEntries(Object.entries(b.tyLe).filter(([,v])=>v!==''&&v!=null))}))});
+  const nut=mk('div','loc');
+  const bK=mk('button','','Kiểm phương án');bK.type='button';bK.onclick=async()=>{PA.msg=null;const k=await guiPA(Object.assign({action:'pa_tinh'},gui()));if(k){PA.kq=k.kq;ve();}};
+  const bL=mk('button','primary','Lưu phương án');bL.type='button';bL.onclick=async()=>{if(!S.ten){PA.msg={k:'err',t:'Ghi tên người thao tác trước.'};ve();return;}const k=await guiPA(Object.assign({action:'pa_luu'},gui()));if(k){PA.sua=null;PA.kq=null;PA.msg={k:'ok',t:'Đã lưu phương án. Tiếp theo: người giác sơ đồ xác nhận giác được.'};await taiPA(true);}};
+  const bH=mk('button','','Thôi');bH.type='button';bH.onclick=()=>{PA.sua=null;PA.kq=null;ve();};
+  nut.append(bK,bL,bH);d.append(nut);
+  if(PA.kq){const h=mk('div');veKQ(PA.kq,h);d.append(h);}
+  box.append(d);body.append(box);
+}
+/* chế độ thử: phương án mẫu tính bằng tinhPA, không gửi máy chủ */
+function mockPA(method,b){
+  const CH={lechMauPct:5,lechSizePct:10,lechSizeCai:5,soLopToiDa:null,soLopToiThieu:null,banDai:6.7,chuaDau:null,soAoToiDa:null};
+  if(!MOCK.pa){
+    const dat=[['Xanh than',[120,140,160,150,150,120]],['Trắng',[80,110,110,80,120,60]]].flatMap(([m,a])=>a.map((n,i)=>({mau:m,size:String(130+10*i),so:n})));
+    MOCK.pa={cauHinh:CH,kyThuat:[{ma_hang:'MA26005',ten:'Áo mẫu phối màu',thu_muc_drive:'Thư viện kỹ thuật MA26005',vai_theo_mau:[{mau_ao:'Xanh than',vai_chinh:'Vải than',vai_phoi:'Vải trắng'}]}],
+      phieu:[{id:900,ma:'MA26005',dot:'L2',soPdh:'PĐH-MẪU-01',trangThai:'cho_cat',nguonDat:'dat_goc',dat}],phuongAn:[]};
+  }
+  const P=MOCK.pa,nb=v=>{const n=Number(String(v??'').replace(',','.'));return isFinite(n)?n:0;};
+  if(method==='GET')return {status:200,body:JSON.parse(JSON.stringify(P))};
+  if(b.action==='pa_tinh'||b.action==='pa_luu'){
+    const p=P.phieu.find(x=>x.id===b.phieu_dat_id);const ban=b.ban.map(x=>({mau:x.mau,ten:x.ten,soLop:nb(x.soLop),daiChinh:x.daiChinh===''?null:nb(x.daiChinh),daiPhoi:x.daiPhoi===''?null:nb(x.daiPhoi),tyLe:Object.fromEntries(Object.entries(x.tyLe).map(([s,v])=>[s,nb(v)]))}));
+    if(ban.some(x=>x.soLop<=0))return {status:400,body:{error:'Số lớp không hợp lệ'}};
+    const kq=tinhPA(p.dat,ban,P.cauHinh);if(b.action==='pa_tinh')return {status:200,body:{ok:true,kq}};
+    const v=P.phuongAn.filter(x=>x.phieu_dat_id===p.id&&x.ten===b.ten).length+1;
+    P.phuongAn.unshift({id:Date.now(),phieu_dat_id:p.id,ten:b.ten,phien_ban:v,ban,ket_qua:kq,dat_nguong:kq.datNguong,ghi_chu:b.ghi_chu||null,nguoi_lap:b.nguoi,lap_luc:new Date().toISOString(),trang_thai:kq.datNguong?'dat_so_hoc':'vuot_nguong'});
+    return {status:200,body:{ok:true,kq}};
+  }
+  const x=P.phuongAn.find(y=>y.id===b.id);if(!x)return {status:404,body:{error:'Không có phương án này'}};
+  if(b.action==='pa_giac'){x.giac_nguoi=b.nguoi;x.trang_thai='da_giac';}
+  if(b.action==='pa_duyet'){if(!x.dat_nguong)return {status:400,body:{error:'Phương án vượt ngưỡng: chỉ Magickids duyệt được'}};for(const y of P.phuongAn)if(y.phieu_dat_id===x.phieu_dat_id&&y.trang_thai==='da_duyet'){y.trang_thai='bo';y.bo_ly_do='Thay bằng '+x.ten+' bản '+x.phien_ban;}x.duyet_nguoi=b.nguoi;x.duyet_vai_tro='xuong';x.trang_thai='da_duyet';}
+  if(b.action==='pa_bo'){x.trang_thai='bo';x.bo_ly_do=b.ly_do;}
+  return {status:200,body:{ok:true}};
 }
 function veDsPhieu(){
   const hop=$('phDs');if(!hop)return;hop.textContent='';
