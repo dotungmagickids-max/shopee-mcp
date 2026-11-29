@@ -554,11 +554,12 @@ async function nhapPhieu(body: unknown): Promise<Response> {
     // Phiếu nhập từ ảnh: đánh dấu ảnh chứng từ đã ghi vào sổ (lần sau đọc lại ảnh này sẽ bị báo trùng).
     const ctId = Number((body as { chung_tu_id?: unknown } | null)?.chung_tu_id);
     if (Number.isSafeInteger(ctId) && ctId > 0) {
-      await db().rpc("mk_sx_chung_tu_xac_nhan", {
+      // Số đã ghi rồi: đánh dấu chứng từ lỗi thì chỉ ghi log, không báo lỗi phiếu.
+      await Promise.resolve(db().rpc("mk_sx_chung_tu_xac_nhan", {
         p_agent: "trang_xuong", p_id: ctId, p_nguoi: ("nguoi" in lenh && lenh.nguoi) || "xưởng", p_trang_thai: "da_xac_nhan",
         p_ghi_vao: "ma" in lenh ? `${lenh.loai === "cat" ? "phiếu cắt" : "phiếu đóng gói"} ${lenh.ma} ${lenh.lo}` : `sửa phiếu đóng gói #${lenh.id}`,
         p_phieu_dat_id: null, p_lo_id: null,
-      });
+      })).then((r) => r.error && console.error("[xuong] đánh dấu chứng từ lỗi:", r.error.message), (e) => console.error("[xuong] đánh dấu chứng từ lỗi:", e));
     }
     return json({ ok: true, tong: lenh.tong });
   } catch (err) {
@@ -575,11 +576,17 @@ async function docAnh1(body: unknown): Promise<Response> {
   try {
     // Chống nhập trùng: mã băm của ảnh; ảnh đã nhận trước đó thì báo lại (đã ghi vào đâu, lúc nào).
     const sha256 = createHash("sha256").update(Buffer.from(anh.duLieu, "base64")).digest("hex");
-    const ct = await db().rpc("mk_sx_chung_tu_nhan", {
-      p_agent: "trang_xuong", p_sha256: sha256, p_kenh: "xuong_web",
-      p_loai: anh.loai === "cat" ? "phieu_cat" : anh.loai === "giao" ? "phieu_giao" : "bill_vai", p_nguon: "Trang xưởng: đọc ảnh",
-    });
-    const chungTu = ct.error ? null : (ct.data as Record<string, unknown>);
+    // Kiểm trùng không được làm hỏng việc đọc ảnh: database lỗi hoặc chưa có bảng thì bỏ qua bước này.
+    let chungTu: Record<string, unknown> | null = null;
+    try {
+      const ct = await db().rpc("mk_sx_chung_tu_nhan", {
+        p_agent: "trang_xuong", p_sha256: sha256, p_kenh: "xuong_web",
+        p_loai: anh.loai === "cat" ? "phieu_cat" : anh.loai === "giao" ? "phieu_giao" : "bill_vai", p_nguon: "Trang xưởng: đọc ảnh",
+      });
+      chungTu = ct.error ? null : (ct.data as Record<string, unknown>);
+    } catch {
+      chungTu = null;
+    }
     if (chungTu?.da_co && chungTu.trang_thai === "da_xac_nhan") {
       return json({ ok: false, trung: true, chungTu, error: `Ảnh này đã nhập lúc ${String(chungTu.xac_nhan_luc ?? chungTu.ghi_luc).slice(0, 16).replace("T", " ")}${chungTu.ghi_vao ? ` (${chungTu.ghi_vao})` : ""}. Không nhập lại.` }, 409);
     }
