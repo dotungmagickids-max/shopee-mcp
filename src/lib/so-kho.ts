@@ -518,3 +518,71 @@ export async function nhapTuDong(
   const h = await ghiNhapHoan(validSku, nhapHoan);
   return { xuong: { phieu: x.phieu, dong: x.dong }, hoan: { dong: h.dong }, khongKhop: [...new Set([...x.khongKhop, ...h.khongKhop])] };
 }
+
+/* ---------- Chốt kiểm một mẫu (kiểm cuốn chiếu, bàn giao Sổ kho) ----------
+ * Kho đếm ở tab Tổng kiểm kho (sổ kiem-ke:<đợt>), xong một mẫu thì chốt: số đếm thành mốc mới của từng phân loại,
+ * giờ mốc = lúc đếm xong (lượt đếm cuối của mẫu), phân loại thành "đã chuẩn hóa". Phân loại có mốc cũ mà lần này không đếm thấy = 0.
+ * Phần chênh so với số sổ ngay trước lúc đếm được ghi một dòng kiem_ke trong kho_so (chỉ để xem lịch sử: dòng nằm đúng giờ mốc
+ * nên không cộng lại vào tồn). Chạy lại sau khi đếm thêm thì mốc cập nhật theo số mới.
+ */
+export interface ChotDong {
+  sku: string;
+  dem: number;
+  /** Tồn theo sổ ngay trước lúc đếm; null = chưa có mốc. */
+  truoc: number | null;
+  chenh: number | null;
+}
+
+export function tinhChotKiem(
+  ma: string,
+  entries: Array<{ sku: string; qty: number; at: number }>,
+  mocs: Map<string, Moc>,
+  dongBySku: Map<string, Array<{ luc: string; so_luong: number; loai: string }>>,
+): { luc: string | null; dong: ChotDong[] } {
+  const m = normSku(ma);
+  const dem = new Map<string, number>();
+  let last = 0;
+  for (const e of entries ?? []) {
+    const sku = normSku(String(e?.sku ?? ""));
+    if (!sku.startsWith(m)) continue;
+    dem.set(sku, (dem.get(sku) ?? 0) + (Math.round(Number(e.qty)) || 0));
+    last = Math.max(last, Number(e.at) || 0);
+  }
+  if (!last) return { luc: null, dong: [] };
+  const luc = new Date(last).toISOString();
+  const skus = new Set([...dem.keys(), ...[...mocs.keys()].filter((s) => s.startsWith(m))]);
+  const dong = [...skus].sort().map((sku) => {
+    const d = Math.max(0, dem.get(sku) ?? 0);
+    const truoc = tinhTon(mocs.get(sku), (dongBySku.get(sku) ?? []).filter((x) => Date.parse(x.luc) <= last)).ton;
+    return { sku, dem: d, truoc, chenh: truoc == null ? null : d - truoc };
+  });
+  return { luc, dong };
+}
+
+/** Xem trước (xem = true) hoặc chốt kiểm một mẫu của một đợt. */
+export async function chotKiem(dot: string, ma: string, nguoi: string | null, xem: boolean, entries: Array<{ sku: string; qty: number; at: number }>): Promise<{ ma: string; luc: string | null; dong: ChotDong[]; daChot: boolean }> {
+  const m = normSku(ma);
+  if (!/^[A-Z]{2,4}\d{5}$/.test(m)) throw new Error("mã hàng phải dạng QD26001");
+  const [mas, dongs] = await Promise.all([
+    allRows<any>(() => db().from("kho_ma").select("sku, so_moc, moc_luc").like("sku", `${m}%`).order("sku")),
+    allRows<any>(() => db().from("kho_so").select("sku, luc, so_luong, loai").like("sku", `${m}%`).order("luc").order("id")),
+  ]);
+  const mocs = new Map<string, Moc>(mas.map((x) => [x.sku, { so_moc: x.so_moc, moc_luc: x.moc_luc }]));
+  const by = new Map<string, any[]>();
+  for (const d of dongs) (by.get(d.sku) ?? by.set(d.sku, []).get(d.sku)!).push(d);
+  const kq = tinhChotKiem(m, entries, mocs, by);
+  if (xem || !kq.luc) return { ma: m, ...kq, daChot: false };
+  const ai = (nguoi ?? "").trim().slice(0, 60);
+  if (!ai) throw new Error("cần tên người chốt kiểm");
+  const t = Date.parse(kq.luc);
+  const so: SoDong[] = kq.dong
+    .filter((x) => x.chenh)
+    .map((x) => ({ id: `kiem:${dot}:${x.sku}:${t}`, luc: kq.luc!, sku: x.sku, so_luong: x.chenh!, loai: "kiem_ke", nguon: "kiem_dem", chung_tu: `kiem:${dot}`, video: null, may: null, nguoi: ai, ghi_chu: `chốt kiểm ${m}: đếm ${x.dem}, sổ trước ${x.truoc}` }));
+  if (so.length) fail("kho_so", (await db().from("kho_so").upsert(so, { onConflict: "id", ignoreDuplicates: true })).error);
+  const now = new Date().toISOString();
+  fail(
+    "kho_ma",
+    (await db().from("kho_ma").upsert(kq.dong.map((x) => ({ sku: x.sku, so_moc: x.dem, moc_luc: kq.luc, moc_nguon: "kiem_dem", kiem: "da_chuan_hoa", dot_kiem: dot, cap_nhat: now })), { onConflict: "sku" })).error,
+  );
+  return { ma: m, ...kq, daChot: true };
+}

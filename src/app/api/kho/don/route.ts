@@ -1,6 +1,6 @@
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
-import { cleanPhien, docTon, ghiPhien, ghiSo } from "@/lib/so-kho";
+import { chotKiem, cleanPhien, docTon, ghiPhien, ghiSo } from "@/lib/so-kho";
 import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
@@ -96,6 +96,8 @@ export async function GET(request: Request) {
  *                     ghi phiên đóng và dòng sổ xuất trong một giao dịch (hàm kho_ghi_phien, migration 0046)
  *   action "soghi"    { rows: [{ id, luc, sku, so_luong, loai: "nhap_hoan" | "lay_lai_huy" | "cach_ly", nguon?, chung_tu?, video?, may?, nguoi?, ghi_chu? }] }
  *                     → { saved, skipped, errors[] } dòng sổ máy kho được ghi; id trùng thì bỏ qua
+ *   action "chotkiem" { dot: YYYY-MM-DD, ma: mã hàng (QD26001), xem?: true, nguoi? } → { ma, luc, dong[{ sku, dem, truoc, chenh }], daChot }
+ *                     xem = true: chỉ xem chênh. Không xem: số đếm của đợt thành mốc mới của từng phân loại (cần tên người chốt)
  *   action "giaomark" { ma, du_lieu: { state?: "phat-lai" | "cho-hoan" | "sua-thong-tin" | "chua-lien-lac" | "", note? } } → { ok }
  *                     kết quả xử lý một đơn giao có vấn đề; chỉ ghi sổ mình, không bấm gì trên Viettel Post hay Pancake
  *   action "huymark"  { ma, du_lieu: { state?: "lay-lai" | "da-di" | "", note? } } → { ok }
@@ -132,6 +134,11 @@ export async function POST(request: Request) {
       if (!/^[A-Z0-9_-]{4,40}$/.test(ma)) return json({ error: "ma không hợp lệ" }, 400);
       await huyMarkSet(ma, body?.du_lieu);
       return json({ ok: true });
+    }
+    if (body?.action === "chotkiem") {
+      if (!validDay(body?.dot)) return json({ error: "dot phải có dạng YYYY-MM-DD" }, 400);
+      const { entries } = await kiemList(body.dot);
+      return json(await chotKiem(body.dot, String(body?.ma ?? ""), body?.nguoi == null ? null : String(body.nguoi), !!body?.xem, entries));
     }
     if (body?.action === "phiendong") {
       const p = cleanPhien(body);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { apLayLech, chenhNhapXuong, dongNhapHoan, dongNhapXuong, skuXuong, chenhPhien, cleanPhien, cleanSoDong, dongTamTinh, gomMaQuet, ngayVN, soatDu, soatTamTinh, tinhTon } from "../src/lib/so-kho";
+import { apLayLech, tinhChotKiem, chenhNhapXuong, dongNhapHoan, dongNhapXuong, skuXuong, chenhPhien, cleanPhien, cleanSoDong, dongTamTinh, gomMaQuet, ngayVN, soatDu, soatTamTinh, tinhTon } from "../src/lib/so-kho";
 
 const NOW = Date.parse("2026-11-30T05:00:00Z");
 
@@ -158,5 +158,37 @@ describe("sổ kho: phiếu hàng về sửa số", () => {
   it("phiếu bị xóa: ghi đảo hết", () => {
     const r = chenhNhapXuong("60", [], new Map([["ADT26001DO160", [15, 2]]]), now);
     assert.deepEqual(r.map((x) => [x.id, x.so_luong, x.chung_tu]), [["xuong:60:ADT26001DO160:2", -15, "hang-ve:60"]]);
+  });
+});
+
+describe("sổ kho: chốt kiểm một mẫu", () => {
+  const mocs = new Map([
+    ["QD26001DEN150", { so_moc: 30, moc_luc: "2026-11-29T14:41:00.000Z" }],
+    ["QD26001DEN160", { so_moc: 5, moc_luc: "2026-11-29T14:41:00.000Z" }],
+  ]);
+  const dong = new Map([["QD26001DEN150", [
+    { luc: "2026-11-30T03:00:00.000Z", so_luong: -2, loai: "xuat_dong" },
+    { luc: "2026-12-02T03:00:00.000Z", so_luong: -1, loai: "xuat_dong" }, // sau lúc đếm: không tính vào sổ trước
+  ]]]);
+  const at = Date.parse("2026-12-01T11:00:00Z");
+  const entries = [
+    { sku: "QD26001DEN150", qty: 20, at: at - 1000 },
+    { sku: "QD26001DEN150", qty: 7, at },
+    { sku: "QD26001BE170", qty: 4, at: at - 500 },
+    { sku: "QD26002DEN150", qty: 9, at }, // mẫu khác: bỏ
+  ];
+  it("số đếm từng phân loại, sổ trước lúc đếm, chênh; mã có mốc mà không đếm thấy = 0", () => {
+    const r = tinhChotKiem("QD26001", entries, mocs, dong);
+    assert.equal(r.luc, new Date(at).toISOString());
+    assert.deepEqual(r.dong, [
+      { sku: "QD26001BE170", dem: 4, truoc: null, chenh: null },
+      { sku: "QD26001DEN150", dem: 27, truoc: 28, chenh: -1 },
+      { sku: "QD26001DEN160", dem: 0, truoc: 5, chenh: -5 },
+    ]);
+  });
+  it("lượt hủy (số âm) trừ khỏi số đếm; chưa đếm mẫu này thì không có gì để chốt", () => {
+    const r = tinhChotKiem("QD26001", [{ sku: "QD26001DEN150", qty: 5, at }, { sku: "QD26001DEN150", qty: -5, at }], new Map(), new Map());
+    assert.deepEqual(r.dong, [{ sku: "QD26001DEN150", dem: 0, truoc: null, chenh: null }]);
+    assert.deepEqual(tinhChotKiem("QD26001", [], mocs, dong), { luc: null, dong: [] });
   });
 });
