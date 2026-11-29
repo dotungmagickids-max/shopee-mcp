@@ -267,7 +267,7 @@ describe("công cụ MCP mk_sx_*", () => {
     assert.deepEqual([...tools("read").keys()], ["mk_sx_progress", "mk_sx_arrivals", "mk_sx_orders"]);
     assert.deepEqual([...tools("read_write").keys()], [
       "mk_sx_progress", "mk_sx_arrivals", "mk_sx_orders",
-      "mk_sx_order_save", "mk_sx_lot_save", "mk_sx_lot_reschedule", "mk_sx_lot_info", "mk_sx_arrival_save",
+      "mk_sx_order_save", "mk_sx_lot_save", "mk_sx_lot_reschedule", "mk_sx_lot_info", "mk_sx_arrival_save", "mk_sx_moc_save",
     ]);
     const src = fs.readFileSync("src/lib/san-xuat-tools.ts", "utf8");
     assert.deepEqual([...src.matchAll(/call\("(\w+)"/g)].map((m) => m[1]).filter((f) => !f.startsWith("mk_sx_")), []);
@@ -283,6 +283,30 @@ describe("công cụ MCP mk_sx_*", () => {
       fn: "mk_sx_lot_reschedule",
       args: { p_agent: "Thu Hà", p_ma_hang: "ADT26001", p_lo: "L1", p_hen_moi: "2026-11-25", p_ly_do: "QLSX xưởng báo dời", p_nguon: "zalo:nhóm xưởng msg 1" },
     }]);
+  });
+
+  it("danh sách dòng gửi dạng chữ JSON (lỗi 28/11) vẫn đọc được thành mảng", async () => {
+    const r = await goi(tools("read_write"), "mk_sx_arrival_save", {
+      nguon: "phiếu xưởng 28/11", ma_hang: "ADT26001", lo: "L1", ngay: "2026-11-28", khong_nhap: "false",
+      lines: JSON.stringify([{ mau: "Đỏ", size: "130", xuong_giao: 3 }]),
+    });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.deepEqual(rpcCalls[0].args.p_lines, [{ mau: "Đỏ", size: "130", xuong_giao: 3 }]);
+    assert.equal(rpcCalls[0].args.p_khong_nhap, false);
+  });
+
+  it("ghi mốc chấp nhận mua phải có người duyệt và lúc duyệt; số trống là chưa xác minh", async () => {
+    const thieu = await goi(tools("read_write"), "mk_sx_moc_save", {
+      phieu_dat_id: 3, moc: "chap_nhan_mua", loai_so: "thuc_te", nguon: "zalo msg 1", lines: [{ mau: "Đỏ", size: "130", so: 69 }],
+    });
+    assert.ok(thieu.isError);
+    assert.equal(rpcCalls.length, 0);
+    const r = await goi(tools("read_write"), "mk_sx_moc_save", {
+      phieu_dat_id: 3, moc: "dat_goc", loai_so: "chua_xac_minh", nguon: "lô cũ không có số đặt", lines: [{ mau: "Đỏ", size: "130", so: "" }],
+    });
+    assert.ok(!r.isError);
+    assert.equal(rpcCalls[0].fn, "mk_sx_moc_save");
+    assert.deepEqual(rpcCalls[0].args.p_lines, [{ mau: "Đỏ", size: "130" }]);
   });
 
   it("ghi số Pancake khi kho chưa đếm: báo lỗi, không gọi database", async () => {

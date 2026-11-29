@@ -120,8 +120,16 @@ export interface XuongDon {
   ma: string;
   /** Số phiếu / đợt của phiếu đặt; với lô không có phiếu là tên lô. */
   soPhieu: string;
-  /** Số phiếu đặt hàng xưởng nhận (dạng PĐH-261117-02), lấy từ ghi chú của phiếu; null khi không có. */
+  /** Số phiếu đặt hàng xưởng nhận (dạng PĐH-261117-02): cột so_pdh, chưa có thì đọc từ ghi chú; null khi không có. */
   soPdh: string | null;
+  /** Số đặt GỐC (không ai sửa); null khi chưa có mốc hoặc chưa xác minh (xem datGocLoai). */
+  datGoc: number | null;
+  /** Loại số của số đặt gốc; null khi phiếu chưa có mốc đặt gốc. */
+  datGocLoai: "thuc_te" | "du_kien" | "gia_dinh" | "chua_xac_minh" | null;
+  /** Số Magickids chấp nhận mua (anh duyệt), kèm người và lúc duyệt; null khi chưa có. */
+  chapNhanMua: number | null;
+  chapNhanNguoi: string | null;
+  chapNhanLuc: string | null;
   ngayDat: string | null;
   duKienCat: string | null;
   /** Ngày cắt sớm nhất trong các lô của đơn; null khi chưa lô nào ghi ngày cắt. */
@@ -187,7 +195,7 @@ const khoaO = (mau: string, size: string) => `${mau.trim().toLowerCase()}|${size
  * Còn phải trả của một lô theo số xưởng đã trả (dòng không ghi số xưởng thì lấy số kho đếm, như `daGiaoCua`).
  * Trả ma trận màu × size (null khi có dòng không size) và tổng theo màu.
  */
-export function conTraCua(t: TienDoLo): { conTra: number; maTran: MaTran | null; theoMau: { mau: string; conTra: number }[] } {
+export function conTraCua(t: TienDoLo, boSize = false): { conTra: number; maTran: MaTran | null; theoMau: { mau: string; conTra: number }[] } {
   const o = new Map<string, { mau: string; size: string; cat: number; tra: number }>();
   const lay = (mau: string, size: string) => {
     const k = khoaO(mau, size);
@@ -207,7 +215,8 @@ export function conTraCua(t: TienDoLo): { conTra: number; maTran: MaTran | null;
     m.set(k, r);
   }
   let maTran: MaTran | null = null;
-  if (os.length && !os.some((x) => x.size === "")) {
+  // boSize: kho đếm đủ tổng nhưng không có size (cờ size_chua_xac_minh): chỉ trả theo màu, không dựng bảng size (sẽ ra số âm).
+  if (!boSize && os.length && !os.some((x) => x.size === "")) {
     const sizes = [...new Set(os.map((x) => x.size))].sort((a, b) => soSize(a) - soSize(b) || a.localeCompare(b, "vi"));
     const mau = [...new Set(os.map((x) => x.mau))];
     const hang = mau.map((mm) => {
@@ -231,8 +240,25 @@ function daGiaoCua(t: TienDoLo): number {
 const NHAN_DON: Record<TrangThaiDon, string> = { cho_cat: "Chờ cắt", da_cat: "Đã cắt", dang_tra: "Đang trả", xong: "Xong" };
 const THU_TU: TrangThaiDon[] = ["dang_tra", "da_cat", "cho_cat", "xong"];
 
+/** Tổng một mốc của phiếu: null nếu không có dòng nào hoặc có dòng chưa xác minh. */
+function tongMoc(p: PhieuDat | null, moc: string): { tong: number | null; co: boolean; loai: XuongDon["datGocLoai"]; nguoi: string | null; luc: string | null } {
+  const ds = (p?.moc ?? []).filter((m) => m.moc === moc);
+  if (!ds.length) return { tong: null, co: false, loai: null, nguoi: null, luc: null };
+  const thu = ["chua_xac_minh", "gia_dinh", "du_kien", "thuc_te"] as const;
+  const loai = thu.find((l) => ds.some((m) => m.loai_so === l)) ?? "thuc_te";
+  return {
+    tong: ds.some((m) => m.so == null) ? null : ds.reduce((a, m) => a + (m.so ?? 0), 0),
+    co: true,
+    loai,
+    nguoi: ds.find((m) => m.nguoi_duyet)?.nguoi_duyet ?? null,
+    luc: ds.find((m) => m.duyet_luc)?.duyet_luc ?? null,
+  };
+}
+
 function gomDon(p: PhieuDat | null, lo1: LoCat | null, ts: TienDoLo[]): XuongDon {
   const tongDat = p ? p.dong.reduce((a, d) => a + d.so_luong, 0) : null;
+  const goc = tongMoc(p, "dat_goc");
+  const nhan = tongMoc(p, "chap_nhan_mua");
   const daCat = ts.reduce((a, t) => a + t.soCat, 0);
   const daGiao = ts.reduce((a, t) => a + daGiaoCua(t), 0);
   const khoDem = ts.reduce((a, t) => a + t.khoDem, 0);
@@ -247,7 +273,12 @@ function gomDon(p: PhieuDat | null, lo1: LoCat | null, ts: TienDoLo[]): XuongDon
     id: p?.id ?? null,
     ma: p?.ma_hang ?? lo1?.ma_hang ?? "",
     soPhieu: p ? p.dot : (lo1?.lo ?? ""),
-    soPdh: (p?.ghi_chu ?? "").match(/PĐH-\d{6}-\d{2}(?:-v\d+)?/)?.[0] ?? null,
+    soPdh: p?.so_pdh || ((p?.ghi_chu ?? "").match(/PĐH-\d{6}-\d{2}(?:-v\d+)?/)?.[0] ?? null),
+    datGoc: goc.tong,
+    datGocLoai: goc.loai,
+    chapNhanMua: nhan.co ? nhan.tong : null,
+    chapNhanNguoi: nhan.nguoi,
+    chapNhanLuc: nhan.luc,
     ngayDat: p?.ngay_dat ?? null,
     duKienCat: p?.ngay_du_kien_cat ?? null,
     ngayCat: ts.map((t) => t.lo.ngay_cat).filter((x): x is string => !!x).sort()[0] ?? null,
@@ -281,7 +312,7 @@ export function soChoXuong(so: SoSanXuat, homNay: string, now: number = Date.now
       ...x,
       phieuId: t.lo.phieu_dat_id != null && coPhieu.has(t.lo.phieu_dat_id) ? t.lo.phieu_dat_id : null,
       daGiao: daGiaoCua(t),
-      ...(({ conTra, maTran, theoMau }) => ({ conTra, maTranTra: maTran, theoMauTra: theoMau }))(conTraCua(t)),
+      ...(({ conTra, maTran, theoMau }) => ({ conTra, maTranTra: maTran, theoMauTra: theoMau }))(conTraCua(t, !!t.lo.size_chua_xac_minh)),
       lanVe: t.lanVe
         .map((h) => {
           const sua = suaDuoc(h);

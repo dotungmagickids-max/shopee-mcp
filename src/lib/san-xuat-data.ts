@@ -1,5 +1,5 @@
 import { allRows, db } from "./supabase";
-import type { DoiHen, HangVe, LoCat, PhieuDat } from "./san-xuat";
+import type { DoiHen, HangVe, LoCat, MocSoLuong, PhieuDat } from "./san-xuat";
 
 export interface SoSanXuat {
   los: LoCat[];
@@ -20,10 +20,22 @@ export async function docSoSanXuat(): Promise<SoSanXuat> {
         )
         .order("id")
     );
-  const [los, hangVe, phieu] = await Promise.all([
+  const docPhieu = (cot: string) =>
+    allRows<PhieuDat>(() =>
+      db()
+        .from("sx_phieu_dat")
+        .select(
+          `id, ma_hang, dot, ngay_dat, gia, ngay_du_kien_cat, trang_thai, ghi_chu, ${cot}dong:sx_phieu_dat_dong(mau, size, so_luong)`
+        )
+        .order("id")
+    );
+  const [los, hangVe, phieu, moc] = await Promise.all([
     // Cột ngày chốt và thông tin sản xuất có từ migration 0026; database chưa chạy 0026 thì đọc như cũ.
-    docLo("ngay_chot, xuong, ngay_vai_ve, thong_tin_sx, ").catch((err: unknown) => {
-      if (/ngay_chot|xuong|ngay_vai_ve|thong_tin_sx/.test(err instanceof Error ? err.message : String(err))) return docLo("");
+    docLo("ngay_chot, xuong, ngay_vai_ve, thong_tin_sx, ten_xuong, size_chua_xac_minh, ").catch((err: unknown) => {
+      const m = err instanceof Error ? err.message : String(err);
+      // Database chưa có cột của M1/M3 (30/11) thì đọc như trước đó; chưa có cả cột 0026 thì đọc bản gốc.
+      if (/ten_xuong|size_chua_xac_minh/.test(m)) return docLo("ngay_chot, xuong, ngay_vai_ve, thong_tin_sx, ");
+      if (/ngay_chot|xuong|ngay_vai_ve|thong_tin_sx/.test(m)) return docLo("");
       throw err;
     }),
     allRows<HangVe>(() =>
@@ -35,15 +47,22 @@ export async function docSoSanXuat(): Promise<SoSanXuat> {
         )
         .order("id")
     ),
-    allRows<PhieuDat>(() =>
+    docPhieu("so_pdh, ").catch((err: unknown) => {
+      if (/so_pdh/.test(err instanceof Error ? err.message : String(err))) return docPhieu("");
+      throw err;
+    }),
+    // Mốc số lượng (M1, 30/11). Database chưa có bảng thì coi như chưa có mốc nào.
+    allRows<MocSoLuong & { phieu_dat_id: number }>(() =>
       db()
-        .from("sx_phieu_dat")
-        .select(
-          "id, ma_hang, dot, ngay_dat, gia, ngay_du_kien_cat, trang_thai, ghi_chu, dong:sx_phieu_dat_dong(mau, size, so_luong)"
-        )
+        .from("sx_so_luong_moc_hien_tai")
+        .select("phieu_dat_id, lo_id, moc, mau, size, so, loai_so, nguoi_duyet, duyet_luc")
         .order("id")
-    ),
+    ).catch((err: unknown) => {
+      if (/sx_so_luong_moc|schema cache|does not exist/i.test(err instanceof Error ? err.message : String(err))) return [];
+      throw err;
+    }),
   ]);
+  for (const p of phieu) p.moc = moc.filter((m) => m.phieu_dat_id === p.id).map(({ phieu_dat_id: _p, ...m }) => m);
   for (const l of los) l.doi_hen = [...(l.doi_hen ?? [])].sort((a, b) => a.id - b.id);
   return { los, hangVe, phieu };
 }

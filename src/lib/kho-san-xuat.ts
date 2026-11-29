@@ -69,6 +69,10 @@ export interface KhoLo {
   /** Lô đang về và còn nợ. */
   choVe: boolean;
   maTran: MaTran | null;
+  /** Kho đếm đủ tổng nhưng không có size (M1, 30/11): KHÔNG hiện bảng size (sẽ ra số âm), chỉ tin tổng và theo màu. */
+  sizeChuaXacMinh: boolean;
+  /** Tên xưởng gọi khi khác tên lô chuẩn L<n>. */
+  tenXuong: string | null;
   /** Còn nợ theo màu, dùng khi chưa chia được theo size. */
   theoMau: { mau: string; conNo: number }[];
   ghiChu: string;
@@ -114,7 +118,8 @@ export function soChoKho(so: SoSanXuat, homNay: string, now: number = Date.now()
     tomTat: tomTat(tienDo, so.hangVe, cho, homNay),
     los: tienDo.map((t) => {
       const chuaDoiSoat = t.lo.trang_thai === "chua_doi_soat";
-      const mt = chuaDoiSoat ? null : maTran(t);
+      const sizeCxm = !!t.lo.size_chua_xac_minh;
+      const mt = chuaDoiSoat || sizeCxm ? null : maTran(t);
       return {
         id: t.lo.id,
         ma: t.lo.ma_hang,
@@ -131,6 +136,8 @@ export function soChoKho(so: SoSanXuat, homNay: string, now: number = Date.now()
         nhan: nhanLo(t, homNay),
         choVe: conChoVe(t),
         maTran: mt,
+        sizeChuaXacMinh: sizeCxm,
+        tenXuong: t.lo.ten_xuong ?? null,
         theoMau: chuaDoiSoat || mt ? [] : conNoTheoMau(t).map((x) => ({ mau: x.mau, conNo: x.conNo })),
         ghiChu: boTien(t.lo.ghi_chu),
         lanVe: t.lanVe.map((h) => {

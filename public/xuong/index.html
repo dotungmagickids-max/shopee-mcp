@@ -463,8 +463,15 @@ function veDon(d,body){
     const top2=mk('div','top');
     const conTra=d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo)&&x.trangThai!=='dong').reduce((a,x)=>a+Math.max(0,x.conTra!=null?x.conTra:x.conNo),0);
     top2.append(mk('span','m',dong2),mk('span','owe'+(conTra>0?'':' m'),num(conTra)));
-    const sum=[dauThe(p.ma,[top,top2]),o4([p.id==null?['—','đặt (chưa có phiếu)']:[num(p.tongDat),'đặt'],[num(p.daCat),'đã cắt'],[num(p.daGiao),'xưởng đã trả'],[num(p.khoDem),'kho đã đếm']])];
+    /* số đặt GỐC (không ai sửa) khi phiếu đã có mốc; số trống là chưa xác minh, không hiện 0 */
+    const oDat=p.id==null?['—','đặt (chưa có phiếu)']:p.datGocLoai==='chua_xac_minh'?['—','đặt gốc chưa xác minh']:p.datGocLoai?[num(p.datGoc),'đặt gốc']:[num(p.tongDat),'đặt'];
+    const sum=[dauThe(p.ma,[top,top2]),o4([oDat,[num(p.daCat),'đã cắt'],[num(p.daGiao),'xưởng đã trả'],[num(p.khoDem),'kho đã đếm']])];
     const det=[];
+    const moc=[];
+    if(p.datGocLoai)moc.push('Số đặt gốc: '+(p.datGoc==null?'chưa xác minh':num(p.datGoc)+(p.datGocLoai==='gia_dinh'?' (số theo size là giả định)':'')));
+    if(p.datGocLoai&&p.tongDat!=null&&p.tongDat!==p.datGoc)moc.push('số đặt đang ghi: '+num(p.tongDat));
+    if(p.chapNhanMua!=null)moc.push('Magickids chấp nhận mua: '+num(p.chapNhanMua)+(p.chapNhanNguoi?' ('+p.chapNhanNguoi+(p.chapNhanLuc?' duyệt '+day(String(p.chapNhanLuc).slice(0,10),true):'')+')':''));
+    if(moc.length)det.push(mk('div','',moc.join(' · ')));
     det.push(mk('div','','Còn phải trả (đã cắt, xưởng chưa trả): '+num(conTra)+' cái'+(p.choCat>0?' · Chờ cắt: '+num(p.choCat)+' cái':'')));
     if(p.choCat>0)det.push(mk('div',p.duKienCat?'m':'amber',p.duKienCat?'Dự kiến cắt '+day(p.duKienCat,true):'Chưa có ngày dự kiến cắt'));
     if(p.daGiao>p.khoDem)det.push(mk('div','m','Xưởng đã trả '+num(p.daGiao-p.khoDem)+' cái kho Magickids chưa đếm xong.'));
@@ -500,6 +507,8 @@ function veTra(d,body){
   for(const x of ds){
     const chua=x.trangThai==='chua_doi_soat',det=[];
     const mtt=x.maTranTra!==undefined?x.maTranTra:x.maTran,tmt=x.theoMauTra||(x.theoMau||[]).map(c=>({mau:c.mau,conTra:c.conNo})),ct=x.conTra!=null?x.conTra:x.conNo;
+    if(x.tenXuong)det.push(mk('div','m','Tên cũ: '+x.tenXuong));
+    if(x.sizeChuaXacMinh)det.push(mk('div','amber','Kho đếm đủ tổng nhưng không ghi size: số theo size của lô này chưa đủ dữ liệu, chỉ xem theo màu.'));
     if(mtt)det.push(mk('div','sec','Còn phải trả theo màu × size'),bang(mtt,'Còn phải trả',true));
     else if(tmt.length)det.push(mk('div','','Còn phải trả: '+tmt.map(c=>c.mau+' '+num(Math.max(0,c.conTra))).join(' · ')+' (chưa chia được theo size)'));
     if(ct<0)det.push(mk('div','amber','Trả thừa '+num(-ct)+' cái so với số cắt.'));
