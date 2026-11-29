@@ -1,7 +1,7 @@
 /** Tra đơn cho bàn đóng hàng: chọn đúng đơn theo mã kho quét và rút gọn sản phẩm. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { altSkus, applyPushedStock, applyShopeeStock, arrangeBody, blockReason, carrierGroup, checkKhoKey, endOfTodayVN, exchangeKind, guessSku, labelGroups, mergeVtpReturns, shapeOrder, reportAgeDays, shapeGiao, shapeHuy, shapePancakeReturn, shapePancakeXuat, shapeShopeeReturn, shapeShopeeXuat, shapeVtpMail, vtpMailDoc, vtpWaitingPickup } from "../src/lib/kho";
+import { altSkus, productCategories, applyPushedStock, applyShopeeStock, arrangeBody, blockReason, carrierGroup, checkKhoKey, endOfTodayVN, exchangeKind, guessSku, labelGroups, mergeVtpReturns, shapeOrder, reportAgeDays, shapeGiao, shapeHuy, shapePancakeReturn, shapePancakeXuat, shapeShopeeReturn, shapeShopeeXuat, shapeVtpMail, vtpMailDoc, vtpWaitingPickup } from "../src/lib/kho";
 
 const info = (display_id: string, barcode: string, mau: string, size: string) => ({
   name: "Áo dài tay ADT25002",
@@ -345,5 +345,16 @@ describe("tồn Pancake cho trang Quản lý kho", () => {
     assert.equal(variationImage({ images: [], product: { image: "https://a.test/p.jpg" } }), "https://a.test/p.jpg");
     assert.equal(variationImage({ images: ["javascript:alert(1)", null], product: { image: null } }), "");
     assert.equal(variationImage({}), "");
+  });
+});
+
+describe("productCategories", () => {
+  it("lấy tên danh mục, bỏ mục gốc và tên trùng", () => {
+    const v = { product: { categories: [{ id: 1, name: "All Collections" }, { id: 2, name: "Quần bé gái" }, { id: 3, name: " Thu đông " }, { id: 4, name: "Quần bé gái" }, { id: 5 }] } };
+    assert.deepEqual(productCategories(v), ["Quần bé gái", "Thu đông"]);
+  });
+  it("không có danh mục thì trả mảng rỗng", () => {
+    assert.deepEqual(productCategories({}), []);
+    assert.deepEqual(productCategories({ product: { categories: null } }), []);
   });
 });
