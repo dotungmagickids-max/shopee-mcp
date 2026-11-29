@@ -264,11 +264,12 @@ describe("công cụ MCP mk_sx_*", () => {
   });
 
   it("khóa chỉ đọc chỉ thấy công cụ đọc; không công cụ nào ghi sang Pancake", () => {
-    assert.deepEqual([...tools("read").keys()], ["mk_sx_progress", "mk_sx_arrivals", "mk_sx_orders", "mk_sx_pa_list", "mk_sx_vai_list"]);
+    assert.deepEqual([...tools("read").keys()], ["mk_sx_progress", "mk_sx_arrivals", "mk_sx_orders", "mk_sx_pa_list", "mk_sx_vai_list", "mk_sx_hanh_trinh"]);
     assert.deepEqual([...tools("read_write").keys()], [
-      "mk_sx_progress", "mk_sx_arrivals", "mk_sx_orders", "mk_sx_pa_list", "mk_sx_vai_list",
+      "mk_sx_progress", "mk_sx_arrivals", "mk_sx_orders", "mk_sx_pa_list", "mk_sx_vai_list", "mk_sx_hanh_trinh",
       "mk_sx_order_save", "mk_sx_lot_save", "mk_sx_lot_reschedule", "mk_sx_lot_info", "mk_sx_arrival_save", "mk_sx_moc_save",
       "mk_sx_pa_duyet", "mk_sx_ky_thuat_save", "mk_sx_vai_save", "mk_sx_dat_vai_save", "mk_sx_nhan_vai_save", "mk_sx_vai_huy",
+      "mk_sx_gc_giao", "mk_sx_gc_nhan", "mk_sx_qc_save", "mk_sx_chi_phi_save", "mk_sx_s4_huy",
     ]);
     const src = fs.readFileSync("src/lib/san-xuat-tools.ts", "utf8");
     assert.deepEqual([...src.matchAll(/call\("(\w+)"/g)].map((m) => m[1]).filter((f) => !f.startsWith("mk_sx_")), []);

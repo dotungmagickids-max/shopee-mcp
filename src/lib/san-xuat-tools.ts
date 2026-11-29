@@ -247,6 +247,23 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
     async () => call("mk_sx_vai_list", { p_agent: agent })
   );
 
+  server.registerTool(
+    "mk_sx_hanh_trinh",
+    {
+      title: "Sản xuất: hành trình lô",
+      description:
+        "Journey of a cut lot (Sprint 4): cut qty → each outsourced step (in/theu/may/giat…: sent, received, defects, still " +
+        "at the partner, due date) → QC (passed, defects, sent back for repair, missing, packed) → factory delivered → " +
+        "warehouse counted, plus costs recorded for the lot. Use it to see where goods are and the loss at each step.",
+      inputSchema: {
+        lo_id: z.coerce.number().int().positive().optional(),
+        ma_hang: z.string().trim().max(30).optional().describe("Mã hàng hoặc đầu mã"),
+      },
+      annotations: ro,
+    },
+    async ({ lo_id, ma_hang }) => call("mk_sx_hanh_trinh", { p_agent: agent, p_lo_id: lo_id ?? null, p_ma_hang: ma_hang || null })
+  );
+
   if (ctx.access !== "read_write") return;
 
   server.registerTool(
@@ -565,5 +582,94 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
       annotations: add,
     },
     async (v) => call("mk_sx_vai_huy", { p_agent: agent, p_bang: v.bang, p_id: v.id, p_ly_do: v.ly_do })
+  );
+
+  const congDoan = z.enum(["in", "theu", "may", "giat", "hoan_thien", "khac"]);
+  const soDong = z.preprocess((v) => (v === null || v === "" ? undefined : v), z.coerce.number().int().min(0).max(1_000_000).optional());
+  server.registerTool(
+    "mk_sx_gc_giao",
+    {
+      title: "Sản xuất: giao gia công",
+      description:
+        "Record goods sent from a cut lot to an outsourced step (print, embroidery, sewing, washing…) by colour × size, " +
+        "with the partner, date sent and promised return date. One shared mechanism for every step; send many times.",
+      inputSchema: {
+        lo_id: z.coerce.number().int().positive(), cong_doan: congDoan, don_vi: z.string().trim().min(2).max(80), ngay_giao: date,
+        lines: mang(z.array(z.object({ mau, size, so: soDong })).min(1).max(300)),
+        nguon, hen_tra: date.optional(), so_phieu: z.string().trim().max(40).optional(), chung_tu: z.string().trim().max(500).optional(),
+        ghi_chu: z.string().max(500).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_gc_giao", {
+        p_agent: agent, p_lo_id: v.lo_id, p_cong_doan: v.cong_doan, p_don_vi: v.don_vi, p_ngay_giao: v.ngay_giao, p_lines: v.lines, p_nguon: v.nguon,
+        p_hen_tra: v.hen_tra ?? null, p_so_phieu: v.so_phieu ?? null, p_chung_tu: v.chung_tu ?? null, p_ghi_chu: v.ghi_chu ?? null,
+      })
+  );
+  server.registerTool(
+    "mk_sx_gc_nhan",
+    {
+      title: "Sản xuất: nhận về từ gia công",
+      description: "Record goods received back from an outsourced step (id from mk_sx_hanh_trinh): per colour × size received (nhan) and defective among them (loi). Receive many times.",
+      inputSchema: {
+        gia_cong_id: z.coerce.number().int().positive(), ngay: date,
+        lines: mang(z.array(z.object({ mau, size, nhan: soDong, loi: soDong })).min(1).max(300)),
+        nguon, so_phieu: z.string().trim().max(40).optional(), chung_tu: z.string().trim().max(500).optional(), ghi_chu: z.string().max(500).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_gc_nhan", {
+        p_agent: agent, p_gia_cong_id: v.gia_cong_id, p_ngay: v.ngay, p_lines: v.lines, p_nguon: v.nguon,
+        p_so_phieu: v.so_phieu ?? null, p_chung_tu: v.chung_tu ?? null, p_ghi_chu: v.ghi_chu ?? null,
+      })
+  );
+  server.registerTool(
+    "mk_sx_qc_save",
+    {
+      title: "Sản xuất: kiểm hàng, đóng gói",
+      description: "Record a QC check of a lot at the main workshop by colour × size: passed, defects (with reason), sent back for repair, missing, packed.",
+      inputSchema: {
+        lo_id: z.coerce.number().int().positive(), ngay: date,
+        lines: mang(z.array(z.object({ mau, size, dat: soDong, loi: soDong, tra_sua: soDong, thieu: soDong, dong_goi: soDong, ly_do: z.string().trim().max(200).optional() })).min(1).max(300)),
+        nguon, nguoi_kiem: z.string().trim().max(60).optional(), ghi_chu: z.string().max(500).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_qc_save", { p_agent: agent, p_lo_id: v.lo_id, p_ngay: v.ngay, p_lines: v.lines, p_nguon: v.nguon, p_nguoi_kiem: v.nguoi_kiem ?? null, p_ghi_chu: v.ghi_chu ?? null })
+  );
+  server.registerTool(
+    "mk_sx_chi_phi_save",
+    {
+      title: "Sản xuất: chi phí theo lô",
+      description: "Record one cost and its invoice for a lot (or a purchase order): fabric, trims, cutting, print, embroidery, sewing, washing, transport, sample, other. No cost formula yet.",
+      inputSchema: {
+        loai: z.enum(["vai", "phu_lieu", "cat", "in", "theu", "may", "giat", "van_chuyen", "mau", "khac"]),
+        so_tien: z.coerce.number().min(0).max(10_000_000_000), ngay: date, nguon,
+        lo_id: z.coerce.number().int().positive().optional(), phieu_dat_id: z.coerce.number().int().positive().optional(),
+        doi_tac: z.string().trim().max(80).optional(), so_hoa_don: z.string().trim().max(40).optional(), chung_tu: z.string().trim().max(500).optional(),
+        ghi_chu: z.string().max(500).optional(),
+      },
+      annotations: add,
+    },
+    async (v) => {
+      if (!v.lo_id && !v.phieu_dat_id) return loi("Cần lo_id hoặc phieu_dat_id");
+      return call("mk_sx_chi_phi_save", {
+        p_agent: agent, p_loai: v.loai, p_so_tien: v.so_tien, p_ngay: v.ngay, p_nguon: v.nguon, p_lo_id: v.lo_id ?? null, p_phieu_dat_id: v.phieu_dat_id ?? null,
+        p_doi_tac: v.doi_tac ?? null, p_so_hoa_don: v.so_hoa_don ?? null, p_chung_tu: v.chung_tu ?? null, p_ghi_chu: v.ghi_chu ?? null,
+      });
+    }
+  );
+  server.registerTool(
+    "mk_sx_s4_huy",
+    {
+      title: "Sản xuất: hủy lần giao/nhận gia công, QC, chi phí ghi nhầm",
+      description: "Cancel one record entered by mistake (rows are kept and logged). A send that already has an active receipt cannot be cancelled until the receipt is.",
+      inputSchema: { bang: z.enum(["giao", "nhan", "qc", "chi_phi"]), id: z.coerce.number().int().positive(), ly_do: z.string().trim().min(3).max(300) },
+      annotations: add,
+    },
+    async (v) => call("mk_sx_s4_huy", { p_agent: agent, p_bang: v.bang, p_id: v.id, p_ly_do: v.ly_do })
   );
 }
