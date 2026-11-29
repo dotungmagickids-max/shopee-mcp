@@ -98,7 +98,8 @@ export function verifyRelay(payload: string, ts: string, sig: string): boolean {
 function relayBase(): string | null {
   const forced = process.env.TIKTOK_ADS_RELAY_URL?.trim();
   if (forced) return forced.replace(/\/$/, "");
-  if (!(process.env.VERCEL_REGION ?? "").startsWith("bom")) return null;
+  // Chạy trên Vercel (mọi hàm ở bom1) thì luôn qua trạm; chạy máy cá nhân / test thì gọi thẳng.
+  if (process.env.VERCEL !== "1") return null;
   const base = process.env.APP_URL?.trim() || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
   return base ? `${base.replace(/\/$/, "")}/api/tiktok/ads/relay` : null;
 }
@@ -112,7 +113,9 @@ async function viaRelay(url: string, r: RelayRequest): Promise<{ status: number;
     body: payload,
   });
   if (!res.ok) throw new Error(`Trạm chuyển tiếp TikTok Ads lỗi (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`);
-  return (await res.json()) as { status: number; text: string };
+  const out = (await res.json()) as { status: number; text: string; region?: string };
+  if (out.status === 403) out.text = `${out.text} [trạm: ${out.region ?? "?"}]`;
+  return out;
 }
 
 async function call(path: string, opts: { token?: string; params?: Record<string, unknown>; body?: unknown }) {

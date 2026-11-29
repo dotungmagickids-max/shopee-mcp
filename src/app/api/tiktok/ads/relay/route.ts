@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   if (!ok) return new Response("unauthorized", { status: 401 });
   try {
     const r = JSON.parse(payload) as RelayRequest;
-    return Response.json(await rawAdsFetch(r));
+    return Response.json({ ...(await rawAdsFetch(r)), region: process.env.VERCEL_REGION ?? null });
   } catch (err) {
     return new Response(err instanceof Error ? err.message : String(err), { status: 400 });
   }
