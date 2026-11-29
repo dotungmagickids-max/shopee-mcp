@@ -1688,7 +1688,7 @@ function veGC(d,body){
       const bH=mk('button','','Hủy');bH.type='button';bH.onclick=async()=>{const l=prompt('Lý do hủy?');if(!l||l.trim().length<3)return;if(await guiGC({action:'s4_huy',bang:'qc',id:q.id,ly_do:l})){GC.msg={k:'ok',t:'Đã hủy.'};GC.data=null;taiGC();}};x.append(bH);body.append(x);}
   }
   /* TIỀN của khâu */
-  body.append(dauNX('tien','Chi phí, hóa đơn','Oanh ghi. Chi phí thực của xưởng (cắt, may, in) chờ anh thống nhất với anh Dũng.'));
+  body.append(dauNX('tien','Chi phí, hóa đơn','Kế toán xưởng ghi. Chi phí thực của xưởng (cắt, may, in) chưa mở nhập; mặc định chỉ chủ shop, chủ xưởng và kế toán xưởng xem.'));
   const h3=mk('div','loc');n('+ Ghi chi phí',()=>({loai:'cp',loai_cp:buoc==='in'?'in':buoc==='gc'?'may':'khac',so_tien:'',ngay:homNay(),doi_tac:'',so_hoa_don:'',chung_tu:''}),h3);body.append(h3);formO('cp');
   if(h.chi_phi.length){for(const c of h.chi_phi){const x=mk('div','top');
     x.append(mk('span','',day(c.ngay,true)+' · '+TEN_CP[c.loai]+(c.doi_tac?' · '+c.doi_tac:'')+(c.so_hoa_don?' · HĐ '+c.so_hoa_don:'')+': '+num(Math.round(c.so_tien))+' đ'));
@@ -2210,7 +2210,7 @@ function veLech(d,body){
   for(const [ten,ms] of Object.entries(nhom)){body.append(mk('div','sec',ten+' ('+ms.length+')'));for(const m of ms){const r=mk('div','top');r.append(mk('span','',m[1]+': '+m[2]),mk('span',m[3],m[3]==='late'?'cần xem':'lưu ý'));body.append(r);}}
 }
 function veCongNo(body){
-  body.append(mk('div','cho-lam','Công nợ theo đối tác (nhà vải, NPL, xưởng in, xưởng may, xưởng anh Dũng) làm ở bước 5, khi Oanh nhập tiền các khâu. Chi phí thực của xưởng chưa nhập cho tới khi anh thống nhất với anh Dũng; mặc định chỉ anh, anh Dũng và Oanh xem.'));
+  body.append(mk('div','cho-lam','Công nợ theo đối tác (nhà vải, NPL, xưởng in, xưởng may, xưởng sản xuất) làm ở bước 5, khi kế toán xưởng nhập tiền các khâu. Chi phí thực của xưởng chưa mở nhập; mặc định chỉ chủ shop, chủ xưởng và kế toán xưởng xem.'));
 }
 /* bước 3: Cắt — đơn chờ cắt, lô đã cắt, nhập phiếu cắt */
 function veCat(d,body){
@@ -2224,7 +2224,7 @@ function veCat(d,body){
     tb.append(th,bd);const w=mk('div','scroll');w.append(tb);body.append(w);}
   const daCat=d.los.filter(x=>x.ngayCat).sort((a,b)=>a.ngayCat<b.ngayCat?1:-1).slice(0,8);
   if(daCat.length){body.append(mk('div','sec','Lô cắt gần đây'));for(const x of daCat)body.append(mk('div','m',day(x.ngayCat,true)+' · '+x.ma+' · '+tenLo(x.lo)+' · cắt '+num(x.soCat)));}
-  body.append(dauNX('xuat','Xuất: phiếu cắt (thành phẩm cắt)','Số cắt thực tế theo màu × size của lô; là đầu vào của 4. In, thêu hoặc 5. May. Thợ cắt gửi ảnh phiếu qua Zalo, chị Hiền xác nhận.'));
+  body.append(dauNX('xuat','Xuất: phiếu cắt (thành phẩm cắt)','Số cắt thực tế theo màu × size của lô; là đầu vào của 4. In, thêu hoặc 5. May. Thợ cắt gửi ảnh phiếu qua Zalo, quản lý sản xuất xác nhận.'));
   veNhap(d,body,'cat');
 }
 /* bước 7: Trả hàng, phiếu xuất kho — nhập phiếu đóng gói giao Magickids, các đợt trả gần đây */
