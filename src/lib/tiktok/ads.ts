@@ -270,6 +270,42 @@ export async function gmvMaxReport(opts: {
   const acc = await resolveAccount(opts.account);
   const byProduct = opts.by === "product";
   const idDim = opts.by === "product" ? "item_group_id" : "campaign_id";
+  // TikTok: báo cáo cấp sản phẩm bắt buộc lọc theo chiến dịch (lỗi 40002). Lấy trước các chiến dịch có chi tiêu/GMV trong kỳ.
+  let campaignIds: string[] | undefined;
+  if (byProduct) {
+    const camps = (await call("/gmv_max/report/get/", {
+      token: acc.token,
+      params: {
+        advertiser_id: acc.id,
+        store_ids: [opts.storeId],
+        start_date: opts.start,
+        end_date: opts.end,
+        dimensions: ["campaign_id"],
+        metrics: ["cost", "gross_revenue", "orders"],
+        page: 1,
+        page_size: 1000,
+      },
+    })) as { list?: { dimensions: Record<string, string>; metrics: Record<string, string> }[] };
+    campaignIds = (camps.list ?? [])
+      .filter((r) => num(r.metrics.cost) > 0 || num(r.metrics.gross_revenue) > 0 || num(r.metrics.orders) > 0)
+      .map((r) => r.dimensions.campaign_id)
+      .slice(0, 100);
+    if (!campaignIds.length) {
+      return {
+        account: `${acc.name} (${acc.id})`,
+        store_id: opts.storeId,
+        range: `${opts.start} → ${opts.end}`,
+        total_cost: 0,
+        total_cost_real: 0,
+        total_gross_revenue: 0,
+        roi_real: null,
+        rows: [],
+        hidden_zero_rows: 0,
+        page_info: undefined,
+        note: "Không có chiến dịch GMV Max nào chi tiêu trong kỳ.",
+      };
+    }
+  }
   const data = (await call("/gmv_max/report/get/", {
     token: acc.token,
     params: {
@@ -287,6 +323,7 @@ export async function gmvMaxReport(opts: {
         "gross_revenue",
         "roi",
       ],
+      ...(campaignIds ? { filtering: { campaign_ids: campaignIds } } : {}),
       page: opts.page ?? 1,
       page_size: 1000,
     },

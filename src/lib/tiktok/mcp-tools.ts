@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ApiKeyContext } from "../api-keys";
 import { db } from "../supabase";
 import { isReadOnly, listAccounts, tiktokCall, tiktokConfigured, type HttpMethod } from "./client";
+import { adsProfit } from "./ads-profit";
 import { adsConfigured, basicReport, gmvMaxLinkVideo, gmvMaxReport, gmvMaxVideos, listAdsAccounts } from "./ads";
 import { contentConfigured, draftStatus, listContentUsers, uploadDraft } from "./content";
 
@@ -270,6 +271,30 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
           page: a.page,
           includeZero: a.include_zero,
         })
+      )()
+  );
+
+  server.registerTool(
+    "tiktok_ads_profit",
+    {
+      title: "TikTok Ads: profit by product code (GMV Max)",
+      description:
+        "Magickids profit table for TikTok GMV Max by product code (like the Shopee ads tool): real ad cost (×1.10), ad orders, GMV, " +
+        "cost/revenue vs the 7% target, shop fee rate from TikTok Shop statements, cost of goods from mk_product_profit, profit after ads, " +
+        "and a suggestion per product: 'tách riêng để scale' / 'giữ ở camp tổng' / 'nên bỏ' / 'chưa đủ số'. All authorized ad accounts. " +
+        "Owner rule (30/11/2026): run only a few truly profitable products; owner creates/splits campaigns himself.",
+      inputSchema: {
+        start_date: dateArg,
+        end_date: dateArg,
+        store_id: z.string().optional().describe("TikTok Shop id; omit for the authorized shop"),
+        max_cost_ratio: z.number().min(0.01).max(1).default(0.07).describe("Target ad cost / revenue (default 7%)"),
+        min_orders: z.number().int().min(1).default(5).describe("Min ad orders to suggest splitting out"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) =>
+      adsRun("profit", () =>
+        adsProfit({ start: a.start_date, end: a.end_date, storeId: a.store_id, maxCostRatio: a.max_cost_ratio, minOrders: a.min_orders })
       )()
   );
 

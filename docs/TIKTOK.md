@@ -46,6 +46,7 @@ Mở `/admin/tiktok` (đăng nhập quản trị).
 | `tiktok_ads_report` | Báo cáo quảng cáo thường theo chiến dịch (chi, hiển thị, bấm, chuyển đổi); `spend_real = spend × 1,10`. Không gồm GMV Max |
 | `tiktok_ads_gmv_max` | Báo cáo GMV Max theo chiến dịch hoặc sản phẩm (SPU): chi, đơn, GMV, ROI; `cost_real = cost × 1,10`, `roi_real = GMV / cost_real` |
 
+| `tiktok_ads_profit` | Bảng lãi QC TikTok theo mã: chi thật, đơn, GMV, chi/doanh thu so 7%, phí sàn từ sao kê, giá vốn, lãi sau QC, gợi ý tách riêng / giữ / bỏ |
 | `tiktok_ads_gmv_videos` | Video trên kênh dùng được cho GMV Max; có `spu_id` thì chỉ video gắn được với sản phẩm đó (`can_link`) |
 
 Ghi (khóa đọc-ghi, **hỏi chủ shop trước**): `tiktok_ads_gmv_link` gắn 1 video với 1 sản phẩm ở cấp shop (shop-level

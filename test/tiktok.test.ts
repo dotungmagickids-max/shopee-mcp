@@ -21,6 +21,7 @@ const { signRequest, isReadOnly, rawCall } = await import("../src/lib/tiktok/cli
 const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl } = await import("../src/lib/tiktok/content");
 const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts, relaySignature, verifyRelay, gmvMaxVideos, gmvMaxLinkVideo } = await import("../src/lib/tiktok/ads");
 const relayRoute = await import("../src/app/api/tiktok/ads/relay/route");
+const { adsProfit, codeFromTitle, labelOf } = await import("../src/lib/tiktok/ads-profit");
 
 const MB = 1024 * 1024;
 type Row = Record<string, unknown>;
@@ -42,6 +43,10 @@ function match(rows: Row[], q: URLSearchParams) {
 
 async function fakeSupabase(url: URL, init: RequestInit) {
   const table = url.pathname.replace("/rest/v1/", "");
+  if (table === "rpc/mk_product_profit") {
+    const code = JSON.parse(String(init.body ?? "{}")).p_code;
+    return json(code === "ADT25002" ? [{ ma: "ADT25002", sl_ban: 100, gia_von: 6_100_000, doanh_so: 27_900_000, gia_von_loi: false, gia_von_uoc_tinh: false }] : []);
+  }
   const rows = ({ tiktok_content_users: users, tiktok_content_jobs: jobs, tiktok_ads_accounts: adsAccounts } as Record<string, Row[]>)[table] ?? [];
   const method = init.method ?? "GET";
   const one = new Headers(init.headers).get("accept")?.includes("vnd.pgrst.object");
@@ -115,6 +120,15 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
           page_info: { page: 1, page_size: 1000, total_number: 2, total_page: 1 },
         });
       case "/open_api/v1.3/gmv_max/report/get/":
+        if ((url.searchParams.get("dimensions") ?? "").includes("item_group_id")) {
+          return ok({
+            list: [
+              { dimensions: { item_group_id: "spu1" }, metrics: { product_name: "Áo Polo Dài Tay Bé Trai Magickids ADT25002", cost: "100000", orders: "6", cost_per_order: "0", gross_revenue: "2790000", roi: "27.9" } },
+              { dimensions: { item_group_id: "spu2" }, metrics: { product_name: "Bộ nỉ BD99999", cost: "80000", orders: "0", cost_per_order: "0", gross_revenue: "0", roi: "0" } },
+            ],
+            page_info: { page: 1, page_size: 1000, total_number: 2, total_page: 1 },
+          });
+        }
         return ok({
           list: [
             { dimensions: { campaign_id: "g1" }, metrics: { campaign_name: "GMV Max áo polo", operation_status: "ENABLE", cost: "200000", orders: "5", cost_per_order: "40000", gross_revenue: "1100000", roi: "5.50" } },
@@ -461,5 +475,39 @@ describe("GMV Max: gắn video với sản phẩm", () => {
 
   it("video không có trong danh sách thì báo lỗi", async () => {
     await assert.rejects(gmvMaxLinkVideo({ itemId: "7499999999999999999", spuId: "1729000000000000001" }), /Không thấy video/);
+  });
+});
+
+describe("Đối chiếu lợi nhuận QC TikTok theo mã", () => {
+  it("đọc mã hàng từ tên sản phẩm", () => {
+    assert.equal(codeFromTitle("Áo Polo Dài Tay Bé Trai Magickids ADT25002 – Phong Cách"), "ADT25002");
+    assert.equal(codeFromTitle("set bd24066 bé trai"), "BD24066");
+    assert.equal(codeFromTitle("Không có mã"), null);
+  });
+
+  it("gắn nhãn theo luật 7% và số đơn", () => {
+    const o = { maxCostRatio: 0.07, minOrders: 5 };
+    assert.equal(labelOf({ orders: 6, cost_real: 100, gmv: 2000, profit: 500 }, o), "tách riêng để scale");
+    assert.equal(labelOf({ orders: 6, cost_real: 300, gmv: 2000, profit: 100 }, o), "giữ ở camp tổng");
+    assert.equal(labelOf({ orders: 0, cost_real: 50, gmv: 0, profit: null }, o), "nên bỏ");
+    assert.equal(labelOf({ orders: 8, cost_real: 100, gmv: 2000, profit: -10 }, o), "nên bỏ");
+    assert.equal(labelOf({ orders: 2, cost_real: 50, gmv: 2000, profit: 10 }, o), "chưa đủ số");
+  });
+
+  it("bảng: lọc sản phẩm theo chiến dịch có chi, giá vốn từ mk_product_profit, nhãn đúng", async () => {
+    adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+    const r = await adsProfit({ start: "2026-11-23", end: "2026-11-29", storeId: "7500" });
+    const prod = calls.find((c) => c.url.pathname === "/open_api/v1.3/gmv_max/report/get/" && (c.url.searchParams.get("dimensions") ?? "").includes("item_group_id"))!;
+    assert.deepEqual(JSON.parse(prod.url.searchParams.get("filtering")!), { campaign_ids: ["g1"] });
+    const a = r.rows.find((x) => x.ma === "ADT25002")!;
+    // chi thật 110.000; GMV 2.790.000; phí sàn mặc định 25% → tiền về 2.092.500; giá bán TB 279.000 → 10 cái × 61.000 = 610.000
+    assert.equal(a.chi_qc_that, 110000);
+    assert.equal(a.so_cai_uoc, 10);
+    assert.equal(a.gia_von, 610000);
+    assert.equal(a.lai_sau_qc, 2092500 - 610000 - 110000);
+    assert.equal(a.de_xuat, "tách riêng để scale");
+    const b = r.rows.find((x) => x.ma === "BD99999")!;
+    assert.equal(b.de_xuat, "nên bỏ");
+    assert.match(r.phi_san.nguon, /mặc định/);
   });
 });
