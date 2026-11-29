@@ -1,10 +1,10 @@
-/** Mật khẩu riêng từng người cho trang kho / xưởng: băm, vé v2, chặn dò, công tắc tắt mã chung. */
+/** Tài khoản riêng từng người cho trang kho / xưởng: băm, tên đăng nhập, vé v2, đổi mật khẩu, chặn dò, công tắc tắt mã chung. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dangNhap, type Kho } from "../src/lib/dang-nhap";
+import { LOI_SAI, dangNhap, doiMatKhau, type Kho } from "../src/lib/dang-nhap";
 import { checkKhoKey } from "../src/lib/kho";
 import { checkXuongKey, taoVe } from "../src/lib/xuong";
-import { HAN_VE_V2_MS, KHOA_MS, SAI_TOI_DA, bamMatKhau, conKhoa, kiemMatKhauBam, kiemTaiKhoan, sauLanSai, taoVeV2, tenTuVe, veV2HopLe, type DemSai } from "../src/lib/tai-khoan";
+import { HAN_VE_V2_MS, KHOA_MS, SAI_TEN_TOI_DA, SAI_TOI_DA, bamMatKhau, chuanTenDangNhap, conKhoa, kiemMatKhauBam, kiemMatKhauTaiKhoan, sauLanSai, taoVeV2, tenTuVe, veV2HopLe, type DemSai, type TaiKhoanRow } from "../src/lib/tai-khoan";
 import { kiemDanhSach, taoSql } from "../scripts/dat-mat-khau";
 
 const ENV = ["KHO_API_KEY", "XUONG_API_KEY", "XUONG_MAT_KHAU", "TAT_MA_CHUNG_KHO", "TAT_MA_CHUNG_XUONG"] as const;
@@ -33,19 +33,19 @@ describe("băm mật khẩu", () => {
     assert.equal(await kiemMatKhauBam("abc123", "rac"), false);
   });
 
-  it("kiemTaiKhoan: đúng app, bỏ người đã tắt, bỏ mật khẩu ngắn hơn 6", async () => {
-    const rows = [
-      { app: "kho", ten: "An", mk_hash: await bamMatKhau("an1234") },
-      { app: "kho", ten: "Bình", mk_hash: await bamMatKhau("binh99"), bat: false },
-      { app: "xuong", ten: "Cường", mk_hash: await bamMatKhau("cuong1") },
-      { app: "kho", ten: "Ngắn", mk_hash: await bamMatKhau("abc") },
-    ];
-    assert.equal(await kiemTaiKhoan("kho", "an1234", rows), "An");
-    assert.equal(await kiemTaiKhoan("kho", "binh99", rows), null);
-    assert.equal(await kiemTaiKhoan("kho", "cuong1", rows), null);
-    assert.equal(await kiemTaiKhoan("xuong", "cuong1", rows), "Cường");
-    assert.equal(await kiemTaiKhoan("kho", "abc", rows), null);
-    assert.equal(await kiemTaiKhoan("kho", undefined, rows), null);
+  it("kiemMatKhauTaiKhoan: không có tài khoản hoặc đã tắt thì false", async () => {
+    const h = await bamMatKhau("an1234");
+    assert.equal(await kiemMatKhauTaiKhoan("an1234", { ten: "An", mk_hash: h }), true);
+    assert.equal(await kiemMatKhauTaiKhoan("an1234", { ten: "An", mk_hash: h, bat: false }), false);
+    assert.equal(await kiemMatKhauTaiKhoan("an1234", null), false);
+  });
+
+  it("chuanTenDangNhap: chữ thường, bỏ khoảng trắng hai đầu; có khoảng trắng giữa hoặc rỗng thì không hợp lệ", () => {
+    assert.equal(chuanTenDangNhap("  NguoiThu.A "), "nguoithu.a");
+    assert.equal(chuanTenDangNhap("hai tu"), "");
+    assert.equal(chuanTenDangNhap("   "), "");
+    assert.equal(chuanTenDangNhap(undefined), "");
+    assert.equal(chuanTenDangNhap("x".repeat(41)), "");
   });
 });
 
@@ -131,77 +131,175 @@ describe("chặn dò mật khẩu", () => {
   });
 });
 
-function khoGia(rows: { app: string; ten: string; mk_hash: string }[]): Kho & { sai: Map<string, DemSai> } {
+interface DongGia extends TaiKhoanRow {
+  app: string;
+  ten_dang_nhap: string;
+}
+function khoGia(rows: DongGia[]): Kho & { sai: Map<string, DemSai>; rows: DongGia[] } {
   const sai = new Map<string, DemSai>();
   return {
     sai,
-    taiKhoan: async (app) => rows.filter((r) => r.app === app),
+    rows,
+    taiKhoan: async (app, tdn) => rows.find((r) => r.app === app && r.ten_dang_nhap === tdn && r.bat !== false) ?? null,
+    doiMatKhau: async (app, tdn, h) => {
+      const r = rows.find((x) => x.app === app && x.ten_dang_nhap === tdn);
+      if (!r) throw new Error("không có");
+      r.mk_hash = h;
+      r.doi_mk_luc = new Date(t0).toISOString();
+    },
     docSai: async (k) => sai.get(k) ?? null,
     ghiSai: async (k, _app, d) => void sai.set(k, d),
     xoaSai: async (k) => void sai.delete(k),
   };
 }
+const MK_TAM = "tam-123"; // mật khẩu tạm giả, mọi người dùng chung
+async function khoMau() {
+  const h = await bamMatKhau(MK_TAM);
+  return khoGia([
+    { app: "kho", ten: "Người A", ten_dang_nhap: "nguoia", mk_hash: h },
+    { app: "kho", ten: "Người B", ten_dang_nhap: "nguoib", mk_hash: h, doi_mk_luc: "2026-11-30T01:00:00Z" },
+    { app: "xuong", ten: "Người C", ten_dang_nhap: "nguoic", mk_hash: h },
+  ]);
+}
 
-describe("dangNhap", () => {
-  it("mật khẩu riêng → vé v2 có tên; sai 5 lần → 429 kể cả mật khẩu đúng; IP khác không bị khóa", () =>
+describe("dangNhap bằng tên đăng nhập", () => {
+  it("đúng tên + mật khẩu → vé v2 có tên; can_doi_mk theo doi_mk_luc; tên không phân biệt hoa thường", () =>
     voiEnv(KHOA, async () => {
-      const kho = khoGia([{ app: "kho", ten: "An", mk_hash: await bamMatKhau("an1234") }]);
-      const ok = await dangNhap("kho", "an1234", "1.1.1.1", kho, t0);
-      assert.equal(ok.status, 200);
-      assert.ok(ok.status === 200 && ok.ten === "An" && veV2HopLe(ok.ve, "kho", t0 + 1) === "An");
-      // mật khẩu kho không đăng nhập được xưởng
-      assert.equal((await dangNhap("xuong", "an1234", "1.1.1.1", kho, t0)).status, 401);
-      for (let i = 0; i < 4; i++) assert.equal((await dangNhap("kho", "sai-mk", "1.1.1.1", kho, t0 + i)).status, 401);
-      assert.equal((await dangNhap("kho", "sai-mk", "1.1.1.1", kho, t0 + 5)).status, 429);
-      assert.equal((await dangNhap("kho", "an1234", "1.1.1.1", kho, t0 + 6)).status, 429);
-      assert.equal((await dangNhap("kho", "an1234", "2.2.2.2", kho, t0 + 6)).status, 200);
-      assert.equal((await dangNhap("kho", "an1234", "1.1.1.1", kho, t0 + 6 + KHOA_MS)).status, 200);
-      assert.equal(kho.sai.size, 1); // còn đếm sai của app xưởng
+      const kho = await khoMau();
+      const a = await dangNhap("kho", "nguoia", MK_TAM, "1.1.1.1", kho, t0);
+      assert.ok(a.status === 200 && a.ten === "Người A" && a.can_doi_mk === true);
+      assert.equal(veV2HopLe(a.status === 200 ? a.ve : "", "kho", t0 + 1), "Người A");
+      const b = await dangNhap("kho", "  NguoiB ", MK_TAM, "1.1.1.1", kho, t0);
+      assert.ok(b.status === 200 && b.ten === "Người B" && b.can_doi_mk === false);
+      // tài khoản xưởng không đăng nhập được kho và ngược lại
+      assert.equal((await dangNhap("kho", "nguoic", MK_TAM, "1.1.1.1", kho, t0)).status, 401);
+      assert.equal((await dangNhap("xuong", "nguoia", MK_TAM, "2.2.2.2", kho, t0)).status, 401);
+      assert.equal((await dangNhap("xuong", "NGUOIC", MK_TAM, "2.2.2.2", kho, t0)).status, 200);
     }));
 
-  it("mã chung cũ vẫn đăng nhập được (tên null) cho tới khi bật công tắc", () =>
+  it("sai tên và sai mật khẩu trả cùng một câu 401", () =>
+    voiEnv(KHOA, async () => {
+      const x = await dangNhap("kho", "khongco", MK_TAM, "1.1.1.1", await khoMau(), t0);
+      const y = await dangNhap("kho", "nguoia", "sai-mk-1", "1.1.1.1", await khoMau(), t0);
+      assert.equal(x.status, 401);
+      assert.equal(y.status, 401);
+      assert.deepEqual(x, y);
+      assert.ok(x.status === 401 && x.error.startsWith(LOI_SAI));
+    }));
+
+  it("theo IP: sai 5 lần → 429 kể cả mật khẩu đúng; IP khác vẫn vào; hết 15 phút vào lại", () =>
+    voiEnv(KHOA, async () => {
+      const kho = await khoMau();
+      for (let i = 0; i < SAI_TOI_DA - 1; i++) assert.equal((await dangNhap("kho", `ai${i}`, "sai-mk", "1.1.1.1", kho, t0 + i)).status, 401);
+      assert.equal((await dangNhap("kho", "ai9", "sai-mk", "1.1.1.1", kho, t0 + 5)).status, 429);
+      assert.equal((await dangNhap("kho", "nguoia", MK_TAM, "1.1.1.1", kho, t0 + 6)).status, 429);
+      assert.equal((await dangNhap("kho", "nguoia", MK_TAM, "2.2.2.2", kho, t0 + 6)).status, 200);
+      assert.equal((await dangNhap("kho", "nguoia", MK_TAM, "1.1.1.1", kho, t0 + 6 + KHOA_MS)).status, 200);
+    }));
+
+  it("theo tên đăng nhập: sai 10 lần từ nhiều IP → khóa tên đó, tên khác vẫn vào", () =>
+    voiEnv(KHOA, async () => {
+      const kho = await khoMau();
+      for (let i = 0; i < SAI_TEN_TOI_DA - 1; i++) assert.equal((await dangNhap("kho", "NguoiA", "sai-mk", `10.0.0.${i}`, kho, t0 + i)).status, 401);
+      assert.equal((await dangNhap("kho", "nguoia", "sai-mk", "10.0.1.1", kho, t0 + 20)).status, 429);
+      assert.equal((await dangNhap("kho", "nguoia", MK_TAM, "10.0.2.2", kho, t0 + 21)).status, 429);
+      assert.equal((await dangNhap("kho", "nguoib", MK_TAM, "10.0.2.2", kho, t0 + 21)).status, 200);
+      assert.equal((await dangNhap("kho", "nguoia", MK_TAM, "10.0.2.2", kho, t0 + 21 + KHOA_MS)).status, 200);
+    }));
+
+  it("mã chung cũ: bỏ trống tên, gõ mã vào ô mật khẩu → vào được (tên null) tới khi bật công tắc", () =>
     voiEnv({ ...KHOA, XUONG_MAT_KHAU: "matkhau-chung" }, async () => {
-      const kho = khoGia([]);
-      const a = await dangNhap("kho", "khoa-kho-thu", "1.1.1.1", kho, t0);
-      assert.ok(a.status === 200 && a.ve === "khoa-kho-thu" && a.ten === null);
-      const b = await dangNhap("xuong", "matkhau-chung", "1.1.1.1", kho, t0);
+      const kho = await khoMau();
+      const a = await dangNhap("kho", "", "khoa-kho-thu", "1.1.1.1", kho, t0);
+      assert.ok(a.status === 200 && a.ve === "khoa-kho-thu" && a.ten === null && !a.can_doi_mk);
+      const b = await dangNhap("xuong", undefined, "matkhau-chung", "1.1.1.1", kho, t0);
       assert.ok(b.status === 200 && b.ten === null && b.ve.startsWith("v1."));
+      // có tên đăng nhập thì không thử mã chung
+      assert.equal((await dangNhap("kho", "nguoia", "khoa-kho-thu", "1.1.1.1", kho, t0)).status, 401);
+      // mật khẩu riêng mà bỏ trống tên thì không vào
+      assert.equal((await dangNhap("kho", "", MK_TAM, "3.3.3.3", kho, t0)).status, 401);
       process.env.TAT_MA_CHUNG_KHO = "1";
       process.env.TAT_MA_CHUNG_XUONG = "1";
-      assert.equal((await dangNhap("kho", "khoa-kho-thu", "3.3.3.3", kho, t0)).status, 401);
-      assert.equal((await dangNhap("xuong", "matkhau-chung", "3.3.3.3", kho, t0)).status, 401);
+      assert.equal((await dangNhap("kho", "", "khoa-kho-thu", "4.4.4.4", kho, t0)).status, 401);
+      assert.equal((await dangNhap("xuong", "", "matkhau-chung", "4.4.4.4", kho, t0)).status, 401);
     }));
 
-  it("bảng chưa tạo (database lỗi) thì mã chung vẫn dùng được", () =>
+  it("bảng chưa có (database lỗi) thì mã chung vẫn dùng được", () =>
     voiEnv(KHOA, async () => {
-      const hong: Kho = {
-        taiKhoan: async () => { throw new Error("relation does not exist"); },
-        docSai: async () => { throw new Error("relation does not exist"); },
-        ghiSai: async () => { throw new Error("relation does not exist"); },
-        xoaSai: async () => { throw new Error("relation does not exist"); },
+      const loi = async () => {
+        throw new Error("relation does not exist");
       };
-      assert.equal((await dangNhap("kho", "khoa-kho-thu", "1.1.1.1", hong, t0)).status, 200);
-      assert.equal((await dangNhap("kho", "sai-mk", "1.1.1.1", hong, t0)).status, 401);
+      const hong: Kho = { taiKhoan: loi, doiMatKhau: loi, docSai: loi, ghiSai: loi, xoaSai: loi };
+      assert.equal((await dangNhap("kho", "", "khoa-kho-thu", "1.1.1.1", hong, t0)).status, 200);
+      assert.equal((await dangNhap("kho", "nguoia", MK_TAM, "1.1.1.1", hong, t0)).status, 401);
     }));
 
   it("chưa đặt mã API → 503; thiếu mật khẩu → 400", () =>
     voiEnv({}, async () => {
-      assert.equal((await dangNhap("kho", "x", "1", khoGia([]), t0)).status, 503);
+      assert.equal((await dangNhap("kho", "a", "x", "1", khoGia([]), t0)).status, 503);
       process.env.KHO_API_KEY = "k";
-      assert.equal((await dangNhap("kho", "", "1", khoGia([]), t0)).status, 400);
+      assert.equal((await dangNhap("kho", "a", "", "1", khoGia([]), t0)).status, 400);
+    }));
+});
+
+describe("doiMatKhau", () => {
+  it("sai mật khẩu cũ 401; mới ngắn hơn 8 hoặc trùng cũ 400; đúng thì đặt doi_mk_luc, mật khẩu cũ hết dùng", () =>
+    voiEnv(KHOA, async () => {
+      const kho = await khoMau();
+      const sai = await doiMatKhau("kho", "nguoia", "sai-mk-1", "mat-khau-moi-1", "1.1.1.1", kho, t0);
+      assert.ok(sai.status === 401 && sai.error.startsWith(LOI_SAI));
+      assert.equal((await doiMatKhau("kho", "nguoia", MK_TAM, "ngan123", "1.1.1.1", kho, t0)).status, 400);
+      assert.equal((await doiMatKhau("kho", "nguoia", "mat-khau-moi-1", "mat-khau-moi-1", "1.1.1.1", kho, t0)).status, 400);
+      const a = kho.rows.find((r) => r.ten_dang_nhap === "nguoia")!;
+      assert.equal(a.doi_mk_luc, undefined);
+      assert.equal((await doiMatKhau("kho", "", MK_TAM, "mat-khau-moi-1", "1.1.1.1", kho, t0)).status, 400);
+      assert.equal((await doiMatKhau("kho", "khongco", MK_TAM, "mat-khau-moi-1", "1.1.1.1", kho, t0)).status, 401);
+
+      const ok = await doiMatKhau("kho", "NguoiA", MK_TAM, "mat-khau-moi-1", "1.1.1.1", kho, t0);
+      assert.ok(ok.status === 200 && ok.ten === "Người A" && ok.can_doi_mk === false);
+      assert.equal(veV2HopLe(ok.status === 200 ? ok.ve : "", "kho", t0 + 1), "Người A");
+      assert.ok(a.doi_mk_luc);
+      assert.ok(!a.mk_hash.includes("mat-khau-moi-1"));
+
+      assert.equal((await dangNhap("kho", "nguoia", MK_TAM, "2.2.2.2", kho, t0)).status, 401);
+      const moi = await dangNhap("kho", "nguoia", "mat-khau-moi-1", "2.2.2.2", kho, t0);
+      assert.ok(moi.status === 200 && moi.can_doi_mk === false);
+      // người khác vẫn dùng mật khẩu tạm như cũ
+      assert.equal((await dangNhap("kho", "nguoib", MK_TAM, "2.2.2.2", kho, t0)).status, 200);
+    }));
+
+  it("đổi mật khẩu cũng bị khóa khi sai quá số lần", () =>
+    voiEnv(KHOA, async () => {
+      const kho = await khoMau();
+      for (let i = 0; i < SAI_TOI_DA - 1; i++) assert.equal((await doiMatKhau("kho", "nguoia", `sai-${i}-xx`, "mat-khau-moi-1", "1.1.1.1", kho, t0 + i)).status, 401);
+      assert.equal((await doiMatKhau("kho", "nguoia", "sai-9-xx", "mat-khau-moi-1", "1.1.1.1", kho, t0 + 9)).status, 429);
+      assert.equal((await doiMatKhau("kho", "nguoia", MK_TAM, "mat-khau-moi-1", "1.1.1.1", kho, t0 + 10)).status, 429);
     }));
 });
 
 describe("scripts/dat-mat-khau", () => {
-  it("SQL chỉ có chuỗi băm, không có mật khẩu; kiểm độ dài và trùng", async () => {
-    const k = kiemDanhSach([{ app: "kho", ten: "O'Neil", mat_khau: "oneil-123" }, { app: "xuong", ten: "An", mat_khau: "an1234" }]);
+  it("SQL chỉ có chuỗi băm, không có mật khẩu; đặt ten_dang_nhap chữ thường, doi_mk_luc = null; không begin/commit", async () => {
+    const k = kiemDanhSach([
+      { app: "kho", ten: "O'Neil", ten_dang_nhap: " ONeil ", mat_khau: "tam-123" },
+      { app: "xuong", ten: "Người C", ten_dang_nhap: "nguoic", mat_khau: "tam-123" },
+    ]);
     assert.ok(k.ok);
     const s = await taoSql(k.ok ? k.rows : []);
-    assert.ok(!s.includes("oneil-123") && !s.includes("an1234"));
-    assert.match(s, /values \('kho', 'O''Neil', 'scrypt\$/);
-    assert.match(s, /on conflict \(app, ten\) do update set mk_hash = excluded\.mk_hash/);
-    const sai = kiemDanhSach([{ app: "kho", ten: "A", mat_khau: "12345" }, { app: "x", ten: "B", mat_khau: "123456" }, { app: "kho", ten: "C", mat_khau: "trung1" }, { app: "kho", ten: "D", mat_khau: "trung1" }]);
-    assert.ok(!sai.ok && sai.loi.length === 3);
-    assert.ok(!sai.ok && sai.loi.every((l) => !l.includes("trung1") && !l.includes("12345")));
+    assert.ok(!s.includes("tam-123"));
+    assert.match(s, /values \('kho', 'O''Neil', 'oneil', 'scrypt\$[^']+', true, null\)/);
+    assert.match(s, /on conflict \(app, ten\) do update set ten_dang_nhap = excluded\.ten_dang_nhap, mk_hash = excluded\.mk_hash, bat = excluded\.bat, doi_mk_luc = null/);
+    assert.ok(!/\bbegin\b|\bcommit\b/i.test(s));
+  });
+
+  it("báo lỗi độ dài, thiếu tên đăng nhập, trùng tên đăng nhập; không in mật khẩu", () => {
+    const sai = kiemDanhSach([
+      { app: "kho", ten: "A", ten_dang_nhap: "a1", mat_khau: "12345" },
+      { app: "x", ten: "B", ten_dang_nhap: "b1", mat_khau: "123456" },
+      { app: "kho", ten: "C", ten_dang_nhap: "", mat_khau: "tam-123" },
+      { app: "kho", ten: "D", ten_dang_nhap: "dd", mat_khau: "tam-123" },
+      { app: "kho", ten: "E", ten_dang_nhap: "DD", mat_khau: "tam-123" },
+    ]);
+    assert.ok(!sai.ok && sai.loi.length === 4);
+    assert.ok(!sai.ok && sai.loi.every((l) => !l.includes("tam-123") && !l.includes("12345")));
   });
 });

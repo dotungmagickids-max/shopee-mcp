@@ -1,23 +1,51 @@
 import { timingSafeEqual } from "node:crypto";
 import { db } from "./supabase";
-import { conKhoa, ipNguoiGoi, khoaIp, kiemTaiKhoan, loiKhoa, sauLanSai, taoVeV2, tatMaChung, type App, type DemSai, type TaiKhoanRow } from "./tai-khoan";
+import {
+  bamMatKhau,
+  chuanTenDangNhap,
+  conKhoa,
+  ipNguoiGoi,
+  khoaIp,
+  khoaTen,
+  kiemMatKhauTaiKhoan,
+  loiKhoa,
+  MK_MOI_TOI_THIEU,
+  MK_TOI_DA,
+  SAI_TEN_TOI_DA,
+  SAI_TOI_DA,
+  sauLanSai,
+  taoVeV2,
+  tatMaChung,
+  type App,
+  type DemSai,
+  type TaiKhoanRow,
+} from "./tai-khoan";
 import { kiemMatKhau, taoVe } from "./xuong";
 
 /**
- * Đăng nhập trang kho / xưởng: mật khẩu riêng (bảng tai_khoan_app) trước, rồi mã chung cũ nếu chưa tắt.
+ * Đăng nhập và đổi mật khẩu trang kho / xưởng (anh Tùng đổi thiết kế 30/11/2026): tên đăng nhập + mật khẩu.
+ * Mọi người bắt đầu bằng cùng một mật khẩu tạm (doi_mk_luc null), rồi tự đổi.
+ * Bỏ trống tên đăng nhập và gõ mã chung cũ vào ô mật khẩu thì vẫn vào được, cho tới khi bật TAT_MA_CHUNG_*.
+ * Chặn dò: 5 lần sai mỗi IP mỗi app, và 10 lần sai mỗi tên đăng nhập (từ mọi IP), trong 15 phút → khóa 15 phút.
  * Phần lưu trữ truyền vào được (`Kho`) để test không cần database.
  */
 
 export interface Kho {
-  taiKhoan(app: App): Promise<TaiKhoanRow[]>;
+  /** Tài khoản theo (app, tên đăng nhập đã chuẩn hóa); null khi không có. */
+  taiKhoan(app: App, tenDangNhap: string): Promise<TaiKhoanRow | null>;
+  /** Ghi mật khẩu mới (băm) và doi_mk_luc = bây giờ. */
+  doiMatKhau(app: App, tenDangNhap: string, mkHash: string): Promise<void>;
   docSai(khoa: string): Promise<DemSai | null>;
   ghiSai(khoa: string, app: App, d: DemSai): Promise<void>;
   xoaSai(khoa: string): Promise<void>;
 }
 
 export type KetQua =
-  | { status: 200; ve: string; han: number | null; ten: string | null }
-  | { status: 400 | 401 | 429 | 503; error: string };
+  | { status: 200; ve: string; han: number | null; ten: string | null; can_doi_mk: boolean }
+  | { status: 400 | 401 | 429 | 502 | 503; error: string };
+
+/** Sai tên đăng nhập hay sai mật khẩu đều trả đúng câu này. */
+export const LOI_SAI = "Tên đăng nhập hoặc mật khẩu không đúng.";
 
 /** Mã chung cũ: kho = KHO_API_KEY (trả lại chính mã làm vé), xưởng = mật khẩu chung hoặc XUONG_API_KEY (trả vé v1). */
 function maChung(app: App, matKhau: string, now: number): { ve: string; han: number | null } | null {
@@ -35,42 +63,136 @@ const daBat = (app: App) => {
   const x = process.env.XUONG_API_KEY?.trim();
   return !!x && x !== kho;
 };
+const chuaBat = (app: App): KetQua => ({ status: 503, error: app === "kho" ? "Trang kho chưa bật" : "Trang xưởng chưa bật" });
+const chuoi = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 
-export async function dangNhap(app: App, matKhau: unknown, ip: string, kho: Kho, now: number = Date.now()): Promise<KetQua> {
-  if (!daBat(app)) return { status: 503, error: app === "kho" ? "Trang kho chưa bật" : "Trang xưởng chưa bật" };
-  if (typeof matKhau !== "string" || !matKhau.trim() || matKhau.length > 200) return { status: 400, error: "Chưa nhập mật khẩu" };
-  const mk = matKhau.trim();
-  const khoa = khoaIp(ip, app);
-  // Bảng chưa tạo (chưa chạy migration 0047) thì bỏ qua phần đếm sai và mật khẩu riêng, mã chung vẫn dùng được.
-  const sai = await kho.docSai(khoa).catch(() => null);
-  const con = conKhoa(sai, now);
-  if (con) return { status: 429, error: loiKhoa(con) };
-
-  const ten = await kiemTaiKhoan(app, mk, await kho.taiKhoan(app).catch(() => []));
-  if (ten) {
-    const v = taoVeV2(app, ten, now)!;
-    if (sai) await kho.xoaSai(khoa).catch(() => {});
-    return { status: 200, ve: v.ve, han: v.han, ten };
+/** Đếm sai theo IP và theo tên đăng nhập. Bảng chưa có (lỗi database) thì bỏ qua phần đếm, không chặn người dùng. */
+class DemSaiCa {
+  private ip: DemSai | null = null;
+  private ten: DemSai | null = null;
+  constructor(
+    private kho: Kho,
+    private app: App,
+    private khoaIp: string,
+    private khoaTen: string | null,
+  ) {}
+  async doc(now: number): Promise<number> {
+    [this.ip, this.ten] = await Promise.all([
+      this.kho.docSai(this.khoaIp).catch(() => null),
+      this.khoaTen ? this.kho.docSai(this.khoaTen).catch(() => null) : Promise.resolve(null),
+    ]);
+    return Math.max(conKhoa(this.ip, now), conKhoa(this.ten, now));
   }
+  /** Ghi một lần sai; trả số ms bị khóa (0 khi chưa khóa) và số lần sai theo IP. */
+  async sai(now: number): Promise<{ khoa: number; lan: number }> {
+    const ip = sauLanSai(this.ip, now, SAI_TOI_DA);
+    const ten = this.khoaTen ? sauLanSai(this.ten, now, SAI_TEN_TOI_DA) : null;
+    await Promise.all([
+      this.kho.ghiSai(this.khoaIp, this.app, ip).catch(() => {}),
+      ten && this.khoaTen ? this.kho.ghiSai(this.khoaTen, this.app, ten).catch(() => {}) : null,
+    ]);
+    return { khoa: Math.max(conKhoa(ip, now), conKhoa(ten, now)), lan: ip.so_lan };
+  }
+  async dung(): Promise<void> {
+    await Promise.all([
+      this.ip ? this.kho.xoaSai(this.khoaIp).catch(() => {}) : null,
+      this.ten && this.khoaTen ? this.kho.xoaSai(this.khoaTen).catch(() => {}) : null,
+    ]);
+  }
+}
+
+async function loiSai(dem: DemSaiCa, now: number): Promise<KetQua> {
+  const { khoa, lan } = await dem.sai(now);
+  if (khoa) return { status: 429, error: loiKhoa(khoa) };
+  return { status: 401, error: `${LOI_SAI} (sai ${lan}/${SAI_TOI_DA} lần, sai ${SAI_TOI_DA} lần sẽ khóa 15 phút)` };
+}
+
+export async function dangNhap(app: App, tenDangNhap: unknown, matKhau: unknown, ip: string, kho: Kho, now: number = Date.now()): Promise<KetQua> {
+  if (!daBat(app)) return chuaBat(app);
+  const mk = chuoi(matKhau);
+  if (!mk || mk.length > MK_TOI_DA) return { status: 400, error: "Chưa nhập mật khẩu" };
+  const coTen = chuoi(tenDangNhap) !== "";
+  const tdn = chuanTenDangNhap(tenDangNhap);
+  const dem = new DemSaiCa(kho, app, khoaIp(ip, app), tdn ? khoaTen(tdn, app) : null);
+  const khoa = await dem.doc(now);
+  if (khoa) return { status: 429, error: loiKhoa(khoa) };
+
+  if (coTen) {
+    const row = tdn ? await kho.taiKhoan(app, tdn).catch(() => null) : null;
+    if (await kiemMatKhauTaiKhoan(mk, row)) {
+      const v = taoVeV2(app, row!.ten, now)!;
+      await dem.dung();
+      return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: !row!.doi_mk_luc };
+    }
+    return loiSai(dem, now);
+  }
+  // Bỏ trống tên đăng nhập: mã chung cũ gõ vào ô mật khẩu (thời gian chuyển).
   const cu = maChung(app, mk, now);
   if (cu) {
-    if (sai) await kho.xoaSai(khoa).catch(() => {});
-    return { status: 200, ve: cu.ve, han: cu.han, ten: null };
+    await dem.dung();
+    return { status: 200, ve: cu.ve, han: cu.han, ten: null, can_doi_mk: false };
   }
-  const d = sauLanSai(sai, now);
-  await kho.ghiSai(khoa, app, d).catch(() => {});
-  if (d.khoa_den) return { status: 429, error: loiKhoa(d.khoa_den - now) };
-  return { status: 401, error: `Mật khẩu không đúng (sai ${d.so_lan}/5 lần, sai 5 lần sẽ khóa 15 phút)` };
+  return loiSai(dem, now);
+}
+
+export async function doiMatKhau(
+  app: App,
+  tenDangNhap: unknown,
+  matKhauCu: unknown,
+  matKhauMoi: unknown,
+  ip: string,
+  kho: Kho,
+  now: number = Date.now(),
+): Promise<KetQua> {
+  if (!daBat(app)) return chuaBat(app);
+  const tdn = chuanTenDangNhap(tenDangNhap);
+  const cu = chuoi(matKhauCu);
+  const moi = chuoi(matKhauMoi);
+  if (!tdn) return { status: 400, error: "Chưa nhập tên đăng nhập" };
+  if (!cu || cu.length > MK_TOI_DA) return { status: 400, error: "Chưa nhập mật khẩu cũ" };
+  if (moi.length < MK_MOI_TOI_THIEU || moi.length > MK_TOI_DA) return { status: 400, error: `Mật khẩu mới phải có ít nhất ${MK_MOI_TOI_THIEU} ký tự` };
+  if (moi === cu) return { status: 400, error: "Mật khẩu mới phải khác mật khẩu cũ" };
+  const dem = new DemSaiCa(kho, app, khoaIp(ip, app), khoaTen(tdn, app));
+  const khoa = await dem.doc(now);
+  if (khoa) return { status: 429, error: loiKhoa(khoa) };
+  const row = await kho.taiKhoan(app, tdn).catch(() => null);
+  if (!(await kiemMatKhauTaiKhoan(cu, row))) return loiSai(dem, now);
+  try {
+    await kho.doiMatKhau(app, tdn, await bamMatKhau(moi));
+  } catch (err) {
+    console.error("[doi-mat-khau] lỗi ghi:", err instanceof Error ? err.message : err);
+    return { status: 502, error: "Chưa lưu được mật khẩu mới, thử lại sau ít phút" };
+  }
+  await dem.dung();
+  const v = taoVeV2(app, row!.ten, now)!;
+  return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: false };
 }
 
 const ms = (x: unknown) => (x ? Date.parse(String(x)) : NaN);
 
-/** Lưu trữ thật trên Supabase. */
+/** Lưu trữ thật trên Supabase (bảng tai_khoan_app, dang_nhap_sai: migration 0047, 0048). */
 export const khoSupabase: Kho = {
-  async taiKhoan(app) {
-    const { data, error } = await db().from("tai_khoan_app").select("app, ten, mk_hash, bat").eq("app", app).eq("bat", true).limit(200);
+  async taiKhoan(app, tenDangNhap) {
+    const { data, error } = await db()
+      .from("tai_khoan_app")
+      .select("ten, mk_hash, bat, doi_mk_luc")
+      .eq("app", app)
+      .eq("ten_dang_nhap", tenDangNhap)
+      .eq("bat", true)
+      .maybeSingle();
     if (error) throw new Error(error.message);
-    return (data ?? []) as TaiKhoanRow[];
+    return (data ?? null) as TaiKhoanRow | null;
+  },
+  async doiMatKhau(app, tenDangNhap, mkHash) {
+    const luc = new Date().toISOString();
+    const { data, error } = await db()
+      .from("tai_khoan_app")
+      .update({ mk_hash: mkHash, doi_mk_luc: luc, cap_nhat: luc })
+      .eq("app", app)
+      .eq("ten_dang_nhap", tenDangNhap)
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error("không có dòng nào được cập nhật");
   },
   async docSai(khoa) {
     const { data, error } = await db().from("dang_nhap_sai").select("so_lan, dau_luc, khoa_den").eq("khoa", khoa).maybeSingle();
@@ -96,10 +218,19 @@ export const khoSupabase: Kho = {
   },
 };
 
-/** Dùng chung cho các route đăng nhập. Sai mật khẩu trả chậm 1 giây để làm chậm việc dò. */
-export async function xuLyDangNhap(request: Request, app: App, matKhau: unknown): Promise<KetQua> {
-  const kq = await dangNhap(app, matKhau, ipNguoiGoi(request), khoSupabase);
-  if (kq.status === 401 || kq.status === 429) await new Promise((r) => setTimeout(r, 1000));
+const cham = (kq: KetQua) => (kq.status === 401 || kq.status === 429 ? new Promise((r) => setTimeout(r, 1000)) : null);
+
+/** Dùng chung cho các route đăng nhập. Sai trả chậm 1 giây để làm chậm việc dò. */
+export async function xuLyDangNhap(request: Request, app: App, tenDangNhap: unknown, matKhau: unknown): Promise<KetQua> {
+  const kq = await dangNhap(app, tenDangNhap, matKhau, ipNguoiGoi(request), khoSupabase);
+  await cham(kq);
   if (kq.status === 200 || kq.status === 401 || kq.status === 429) console.log(`[dang-nhap] ${app} ${kq.status}${kq.status === 200 ? ` ${kq.ten ?? "(mã chung)"}` : ""}`);
+  return kq;
+}
+
+export async function xuLyDoiMatKhau(request: Request, app: App, body: { ten_dang_nhap?: unknown; mat_khau_cu?: unknown; mat_khau_moi?: unknown }): Promise<KetQua> {
+  const kq = await doiMatKhau(app, body?.ten_dang_nhap, body?.mat_khau_cu, body?.mat_khau_moi, ipNguoiGoi(request), khoSupabase);
+  await cham(kq);
+  if (kq.status === 200) console.log(`[doi-mat-khau] ${app} ${kq.ten}`);
   return kq;
 }

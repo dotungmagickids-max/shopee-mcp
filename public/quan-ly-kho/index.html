@@ -69,18 +69,33 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
 </style>
 </head>
 <body>
+<dialog id="dlgDoiMk" style="max-width:380px;width:92vw">
+  <h3 style="margin-top:0">Đổi mật khẩu</h3>
+  <label for="dmTdn" style="display:block;margin:8px 0 4px">Tên đăng nhập</label>
+  <input id="dmTdn" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" style="width:100%;box-sizing:border-box">
+  <label for="dmCu" style="display:block;margin:8px 0 4px">Mật khẩu cũ</label>
+  <input id="dmCu" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box">
+  <label for="dmMoi" style="display:block;margin:8px 0 4px">Mật khẩu mới (ít nhất 8 ký tự)</label>
+  <input id="dmMoi" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box">
+  <label for="dmMoi2" style="display:block;margin:8px 0 4px">Nhập lại mật khẩu mới</label>
+  <input id="dmMoi2" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box">
+  <div id="dmMsg" style="margin:10px 0;font-weight:600"></div>
+  <div><button id="dmOk" type="button" class="primary">Đổi mật khẩu</button> <button id="dmDong" type="button">Đóng</button></div>
+</dialog>
 <header>
   <h1>Magickids · Quản lý kho</h1>
   <a href="/kho" id="toPacking">Sang trang quay đóng hàng</a><script>if(window.top!==window)document.getElementById('toPacking').hidden=true;</script>
-  <span id="dangDung" hidden></span><button id="btnOut" type="button" hidden>Đăng xuất</button>
+  <span id="dangDung" hidden></span><button id="btnDoiMk" type="button" hidden>Đổi mật khẩu</button><button id="btnOut" type="button" hidden>Đăng xuất</button>
   <div class="chips"><span class="chip" id="cNet">…</span><span class="chip" id="cQueue" hidden></span></div>
 </header>
+<div id="tamBar" class="banner warn" hidden>Đang dùng mật khẩu tạm, nên đổi: bấm vào đây.</div>
 <div id="banner" class="banner" hidden></div>
 <div id="big" hidden><div></div><div></div></div>
 
 <section id="gate" class="card" hidden>
   <h2>Quản lý kho</h2>
-  <div class="hint" id="gHint">Nhập mật khẩu riêng của mình (cùng mật khẩu với trang quay đóng hàng). Máy nhớ đăng nhập 60 ngày.</div>
+  <div class="hint" id="gHint">Nhập tên đăng nhập và mật khẩu (cùng tài khoản với trang quay đóng hàng). Máy nhớ đăng nhập 60 ngày.</div>
+  <input id="gTdn" placeholder="Tên đăng nhập" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
   <input id="gKey" type="password" autocomplete="current-password" placeholder="Mật khẩu">
   <button id="btnGate" class="primary">Đăng nhập</button>
   <div class="hint" id="gMsg"></div>
@@ -610,28 +625,32 @@ async function start(){
 }
 /* tên người trong vé mật khẩu riêng (v2.kho.<tên base64url>.…); mã chung cũ thì không có tên */
 function tenVe(v){const m=/^v2\.kho\.([A-Za-z0-9_-]+)\./.exec(v||'');if(!m)return '';try{return new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)));}catch(e){return '';}}
-function hienNguoi(){const t=tenVe(S.key);$('dangDung').hidden=!t;$('dangDung').textContent=t?'Đang dùng: '+t:'';$('btnOut').hidden=TEST||!S.key;}
+function hienNguoi(){const t=tenVe(S.key);$('dangDung').hidden=!t;$('dangDung').textContent=t?'Đang dùng: '+t:'';$('btnOut').hidden=TEST||!S.key;
+  $('btnDoiMk').hidden=TEST||!t;$('tamBar').hidden=TEST||!t||!LS.get(K+'tam',0);}
 async function boot(){
   if(TEST){S.key='thu';window.__mk=S;return start();}
   /* bấm Đăng xuất thì không tự lấy lại mã của trang quay đóng hàng */
   S.key=LS.get(K+'key','')||(LS.get(K+'ra',0)?'':await keyFromPackingPage());
   if(S.key){try{await api({kiemke:dayStr(new Date())},20000);LS.set(K+'key',S.key);return start();}catch(e){if(e.message!=='sai mã truy cập'){return start();}S.key='';}}
-  $('gate').hidden=false;$('gKey').focus();
+  $('gate').hidden=false;$('gTdn').value=LS.get(K+'tdn','');$($('gTdn').value?'gKey':'gTdn').focus();
 }
 let maCu=false;
 $('gCu').onclick=e=>{e.preventDefault();maCu=!maCu;
-  $('gKey').placeholder=maCu?'Mã truy cập dịch vụ':'Mật khẩu';$('btnGate').textContent=maCu?'Vào':'Đăng nhập';
-  $('gHint').textContent=maCu?'Dán mã truy cập dịch vụ cũ (chỉ dùng được khi Magickids chưa tắt mã chung).':'Nhập mật khẩu riêng của mình (cùng mật khẩu với trang quay đóng hàng). Máy nhớ đăng nhập 60 ngày.';
-  $('gCu').textContent=maCu?'Đăng nhập bằng mật khẩu riêng':'Dùng mã truy cập cũ';$('gMsg').textContent='';$('gKey').focus();};
+  $('gKey').placeholder=maCu?'Mã truy cập dịch vụ':'Mật khẩu';$('btnGate').textContent=maCu?'Vào':'Đăng nhập';$('gTdn').hidden=maCu;
+  $('gHint').textContent=maCu?'Dán mã truy cập dịch vụ cũ (chỉ dùng được khi Magickids chưa tắt mã chung).':'Nhập tên đăng nhập và mật khẩu (cùng tài khoản với trang quay đóng hàng). Máy nhớ đăng nhập 60 ngày.';
+  $('gCu').textContent=maCu?'Đăng nhập bằng tên đăng nhập':'Dùng mã truy cập cũ';$('gMsg').textContent='';$('gKey').focus();};
 $('btnGate').onclick=async()=>{
-  const k=$('gKey').value.trim();if(!k)return;
+  const k=$('gKey').value.trim(),tdn=$('gTdn').value.trim();
+  if(!maCu&&!tdn){$('gMsg').textContent='Chưa nhập tên đăng nhập.';$('gTdn').focus();return;}
+  if(!k)return;
   $('gMsg').textContent=maCu?'Đang kiểm tra mã…':'Đang đăng nhập…';
   if(!maCu){
     try{
-      const r=await fetch('/api/dang-nhap',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app:'kho',mat_khau:k})});
+      const r=await fetch('/api/dang-nhap',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app:'kho',ten_dang_nhap:tdn,mat_khau:k})});
       const b=await r.json().catch(()=>null);
       if(r.status!==200||!b||!b.ok||!b.ve){$('gMsg').textContent=r.status===401||r.status===429?(b&&b.error||'Mật khẩu không đúng.'):'Chưa đăng nhập được: '+(b&&b.error||'máy chủ báo lỗi '+r.status)+'.';return;}
-      S.key=b.ve;LS.set(K+'key',b.ve);LS.set(K+'ra',0);$('gKey').value='';$('gMsg').textContent='';start();
+      S.key=b.ve;LS.set(K+'key',b.ve);LS.set(K+'ra',0);LS.set(K+'tdn',tdn.toLowerCase());LS.set(K+'tam',b.can_doi_mk?1:0);
+      $('gKey').value='';$('gMsg').textContent='';start();
     }catch(e){$('gMsg').textContent='Chưa đăng nhập được (không kết nối được máy chủ). Thử lại.';}
     return;
   }
@@ -640,7 +659,35 @@ $('btnGate').onclick=async()=>{
   catch(e){S.key='';$('gMsg').textContent='Chưa vào được: '+(e.message||e.name);}
 };
 $('btnOut').onclick=()=>{if(!confirm('Đăng xuất khỏi máy này? Số đếm chưa gửi vẫn giữ trên máy, đăng nhập lại sẽ gửi tiếp.'))return;
-  S.key='';LS.set(K+'key','');LS.set(K+'ra',1);location.reload();};
+  S.key='';LS.set(K+'key','');LS.set(K+'ra',1);LS.set(K+'tam',0);location.reload();};
+/* ---------- đổi mật khẩu (giống nhau ở /kho, /quan-ly-kho, /xuong): mật khẩu mới ít nhất 8 ký tự, khác mật khẩu cũ ---------- */
+function moDoiMk(tdn){
+  for(const id of ['dmCu','dmMoi','dmMoi2'])document.getElementById(id).value='';
+  document.getElementById('dmTdn').value=tdn||'';document.getElementById('dmMsg').textContent='';
+  document.getElementById('dlgDoiMk').showModal();document.getElementById(tdn?'dmCu':'dmTdn').focus();
+}
+async function guiDoiMk(url,app,xong){
+  const g=id=>document.getElementById(id),m=g('dmMsg'),bao=(t,mau)=>{m.style.color=mau||'#b91c1c';m.textContent=t;};
+  const tdn=g('dmTdn').value.trim(),cu=g('dmCu').value,moi=g('dmMoi').value;
+  if(!tdn||!cu.trim())return bao('Nhập tên đăng nhập và mật khẩu cũ.');
+  if(moi.trim().length<8)return bao('Mật khẩu mới phải có ít nhất 8 ký tự.');
+  if(moi!==g('dmMoi2').value)return bao('Hai lần nhập mật khẩu mới không giống nhau.');
+  if(moi.trim()===cu.trim())return bao('Mật khẩu mới phải khác mật khẩu cũ.');
+  g('dmOk').disabled=true;bao('Đang đổi…','inherit');
+  try{
+    const r=await fetch(url,{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app,ten_dang_nhap:tdn,mat_khau_cu:cu,mat_khau_moi:moi})});
+    let b=null;try{b=await r.json();}catch(e){}
+    if(r.status!==200||!b||!b.ok||!b.ve)return bao(b&&b.error||'Máy chủ báo lỗi '+r.status+'.');
+    for(const id of ['dmCu','dmMoi','dmMoi2'])g(id).value='';
+    await xong(b,tdn.toLowerCase());
+    bao('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.','#15803d');
+  }catch(e){bao('Không kết nối được máy chủ. Thử lại.');}
+  finally{g('dmOk').disabled=false;}
+}
+document.getElementById('dmDong').onclick=()=>document.getElementById('dlgDoiMk').close();
+$('btnDoiMk').onclick=$('tamBar').onclick=()=>moDoiMk(LS.get(K+'tdn',''));
+$('dmOk').onclick=()=>guiDoiMk('/api/doi-mat-khau','kho',(b,tdn)=>{S.key=b.ve;LS.set(K+'key',b.ve);LS.set(K+'tdn',tdn);LS.set(K+'tam',0);hienNguoi();});
+$('gTdn').addEventListener('keydown',e=>{if(e.key==='Enter')$('gKey').focus();});
 $('gKey').addEventListener('keydown',e=>{if(e.key==='Enter')$('btnGate').click();});
 const fire=()=>{const v=$('kScan').value;$('kScan').value='';scan(v);$('kScan').focus();};
 $('kScan').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();fire();}});

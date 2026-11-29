@@ -2,7 +2,8 @@ import { createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqua
 
 /**
  * Mật khẩu riêng từng người cho trang kho (/kho, /quan-ly-kho) và trang xưởng (/xuong).
- * Anh Tùng chốt 30/11/2026: mỗi người một mật khẩu để biết ai đang dùng; tạm chấp nhận mật khẩu ngắn theo tên, tối thiểu 6 ký tự.
+ * Anh Tùng chốt 30/11/2026: mỗi người một tên đăng nhập + mật khẩu để biết ai đang dùng. Mọi người bắt đầu bằng cùng một
+ * mật khẩu tạm (tối thiểu 6 ký tự), rồi tự đổi (mật khẩu mới tối thiểu 8 ký tự).
  * Hàm thuần (trừ đọc biến môi trường), không gọi database: route đăng nhập, script đặt mật khẩu và test dùng chung.
  *
  * Mật khẩu chỉ lưu dạng băm scrypt (bảng tai_khoan_app, migration 0047). Đăng nhập đúng thì máy chủ trả "vé" v2 có tên người:
@@ -52,23 +53,32 @@ export async function kiemMatKhauBam(mk: string, bam: string): Promise<boolean> 
   }
 }
 
+/** Một tài khoản đọc theo (app, tên đăng nhập). doi_mk_luc null = còn dùng mật khẩu tạm. */
 export interface TaiKhoanRow {
-  app: string;
   ten: string;
   mk_hash: string;
   bat?: boolean | null;
+  doi_mk_luc?: string | null;
 }
 
-/**
- * Tìm người có mật khẩu này trong các tài khoản đang bật của app (dưới 20 người nên kiểm hết, chạy song song).
- * Trả tên, hoặc null khi không khớp. Hai người trùng mật khẩu thì lấy người đứng trước (script đặt mật khẩu nên tránh trùng).
- */
-export async function kiemTaiKhoan(app: App, matKhau: unknown, rows: TaiKhoanRow[]): Promise<string | null> {
-  if (typeof matKhau !== "string" || matKhau.length < MK_TOI_THIEU || matKhau.length > MK_TOI_DA) return null;
-  const cua = (rows ?? []).filter((x) => x && x.app === app && x.bat !== false && typeof x.ten === "string" && x.ten.trim());
-  const kq = await Promise.all(cua.map((x) => kiemMatKhauBam(matKhau, x.mk_hash)));
-  const i = kq.indexOf(true);
-  return i < 0 ? null : cua[i].ten.trim();
+/** Mật khẩu mới khi tự đổi: tối thiểu 8 ký tự (mật khẩu tạm do Magickids đặt chỉ cần 6). */
+export const MK_MOI_TOI_THIEU = 8;
+
+/** Tên đăng nhập lưu chữ thường, bỏ khoảng trắng hai đầu; không hợp lệ (rỗng, quá 40 ký tự, có khoảng trắng giữa) → "". */
+export function chuanTenDangNhap(x: unknown): string {
+  const t = typeof x === "string" ? x.trim().toLowerCase() : "";
+  return t && t.length <= 40 && !/\s/.test(t) ? t : "";
+}
+
+let bamGia: Promise<string> | null = null;
+/** Kiểm mật khẩu với một tài khoản; không có tài khoản thì vẫn băm một lần để thời gian trả lời như nhau. */
+export async function kiemMatKhauTaiKhoan(matKhau: string, row: TaiKhoanRow | null | undefined): Promise<boolean> {
+  if (!row || row.bat === false || !row.mk_hash) {
+    bamGia ??= bamMatKhau("khong-co-tai-khoan");
+    await kiemMatKhauBam(matKhau, await bamGia);
+    return false;
+  }
+  return kiemMatKhauBam(matKhau, row.mk_hash);
 }
 
 // ---------- vé v2 ----------
@@ -113,6 +123,8 @@ export const tatMaChung = (app: App) => process.env[app === "kho" ? "TAT_MA_CHUN
 // ---------- chặn dò mật khẩu: 5 lần sai mỗi IP mỗi app → khóa 15 phút ----------
 
 export const SAI_TOI_DA = 5;
+/** Mỗi tên đăng nhập: 10 lần sai trong 15 phút (từ mọi IP) thì khóa tên đó 15 phút. */
+export const SAI_TEN_TOI_DA = 10;
 export const KHOA_MS = 15 * 60_000;
 
 export interface DemSai {
@@ -130,21 +142,26 @@ export function conKhoa(d: DemSai | null | undefined, now: number): number {
 
 /**
  * Đếm sau một lần sai. Đợt đếm cũ hơn 15 phút, hoặc khóa đã hết, thì đếm lại từ 1.
- * Đủ 5 lần sai trong đợt thì khóa 15 phút.
+ * Đủ `toiDa` lần sai trong đợt (5 theo IP, 10 theo tên đăng nhập) thì khóa 15 phút.
  */
-export function sauLanSai(d: DemSai | null | undefined, now: number): DemSai {
+export function sauLanSai(d: DemSai | null | undefined, now: number, toiDa: number = SAI_TOI_DA): DemSai {
   const moi = !d || (d.khoa_den != null && d.khoa_den <= now) || now - d.dau_luc > KHOA_MS;
   const so_lan = moi ? 1 : d.so_lan + 1;
   const dau_luc = moi ? now : d.dau_luc;
-  return { so_lan, dau_luc, khoa_den: so_lan >= SAI_TOI_DA ? now + KHOA_MS : null };
+  return { so_lan, dau_luc, khoa_den: so_lan >= toiDa ? now + KHOA_MS : null };
 }
 
 /** Câu báo khi bị khóa. */
-export const loiKhoa = (ms: number) => `Nhập sai quá ${SAI_TOI_DA} lần. Máy này bị khóa đăng nhập, thử lại sau ${Math.max(1, Math.ceil(ms / 60_000))} phút.`;
+export const loiKhoa = (ms: number) => `Nhập sai quá nhiều lần nên tạm khóa đăng nhập, thử lại sau ${Math.max(1, Math.ceil(ms / 60_000))} phút.`;
 
 /** Khóa đếm sai: băm IP (không lưu IP thô) kèm app. */
 export function khoaIp(ip: string, app: App): string {
   return createHash("sha256").update(`${app}|${ip}`).digest("hex").slice(0, 40);
+}
+
+/** Khóa đếm sai theo tên đăng nhập (băm). */
+export function khoaTen(tenDangNhap: string, app: App): string {
+  return createHash("sha256").update(`ten|${app}|${tenDangNhap}`).digest("hex").slice(0, 40);
 }
 
 /** IP người gọi từ header của Vercel. */
