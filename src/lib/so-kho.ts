@@ -422,13 +422,45 @@ async function themMoc0(skus: string[]): Promise<number> {
   return moi.length;
 }
 
-/** Ghi nhập xưởng và nhập hoàn vào sổ kho. validSku: mã có trong danh mục Pancake. Chạy lại không cộng hai lần. */
-export async function nhapTuDong(
-  validSku: (sku: string) => boolean,
-  nhapHoan: Array<{ id: string; sku: string; qty: number; kind: string; at: number; code?: string; may?: string }>,
-): Promise<{ xuong: { phieu: number; dong: number }; hoan: { dong: number }; moc0: number; khongKhop: string[] }> {
+/**
+ * Phần chênh cần ghi để sổ khớp số kho đếm của từng phiếu hàng về (phiếu sửa số, bỏ dòng, hủy phiếu đều ghi được).
+ * daCo: các dòng sổ đã có của phiếu theo mã { sku → [tổng, số dòng] }. id dòng mới: lần đầu 'xuong:<phiếu>:<mã>', sau đó thêm ':<thứ tự>'.
+ */
+export function chenhNhapXuong(phieuId: number | string, muc: SoDong[], daCo: Map<string, [number, number]>, luc: string): SoDong[] {
+  const out: SoDong[] = [];
+  const want = new Map(muc.map((r) => [r.sku, r]));
+  const skus = new Set([...want.keys(), ...daCo.keys()]);
+  for (const sku of [...skus].sort()) {
+    const w = want.get(sku);
+    const [tong, n] = daCo.get(sku) ?? [0, 0];
+    const d = (w?.so_luong ?? 0) - tong;
+    if (!d) continue;
+    const base = w ?? { ...(muc[0] ?? ({} as SoDong)), sku, luc, chung_tu: `hang-ve:${phieuId}`, ghi_chu: null };
+    out.push({
+      ...(base as SoDong),
+      id: n ? `xuong:${phieuId}:${sku}:${n}` : `xuong:${phieuId}:${sku}`,
+      sku,
+      so_luong: d,
+      loai: "nhap_xuong",
+      nguon: "kiem_dem",
+      chung_tu: `hang-ve:${phieuId}`,
+      luc: n ? luc : base.luc ?? luc,
+      ghi_chu: n ? `phiếu hàng về xưởng #${phieuId} sửa số: ${d > 0 ? "+" : ""}${d}` : (base.ghi_chu ?? `phiếu hàng về xưởng #${phieuId}`),
+      video: null,
+      may: null,
+      nguoi: null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Đồng bộ sổ kho với các phiếu hàng về xưởng đã được kho xác nhận (có người ký nhận) ngày về từ 30/11.
+ * Gọi ngay sau mỗi lần lưu phiếu hàng về (trang Xưởng, công cụ mk_sx_arrival_save) và trong tác vụ đêm. Chạy lại không cộng hai lần.
+ */
+export async function dongBoNhapXuong(validSku: (sku: string) => boolean): Promise<{ phieu: number; dong: number; khongKhop: string[] }> {
   const phieu = await allRows<any>(() =>
-    db().from("sx_hang_ve").select("id, lo_id, ngay, ghi_luc, dong:sx_hang_ve_dong(mau, size, kho_dem)").gte("ngay", NGAY_NHAP_XUONG_TU).order("id"),
+    db().from("sx_hang_ve").select("id, lo_id, ngay, ghi_luc, nguoi_ky, dong:sx_hang_ve_dong(mau, size, kho_dem)").gte("ngay", NGAY_NHAP_XUONG_TU).order("id"),
   );
   const loIds = [...new Set(phieu.map((p) => p.lo_id).filter((x) => x != null))];
   const maBy = new Map<number, string>();
@@ -437,15 +469,52 @@ export async function nhapTuDong(
     fail("sx_lo_cat", r.error);
     for (const x of r.data ?? []) maBy.set(x.id, x.ma_hang);
   }
-  const xuong: SoDong[] = [];
+  const co = await allRows<{ chung_tu: string; sku: string; so_luong: number }>(() =>
+    db().from("kho_so").select("chung_tu, sku, so_luong").eq("loai", "nhap_xuong").like("chung_tu", "hang-ve:%").order("id"),
+  );
+  const daCo = new Map<string, Map<string, [number, number]>>();
+  for (const r of co) {
+    const m = daCo.get(r.chung_tu) ?? daCo.set(r.chung_tu, new Map()).get(r.chung_tu)!;
+    const [t, n] = m.get(r.sku) ?? [0, 0];
+    m.set(r.sku, [t + r.so_luong, n + 1]);
+  }
+  const khongKhop = new Set<string>();
+  const ghi: SoDong[] = [];
+  const now = new Date().toISOString();
+  const thay = new Set<string>();
   for (const p of phieu) {
     const ma = maBy.get(p.lo_id);
-    if (ma) xuong.push(...dongNhapXuong(p, ma));
+    const xacNhan = !!(p.nguoi_ky && String(p.nguoi_ky).trim());
+    const muc = ma && xacNhan ? dongNhapXuong(p, ma).filter((r) => (validSku(r.sku) ? true : (khongKhop.add(r.sku), false))) : [];
+    const ct = `hang-ve:${p.id}`;
+    thay.add(ct);
+    ghi.push(...chenhNhapXuong(p.id, muc, daCo.get(ct) ?? new Map(), now));
   }
-  const hoan = dongNhapHoan(nhapHoan);
-  const khongKhop = new Set<string>();
-  const ghi = [...xuong, ...hoan].filter((r) => (validSku(r.sku) ? true : (khongKhop.add(r.sku), false)));
-  const moc0 = await themMoc0(ghi.map((r) => r.sku));
+  // Phiếu đã cộng mà nay không còn (bị xóa, hoặc đổi ngày về trước 30/11): ghi đảo.
+  for (const [ct, m] of daCo) if (!thay.has(ct)) ghi.push(...chenhNhapXuong(ct.slice(8), [], m, now));
+  await themMoc0(ghi.filter((r) => r.so_luong > 0).map((r) => r.sku));
   for (let j = 0; j < ghi.length; j += 500) fail("kho_so", (await db().from("kho_so").upsert(ghi.slice(j, j + 500), { onConflict: "id", ignoreDuplicates: true })).error);
-  return { xuong: { phieu: phieu.length, dong: xuong.filter((r) => !khongKhop.has(r.sku)).length }, hoan: { dong: hoan.filter((r) => !khongKhop.has(r.sku)).length }, moc0, khongKhop: [...khongKhop].slice(0, 50) };
+  return { phieu: phieu.length, dong: ghi.length, khongKhop: [...khongKhop].slice(0, 50) };
+}
+
+/** Ghi các lượt nhập hàng hoàn vào sổ kho (gọi ngay khi kho bấm Nhập kho, và trong tác vụ đêm). */
+export async function ghiNhapHoan(
+  validSku: (sku: string) => boolean,
+  entries: Array<{ id: string; sku: string; qty: number; kind: string; at: number; code?: string; may?: string }>,
+): Promise<{ dong: number; khongKhop: string[] }> {
+  const khongKhop = new Set<string>();
+  const ghi = dongNhapHoan(entries).filter((r) => (validSku(r.sku) ? true : (khongKhop.add(r.sku), false)));
+  await themMoc0(ghi.filter((r) => r.so_luong > 0).map((r) => r.sku));
+  for (let j = 0; j < ghi.length; j += 500) fail("kho_so", (await db().from("kho_so").upsert(ghi.slice(j, j + 500), { onConflict: "id", ignoreDuplicates: true })).error);
+  return { dong: ghi.length, khongKhop: [...khongKhop].slice(0, 50) };
+}
+
+/** Tác vụ đêm: đồng bộ nhập xưởng và nhập hoàn. */
+export async function nhapTuDong(
+  validSku: (sku: string) => boolean,
+  nhapHoan: Array<{ id: string; sku: string; qty: number; kind: string; at: number; code?: string; may?: string }>,
+): Promise<{ xuong: { phieu: number; dong: number }; hoan: { dong: number }; khongKhop: string[] }> {
+  const x = await dongBoNhapXuong(validSku);
+  const h = await ghiNhapHoan(validSku, nhapHoan);
+  return { xuong: { phieu: x.phieu, dong: x.dong }, hoan: { dong: h.dong }, khongKhop: [...new Set([...x.khongKhop, ...h.khongKhop])] };
 }

@@ -8,7 +8,8 @@ import { registerDocPhanMemTool } from "./doc-phan-mem-tool";
 import { registerKhoTools } from "./kho-tools";
 import { registerMagickidsTools } from "./magickids-tools";
 import { registerNoiBoTools } from "./noi-bo-tools";
-import { registerSanXuatTools } from "./san-xuat-tools";
+import { datSauHangVe, registerSanXuatTools } from "./san-xuat-tools";
+import { soKhoSauHangVe } from "./so-kho-nhap";
 import { registerShopeeVideoTools } from "./video/mcp-tools";
 import { registerTikTokTools } from "./tiktok/mcp-tools";
 import {
@@ -23,6 +24,9 @@ import {
 } from "./media-upload";
 import { shopSdk } from "./shopee";
 import { db } from "./supabase";
+
+// Phiếu hàng về xưởng lưu qua MCP: cộng ngay vào sổ kho (anh Tùng chốt 30/11/2026).
+datSauHangVe(soKhoSauHangVe);
 
 const MAX_RESULT_CHARS = 100_000;
 const MAX_BINARY_BYTES = 2 * 1024 * 1024;

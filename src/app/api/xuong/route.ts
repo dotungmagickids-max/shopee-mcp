@@ -6,6 +6,7 @@ import { cached } from "@/lib/kho-store";
 import { checkXuongKey, docLenhGhi, docMaAnh, locAnh, loiGhi, soChoXuong, suaDuoc } from "@/lib/xuong";
 import { docAnhPhieu, docAnhVao } from "@/lib/xuong-doc-anh";
 import { congDongCat, docLenhNhap, loiNhap, nguonCongThem } from "@/lib/xuong-nhap";
+import { soKhoSauHangVe } from "@/lib/so-kho-nhap";
 import { CHUA_BAT_PHIEU, chuaCoBang, docPhieu, soTiep, trungSo, type PhieuDaLuu, type PhieuGui } from "@/lib/xuong-phieu";
 
 export const runtime = "nodejs";
@@ -229,6 +230,7 @@ async function nhapPhieu(body: unknown): Promise<Response> {
       if (loi.status === 502) console.error(`[xuong] ${lenh.fn} lỗi:`, error.message);
       return json({ error: loi.error }, loi.status);
     }
+    if (lenh.fn === "mk_sx_arrival_save") await soKhoSauHangVe();
     return json({ ok: true, tong: lenh.tong });
   } catch (err) {
     console.error(`[xuong] ${lenh.fn} lỗi:`, err);

@@ -1,6 +1,7 @@
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
 import { cleanPhien, docTon, ghiPhien, ghiSo } from "@/lib/so-kho";
+import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, videoList, videoUpsert } from "@/lib/kho-store";
@@ -147,7 +148,11 @@ export async function POST(request: Request) {
       await giaoMarkSet(ma, body?.du_lieu);
       return json({ ok: true });
     }
-    if (body?.action === "nhaphoan") return json(await nhapAdd(body?.rows));
+    if (body?.action === "nhaphoan") {
+      const r = await nhapAdd(body?.rows);
+      await soKhoSauNhapHoan(body?.rows); // cộng ngay vào sổ kho (anh Tùng chốt 30/11/2026)
+      return json(r);
+    }
     if (body?.action === "laylech") return json(await lechAdd(body?.rows));
     if (body?.action === "kiemke") return validDay(body?.dot) ? json(await kiemAdd(body.dot, body?.rows)) : json({ error: "dot phải có dạng YYYY-MM-DD" }, 400);
     if (body?.action === "hoanmark") {
