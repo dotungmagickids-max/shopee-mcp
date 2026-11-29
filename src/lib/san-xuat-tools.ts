@@ -3,6 +3,15 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { agentOf, call } from "./magickids-tools";
+
+/**
+ * Việc chạy sau mỗi lần lưu phiếu hàng về (mặc định không làm gì). Máy chủ MCP đặt hàm cộng sổ kho vào đây
+ * (anh Tùng chốt 30/11/2026: phiếu hàng về được kho xác nhận thì cộng ngay vào sổ kho).
+ */
+let sauHangVe: () => Promise<void> = async () => {};
+export function datSauHangVe(fn: () => Promise<void>): void {
+  sauHangVe = fn;
+}
 import { loiDongTrung, loiHangVe } from "./san-xuat";
 
 /**
@@ -327,7 +336,7 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
     async (v) => {
       const sai = loiHangVe(v);
       if (sai) return loi(sai);
-      return call("mk_sx_arrival_save", {
+      const kq = await call("mk_sx_arrival_save", {
         p_agent: agent,
         p_nguon: v.nguon,
         p_id: v.id ?? null,
@@ -341,6 +350,8 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
         p_khong_nhap: v.khong_nhap ?? null,
         p_ghi_chu: v.ghi_chu ?? null,
       });
+      await sauHangVe(); // phiếu hàng về được kho ký nhận: cộng ngay vào sổ kho
+      return kq;
     }
   );
 

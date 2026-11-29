@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { apLayLech, dongNhapHoan, dongNhapXuong, skuXuong, chenhPhien, cleanPhien, cleanSoDong, dongTamTinh, gomMaQuet, ngayVN, soatDu, soatTamTinh, tinhTon } from "../src/lib/so-kho";
+import { apLayLech, chenhNhapXuong, dongNhapHoan, dongNhapXuong, skuXuong, chenhPhien, cleanPhien, cleanSoDong, dongTamTinh, gomMaQuet, ngayVN, soatDu, soatTamTinh, tinhTon } from "../src/lib/so-kho";
 
 const NOW = Date.parse("2026-11-30T05:00:00Z");
 
@@ -136,5 +136,27 @@ describe("sổ kho: cộng hàng nhập", () => {
       { id: "m4", sku: "QD26001DEN170", qty: 1, kind: "nhap", at: Date.parse("2026-11-29T10:00:00Z") },
     ]);
     assert.deepEqual(r.map((x) => [x.id, x.sku, x.so_luong]), [["hoan:m1", "QD26001DEN170", 2], ["hoan:m2", "QD26001DEN170", -2]]);
+  });
+});
+
+describe("sổ kho: phiếu hàng về sửa số", () => {
+  const p = { id: 60, ngay: "2026-11-30", ghi_luc: "2026-11-30T09:00:00Z", dong: [{ mau: "Đỏ", size: "160", kho_dem: 14 }, { mau: "Đen", size: "150", kho_dem: 5 }] };
+  const muc = dongNhapXuong(p, "ADT26001");
+  const now = "2026-11-30T10:00:00.000Z";
+  it("lần đầu: ghi đủ, id gốc", () => {
+    const r = chenhNhapXuong(60, muc, new Map(), now);
+    assert.deepEqual(r.map((x) => [x.id, x.so_luong]), [["xuong:60:ADT26001DEN150", 5], ["xuong:60:ADT26001DO160", 14]]);
+  });
+  it("chạy lại khi đã đủ: không ghi gì", () => {
+    assert.deepEqual(chenhNhapXuong(60, muc, new Map([["ADT26001DO160", [14, 1]], ["ADT26001DEN150", [5, 1]]]), now), []);
+  });
+  it("sửa số kho đếm 14 → 15, bỏ dòng Đen: ghi phần chênh với id mới", () => {
+    const sua = dongNhapXuong({ ...p, dong: [{ mau: "Đỏ", size: "160", kho_dem: 15 }] }, "ADT26001");
+    const r = chenhNhapXuong(60, sua, new Map([["ADT26001DO160", [14, 1]], ["ADT26001DEN150", [5, 1]]]), now);
+    assert.deepEqual(r.map((x) => [x.id, x.so_luong]), [["xuong:60:ADT26001DEN150:1", -5], ["xuong:60:ADT26001DO160:1", 1]]);
+  });
+  it("phiếu bị xóa: ghi đảo hết", () => {
+    const r = chenhNhapXuong("60", [], new Map([["ADT26001DO160", [15, 2]]]), now);
+    assert.deepEqual(r.map((x) => [x.id, x.so_luong, x.chung_tu]), [["xuong:60:ADT26001DO160:2", -15, "hang-ve:60"]]);
   });
 });
