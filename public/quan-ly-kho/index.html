@@ -71,7 +71,7 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
 <body>
 <header>
   <h1>Magickids · Quản lý kho</h1>
-  <a href="/kho">Sang trang quay đóng hàng</a>
+  <a href="/kho" id="toPacking">Sang trang quay đóng hàng</a><script>if(window.top!==window)document.getElementById('toPacking').hidden=true;</script>
   <span id="dangDung" hidden></span><button id="btnOut" type="button" hidden>Đăng xuất</button>
   <div class="chips"><span class="chip" id="cNet">…</span><span class="chip" id="cQueue" hidden></span></div>
 </header>

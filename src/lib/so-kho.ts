@@ -618,3 +618,12 @@ export async function duyetChotKiem(dot: string, ma: string, nguoiDuyet: string,
   fail("kho_ghi_chu", (await db().from("kho_ghi_chu").upsert({ pham_vi: "chot-kiem-cho", khoa, du_lieu, cap_nhat: du_lieu.chot_luc })).error);
   return r;
 }
+
+/** Các dòng sổ kho của một ngày giờ Việt Nam (xem xuất, nhập trong ngày). Bỏ mã thử TEST. */
+export async function docSoNgay(ngay: string): Promise<{ ngay: string; rows: any[] }> {
+  const { from, to } = ngayVN(ngay);
+  const rows = await allRows<any>(() =>
+    db().from("kho_so").select("id, luc, sku, so_luong, loai, nguon, chung_tu, may, nguoi, ghi_chu").gte("luc", from).lt("luc", to).order("luc").order("id"),
+  );
+  return { ngay, rows: rows.filter((r) => !String(r.sku).startsWith("TEST")) };
+}
