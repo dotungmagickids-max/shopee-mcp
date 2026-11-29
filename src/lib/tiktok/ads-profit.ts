@@ -137,13 +137,15 @@ export async function adsProfit(opts: { start: string; end: string; storeId?: st
   // 3) Giá vốn theo mã.
   const codes = [...new Set([...bySpu.values()].map((v) => codeFromTitle(v.name)).filter((c): c is string => !!c))];
   const econ = new Map<string, Awaited<ReturnType<typeof unitEconomics>>>();
-  await Promise.all(codes.map(async (c) => econ.set(c, await unitEconomics(c, monthStart(opts.start), opts.end))));
+  // Lần lượt từng mã: gọi song song làm mk_product_profit quá thời gian (statement timeout).
+  for (const c of codes) econ.set(c, await unitEconomics(c, monthStart(opts.start), opts.end));
 
   const rows = [...bySpu.entries()].map(([spu, v]) => {
     const code = codeFromTitle(v.name);
     const e = code ? econ.get(code) : undefined;
     const costReal = Math.round(v.cost * TIKTOK_COST_FACTOR);
-    const units = e?.avg_price ? Math.round(v.gmv / e.avg_price) : null;
+    // Giá bán TB lấy từ mọi kênh, giá TikTok thường thấp hơn: số cái ít nhất bằng số đơn.
+    const units = e?.avg_price ? Math.max(v.orders, Math.round(v.gmv / e.avg_price)) : null;
     const cogs = units != null && e?.unit_cost != null ? units * e.unit_cost : null;
     const netRevenue = Math.round(v.gmv * (1 - fee.rate));
     const profit = cogs != null ? netRevenue - cogs - costReal : null;
