@@ -1,8 +1,8 @@
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
 import { tenTuVe } from "@/lib/tai-khoan";
-import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
-import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
+import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, dsNhapQuet, duyetChotKiem, ghiNhapQuet, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
+import { maHopLe, soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { chupPancake, dsChup, soChieuDoc } from "@/lib/so-kho-chieu";
 import { anhDaDung, chotKiemVe, dsPhieuVe, taoNhieuPhieuVe, taoPhieuVe, xemKiemVe } from "@/lib/kho-xuong-ve";
 import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
@@ -79,6 +79,8 @@ export async function GET(request: Request) {
     if (sp.get("tonpancake")) return json(await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi));
     if (sp.get("pancakechup")) return json({ chups: await dsChup() });
     if (sp.get("veds")) return json(await dsPhieuVe());
+    const nq = sp.get("nhapquet");
+    if (nq != null) return validDay(nq) ? json(await dsNhapQuet(nq)) : json({ error: "nhapquet phải có dạng YYYY-MM-DD" }, 400);
     const vx = Number(sp.get("vexem"));
     if (sp.get("vexem") != null) {
       if (!Number.isInteger(vx) || vx <= 0) return json({ error: "vexem phải là id phiếu hàng về" }, 400);
@@ -138,6 +140,8 @@ export async function GET(request: Request) {
  *   action "vedocanh" { anh: "data:image/…;base64,…" } → { ok, sha, phieu: { ngay, soPhieu, dong[{ ma, lo, mau, size, so }], ghiChu } } AI đọc ảnh phiếu xưởng (chưa ghi);
  *                     ảnh đã lưu phiếu trước đó → { ok: false, trung: true, error }
  *   action "vetaonhieu" { ngay, so_phieu?, sha?, nhom: [{ ma_hang, lo, dong: [{ mau, size, so }] }] } → { ok[], loi[] } lưu nhiều phiếu từ một ảnh
+ *   action "nhapquet" { rows: [{ id, sku, so_luong, ly_do: "muon"|"khong-phieu"|"tim-thay"|"khac"|"huy", ghi_chu?, luc, may? }] } → { saved, skipped, errors[] }
+ *                     Nhập hàng quét mã: sổ kho cộng ngay (loại điều chỉnh, có lý do và người). GET ?nhapquet=YYYY-MM-DD → { rows[] }
  *   action "vetao"    { ma_hang, lo, ngay?, so_phieu?, dong: [{ mau, size, so }] } → { id } kho tự thêm phiếu xưởng giao
  *   action "chuppancake" {} → { khoa, at, so_ma } chụp tồn Pancake bây giờ (chỉ đọc Pancake) để so chiếu với sổ kho
  *   action "huymark"  { ma, du_lieu: { state?: "lay-lai" | "da-di" | "", note? } } → { ok }
@@ -182,6 +186,10 @@ export async function POST(request: Request) {
       const r = await docAnhPhieuKho(anh, homNayVN());
       if (!r.ok) return json({ error: r.error }, r.status);
       return json({ ok: true, sha, phieu: r.phieu });
+    }
+    if (body?.action === "nhapquet") {
+      if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
+      return json(await ghiNhapQuet(body.rows, ten || String(body?.nguoi ?? "").trim(), await maHopLe()));
     }
     if (body?.action === "vetaonhieu") return json(await taoNhieuPhieuVe(body, ten || String(body?.nguoi ?? "").trim()));
     if (body?.action === "vescan" || body?.action === "vechot" || body?.action === "vetao") {
