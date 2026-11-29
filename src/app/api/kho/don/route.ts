@@ -1,6 +1,6 @@
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
-import { chotKiem, cleanPhien, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
+import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
 import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
@@ -63,6 +63,8 @@ export async function GET(request: Request) {
     if (sp.get("giaovtp")) return json(await giaoProblems());
     if (sp.get("sokho")) return json(await docTon(sp.get("sku") || undefined));
     if (sp.get("chotcho")) return json({ rows: await dsChoChot() });
+    const sn = sp.get("sokyngay");
+    if (sn != null) return validDay(sn) ? json(await docSoNgay(sn)) : json({ error: "sokyngay phải có dạng YYYY-MM-DD" }, 400);
     if (sp.get("huy")) return json(await cancelledRecent());
     if (sp.get("tonpancake")) return json(await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi));
     const dot = sp.get("kiemke");

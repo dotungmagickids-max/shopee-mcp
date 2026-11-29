@@ -237,10 +237,10 @@ table.t td.z{color:#b6bcc6}
   <button data-v="nhap">Nhập hàng hoàn</button>
   <div class="grp">Viettel Post</div>
   <button data-v="giao">Giao có vấn đề</button>
-  <div class="grp">Sản xuất</div>
-  <button data-v="sxlo" data-g="sx">Tiến độ theo lô</button>
-  <button data-v="sxve" data-g="sx">Hàng về</button>
-  <button data-v="sxdat" data-g="sx">Phiếu đặt chờ cắt</button>
+  <div class="grp">Sổ kho</div>
+  <button data-v="skxuat">Xuất kho</button>
+  <button data-v="sknhap">Nhập kho</button>
+  <button data-v="skkiem">Kiểm kho</button>
 </nav>
 <main id="vRec">
   <section class="card left">
@@ -266,6 +266,17 @@ table.t td.z{color:#b6bcc6}
   </section>
 </main>
 <section id="vHome" class="card view" hidden></section>
+<section id="vSk" class="card view" hidden>
+  <h2 id="skTitle">Sổ kho</h2>
+  <div class="filters">
+    <label>Ngày <input type="date" id="skDay"></label>
+    <button id="btnSkReload" class="primary">Tải lại</button>
+    <a id="skLink" href="/quan-ly-kho" target="_blank" rel="noopener" hidden>Mở trang Quản lý kho (Tồn kho, Tổng kiểm kho)</a>
+  </div>
+  <div class="hint" id="skInfo" style="margin:8px 0;white-space:normal"></div>
+  <div class="cards" id="skCards"></div>
+  <div id="skBody"></div>
+</section>
 <section id="vSxlo" class="card view" hidden>
   <h2>Sản xuất · Tiến độ theo lô</h2>
   <div class="filters"><span id="sxLoc" class="filters"></span><button class="sxReload">Tải lại</button></div>
@@ -1498,6 +1509,13 @@ async function api(params,timeout){
     if(params.nhaphoan)return {entries:MOCKSV().nhap||[]};
     if(params.laylech)return {entries:MOCKSV().lech||[]};
     if(params.giaovtp)return mockGiao();
+    if(params.sokyngay){const t=Date.parse(params.sokyngay+'T10:00:00+07:00');return {ngay:params.sokyngay,rows:[
+      {id:'xuat:2611AA:1:QD26001DEN170',luc:new Date(t).toISOString(),sku:'QD26001DEN170',so_luong:-2,loai:'xuat_dong',nguon:'quet',chung_tu:'2611AA',may:'may-a'},
+      {id:'tam:2611BB:ADT25002TRANG170',luc:new Date(t+3600e3).toISOString(),sku:'ADT25002TRANG170',so_luong:-1,loai:'xuat_dong',nguon:'tam_tinh_video',chung_tu:'2611BB'},
+      {id:'xuong:60:ADT26001DO160',luc:new Date(t+7200e3).toISOString(),sku:'ADT26001DO160',so_luong:15,loai:'nhap_xuong',nguon:'kiem_dem',chung_tu:'hang-ve:60'},
+      {id:'hoan:x1',luc:new Date(t+9000e3).toISOString(),sku:'QD26036DEN150',so_luong:1,loai:'nhap_hoan',nguon:'quet',chung_tu:'PKE1'}]};}
+    if(params.sokho)return {at:Date.now(),rows:[{sku:'QD26001DEN170',ton:20,kiem:'da_chuan_hoa'},{sku:'QD26001BE160',ton:5,kiem:'da_chuan_hoa'},{sku:'ADT24005DO150',ton:38,kiem:'chua_kiem'},{sku:'ADT24005DEN160',ton:39,kiem:'chua_kiem'}]};
+    if(params.chotcho)return {rows:[{khoa:'2026-12-01:ADT24005',ma:'ADT24005',dot:'2026-12-01',nguoi:'anh Khánh',gui_luc:new Date().toISOString(),trang_thai:'cho_duyet',dong:[{sku:'ADT24005DO150',dem:36,truoc:38,chenh:-2}]}]};
     if(params.huy)return mockHuy();
     if(params.sanxuat)return mockSx();
     if(/^KHONGCO/.test(params.ma))return {found:false};
@@ -2005,7 +2023,7 @@ function go(view,mode){
   }
   S.view=view;if(view==='list')S.listMode=mode||S.listMode||'DH';
   $('vRec').hidden=view!=='rec';$('vHome').hidden=view!=='home';$('vList').hidden=view!=='list';$('vTien').hidden=view!=='tien';$('vSoat').hidden=view!=='soat';$('vXuat').hidden=view!=='xuat';$('vHoan').hidden=view!=='hoan';$('vNhap').hidden=view!=='nhap';$('vGiao').hidden=view!=='giao';
-  $('vSxlo').hidden=view!=='sxlo';$('vSxve').hidden=view!=='sxve';$('vSxdat').hidden=view!=='sxdat';
+  $('vSk').hidden=!/^sk/.test(view);$('vSxlo').hidden=view!=='sxlo';$('vSxve').hidden=view!=='sxve';$('vSxdat').hidden=view!=='sxdat';
   navMark();
   if(/^sx/.test(view))sxOpen();
   if(view==='xuat')xuatOpen();
@@ -2013,13 +2031,14 @@ function go(view,mode){
   if(view==='hoan')hoanOpen();
   if(view==='nhap')nhapOpen();
   if(view==='giao')giaoOpen();
+  if(/^sk/.test(view))skOpen(view);
   if(view==='home')renderHome();
   if(view==='list'){renderBig();$('q2').focus();}
   if(view==='rec')$('scan').focus();
 }
 function navMark(){
   for(const b of document.querySelectorAll('#nav button'))
-    b.classList.toggle('on',b.dataset.v===S.view&&(S.view==='home'||S.view==='tien'||S.view==='soat'||S.view==='xuat'||S.view==='hoan'||S.view==='nhap'||S.view==='giao'||b.dataset.g==='sx'||b.dataset.m===(S.view==='rec'?S.mode:S.listMode)));
+    b.classList.toggle('on',b.dataset.v===S.view&&(S.view==='home'||S.view==='tien'||S.view==='soat'||S.view==='xuat'||S.view==='hoan'||S.view==='nhap'||S.view==='giao'||/^sk/.test(S.view)||b.dataset.g==='sx'||b.dataset.m===(S.view==='rec'?S.mode:S.listMode)));
 }
 function renderHome(){
   const el=$('vHome');el.textContent='';
@@ -2853,6 +2872,55 @@ function renderGiao(){
     note.onchange=()=>giaoSave(r.ma,{note:note.value.trim()},luu);
     b.append(sel,note,luu);c.append(a,b);body.append(c);
   }
+}
+/* ---------- Sổ kho: Xuất kho / Nhập kho / Kiểm kho (anh Tùng 30/11/2026: bỏ nhóm Sản xuất, chuyển thành xuất / nhập / kiểm kho) ---------- */
+const SK={day:'',data:null,err:'',busy:false};
+const SK_NGUON={quet:'quét',tam_tinh_video:'tạm tính theo video',kiem_dem:'kho đếm',xac_nhan_tay:'xác nhận tay',dieu_chinh_tay:'điều chỉnh'};
+async function skOpen(view){
+  if(!$('skDay').value)$('skDay').value=dayStr(new Date());
+  const title={skxuat:'Xuất kho',sknhap:'Nhập kho',skkiem:'Kiểm kho'}[view]||'Sổ kho';$('skTitle').textContent=title;
+  $('skDay').parentElement.hidden=view==='skkiem';$('skLink').hidden=view!=='skkiem';
+  const body=$('skBody'),cards=$('skCards');body.textContent='';cards.textContent='';
+  if(!checkOn()){$('skInfo').textContent='Máy này chưa nhập mã truy cập dịch vụ (Cài đặt).';return;}
+  $('skInfo').textContent='Đang tải…';
+  const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+  const kpi=(label,val,cls)=>{const c=mk('div','kpi '+(cls||''));c.append(mk('b','',val),mk('span','',label));cards.append(c);};
+  const fmt=x=>Math.round(x).toLocaleString('vi-VN'),hm=t=>vnTime(Date.parse(t)).slice(11,16);
+  const table=(heads,rows)=>{const t=mk('table','t'),h=t.createTHead().insertRow();for(const x of heads)h.append(mk('th',/^(SL|Cái)/.test(x)?'num':'',x));const b=t.createTBody();for(const r of rows){const tr=b.insertRow();r.forEach((v,i)=>{const td=tr.insertCell();td.textContent=v;if(typeof v==='number')td.className='num';});}return t;};
+  try{
+    if(view==='skkiem'){
+      const [so,cho]=await Promise.all([api({sokho:1},30000),api({chotcho:1},30000)]);
+      const by=new Map();for(const r of so.rows||[]){const ma=(/^([A-Z]{2,4}\d{5})/.exec(r.sku)||[])[1]||r.sku;const g=by.get(ma)||{ma,pl:0,da:0,ton:0};g.pl++;if(r.kiem==='da_chuan_hoa')g.da++;g.ton+=Math.max(0,r.ton||0);by.set(ma,g);}
+      const all=[...by.values()],xong=all.filter(g=>g.da===g.pl),chua=all.filter(g=>g.da<g.pl).sort((a,b)=>b.ton-a.ton);
+      kpi('Mẫu đã kiểm chuẩn',fmt(xong.length)+' / '+fmt(all.length));kpi('Cái thuộc mẫu chưa kiểm',fmt(chua.reduce((s,g)=>s+g.ton,0)),chua.length?'amber':'');
+      const cd=(cho.rows||[]).filter(r=>r.trang_thai==='cho_duyet');kpi('Phiếu kiểm chờ anh Tùng duyệt',fmt(cd.length),cd.length?'amber':'');
+      $('skInfo').textContent='Kiểm bằng phiếu giấy (anh Tùng chốt 30/11/2026): anh Dũng, anh Khánh tổ chức kiểm theo lịch, chụp phiếu gửi Zalo cho anh Tùng; anh duyệt thì số đếm thành tồn mới. Mẫu đã kiểm chuẩn lấy tồn theo sổ kho, chưa kiểm lấy theo Pancake.';
+      if(cd.length){body.append(mk('h3','','Chờ anh Tùng duyệt'));body.append(table(['Mẫu','Đợt','Người gửi','Gửi lúc','Phân loại','Tổng chênh'],cd.map(r=>[r.ma,r.dot,r.nguoi||'',vnTime(Date.parse(r.gui_luc)).slice(0,16),(r.dong||[]).length,(r.dong||[]).reduce((s,x)=>s+(x.chenh||0),0)])));}
+      body.append(mk('h3','','Mẫu chưa kiểm chuẩn (nhiều hàng trước)'));
+      body.append(table(['Mẫu','Phân loại đã kiểm','Cái (theo số hiện tại)'],chua.map(g=>[g.ma,g.da+' / '+g.pl,g.ton])));
+      $('skInfo').textContent+=' Số lấy lúc '+vnTime(Date.now()).slice(11,16)+'.';
+      return;
+    }
+    const day=$('skDay').value,d=await api({sokyngay:day},30000);
+    const rows=(d.rows||[]);
+    if(view==='skxuat'){
+      const x=rows.filter(r=>r.loai==='xuat_dong'),don=new Map();
+      for(const r of x){const g=don.get(r.chung_tu)||{don:r.chung_tu,sp:new Map(),nguon:new Set(),luc:r.luc,may:r.may||''};g.sp.set(r.sku,(g.sp.get(r.sku)||0)-r.so_luong);g.nguon.add(r.nguon);if(r.luc<g.luc)g.luc=r.luc;don.set(r.chung_tu,g);}
+      const list=[...don.values()].map(g=>({...g,cai:[...g.sp.values()].reduce((s,v)=>s+v,0)})).filter(g=>g.cai!==0||g.sp.size);
+      const quet=list.filter(g=>g.nguon.has('quet')).length;
+      kpi('Đơn xuất',fmt(list.length));kpi('Cái xuất',fmt(list.reduce((s,g)=>s+g.cai,0)));kpi('Theo mã quét thật',fmt(quet));kpi('Tạm tính theo video',fmt(list.length-quet),list.length-quet?'amber':'');
+      $('skInfo').textContent='Xuất kho ngày '+day.slice(8)+'/'+day.slice(5,7)+' theo sổ kho: đóng xong đơn nào trừ đơn đó (mã quét thật, kể cả nhập tay); đơn chưa gửi được thì tác vụ 23:30 tạm tính theo video "Đủ".';
+      body.append(table(['Đơn','Giờ','Sản phẩm','Cái','Nguồn'],list.sort((a,b)=>a.luc.localeCompare(b.luc)).map(g=>[g.don,hm(g.luc),[...g.sp].filter(([,q])=>q).map(([s,q])=>s+(q!==1?' ×'+q:'')).join(', '),g.cai,[...g.nguon].map(n=>SK_NGUON[n]||n).join(', ')])));
+    }else{
+      const n=rows.filter(r=>r.loai==='nhap_xuong'||r.loai==='nhap_hoan'||r.loai==='lay_lai_huy');
+      const sum=l=>n.filter(r=>r.loai===l).reduce((s,r)=>s+r.so_luong,0);
+      kpi('Nhập hàng xưởng (cái)',fmt(sum('nhap_xuong')));kpi('Nhập hàng hoàn, đơn hủy (cái)',fmt(sum('nhap_hoan')+sum('lay_lai_huy')));
+      $('skInfo').textContent='Nhập kho ngày '+day.slice(8)+'/'+day.slice(5,7)+' theo sổ kho: phiếu hàng xưởng về được kho ký nhận (theo số kho đếm) và lượt Nhập kho ở mục Nhập hàng hoàn (gồm gói đơn hủy lấy lại).';
+      const ten={nhap_xuong:'Hàng xưởng về',nhap_hoan:'Hàng hoàn / đơn hủy',lay_lai_huy:'Lấy lại đơn hủy'};
+      body.append(table(['Giờ','Loại','Chứng từ','Mã phân loại','Cái'],n.map(r=>[hm(r.luc),ten[r.loai]||r.loai,String(r.chung_tu||'').replace(/^hang-ve:/,'phiếu #'),r.sku,r.so_luong])));
+    }
+    if(!rows.length)body.append(mk('p','hint','Ngày này chưa có dòng nào trong sổ kho.'));
+  }catch(e){$('skInfo').textContent='Chưa tải được ('+(e.message||e.name)+'). Bấm "Tải lại".';}
 }
 async function hoanOpen(){
   if(!HOAN.data){try{HOAN.data=await kvGet('hoan')||null;}catch(e){}}
@@ -4060,6 +4128,7 @@ $('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=
 $('btnXuatSoat').onclick=xuatToSoat;$('btnXuatPrint').onclick=()=>{if(!XUAT.sel.length){banner('Chưa có đơn nào để in.','warn');return;}window.print();};
 $('sDay').onchange=()=>soatReload(true);   /* đổi ngày: lấy danh sách ngày đó từ máy chủ, máy mở thư mục riêng không có sẵn */$('huyAll').onchange=renderHuy;$('btnSoatReload').onclick=()=>soatReload(true);$('sAll').onchange=renderSoat;$('btnSoatCsv').onclick=soatCsv;$('btnChuaCopy').onclick=chuaCopy;$('btnChuaCsv').onclick=chuaCsv;$('cAll').onchange=renderChua;
 $('tDay').onchange=()=>{if($('tDay').value){$('sDay').value=$('tDay').value;soatReload(true);}};$('btnTienCopy').onclick=chuaCopy;
+$('btnSkReload').onclick=()=>skOpen(S.view);$('skDay').onchange=()=>skOpen(S.view);
 $('btnGiaoLoad').onclick=()=>giaoOpen(true);$('gLoc').onchange=renderGiao;$('gQ').oninput=renderGiao;
 $('btnTienReload').onclick=async()=>{if(S.remote){try{await remoteVideos();}catch(e){banner('Chưa lấy được số mới: '+(e.message||e.name),'err');}}soatReload(true);};
 $('btnSoatPaste').onclick=()=>{if(SOAT.err){banner(SOAT.err,'err');return;}PASTE.target='soat';PASTE.fromFile=false;const d=SOAT.day;$('pasteTitle').textContent='Dán danh sách đơn chuẩn bị ngày '+d.slice(8)+'/'+d.slice(5,7);$('pasteInfo').textContent='';$('dlgPaste').showModal();$('pasteBox').focus();};
