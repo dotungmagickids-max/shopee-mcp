@@ -195,11 +195,138 @@ export async function docTon(sku?: string): Promise<any> {
   ]);
   const by = new Map<string, any[]>();
   for (const d of dong) (by.get(d.sku) ?? by.set(d.sku, []).get(d.sku)!).push(d);
-  const skus = new Set([...mas.map((m) => m.sku), ...by.keys()]);
+  // Mã bắt đầu bằng TEST là dữ liệu thử (đơn giả TESTDON…), không hiện trong danh sách tồn.
+  const skus = new Set([...mas.map((m) => m.sku), ...by.keys()].filter((s) => !s.startsWith("TEST")));
   const maBy = new Map(mas.map((m) => [m.sku, m]));
   const rows = [...skus].sort().map((s) => {
     const m = maBy.get(s);
     return { sku: s, kiem: m?.kiem ?? "chua_kiem", tem: m?.tem ?? "chua_tem", moc_nguon: m?.moc_nguon ?? null, moc_luc: m?.moc_luc ?? null, ...tinhTon(m, by.get(s) ?? []) };
   });
   return { at: Date.now(), rows };
+}
+
+/* ---------- Tạm tính xuất kho ban đêm (bàn giao Sổ kho, tuần 1 bước 5) ----------
+ * Khi phần mềm đóng hàng chưa gửi phiên đóng, lấy sổ video: đơn có video đóng hàng soát "Đủ n/n" thì trừ tồn
+ * theo sản phẩm trên đơn (tra Pancake, chỉ đọc), cộng các lần lấy lệch (trừ mã thực lấy, không trừ mã gốc).
+ * Đơn đã có phiên đóng thật thì bỏ qua. Dòng tạm tính có id cố định 'tam:<đơn>:<mã>' nên chạy lại không trừ hai lần.
+ * Khi phiên quét thật về, hàm kho_ghi_phien đảo các dòng này rồi ghi dòng thật.
+ */
+
+/** Sản phẩm trên đơn sau khi áp các lần lấy lệch: mỗi lần lệch trừ 1 cái mã gốc (thay) và cộng 1 cái mã thực lấy (sku). */
+export function apLayLech(items: MaQuet[], lech: Array<{ sku: string; thay: string }>): MaQuet[] {
+  const m = new Map<string, number>();
+  for (const x of items) m.set(x.sku, (m.get(x.sku) ?? 0) + x.so_luong);
+  for (const e of lech) {
+    const thay = normSku(e.thay);
+    const sku = normSku(e.sku);
+    if (!sku) continue;
+    if (thay && (m.get(thay) ?? 0) > 0) m.set(thay, (m.get(thay) ?? 0) - 1);
+    m.set(sku, (m.get(sku) ?? 0) + 1);
+  }
+  return [...m.entries()].filter(([, q]) => q > 0).sort((a, b) => a[0].localeCompare(b[0])).map(([sku, so_luong]) => ({ sku, so_luong }));
+}
+
+/** Dòng sổ tạm tính của một đơn. */
+export function dongTamTinh(don: string, luc: string, items: MaQuet[], video: string | null, may: string | null): SoDong[] {
+  return items.map((x) => ({
+    id: `tam:${don}:${x.sku}`,
+    luc,
+    sku: x.sku,
+    so_luong: -x.so_luong,
+    loai: "xuat_dong" as const,
+    nguon: "tam_tinh_video" as const,
+    chung_tu: don,
+    video,
+    may,
+    nguoi: null,
+    ghi_chu: "tạm tính theo video đóng hàng, chờ phiên quét thật",
+  }));
+}
+
+/** Đơn có video đóng hàng soát "Đủ n/n". */
+export const soatDu = (soat: string | null | undefined) => /^Đủ\s+\d+\/\d+/.test(String(soat ?? ""));
+
+/**
+ * Video nào được tạm tính. Bàn giao ghi chỉ "Đủ"; nhưng 23–28/11 chỉ khoảng 55–60% video là "Đủ", phần còn lại "Thiếu"
+ * vì sản phẩm chưa có tem nên không quét được, dù đơn vẫn đóng và đi. caThieu = true: tính cả "Thiếu" (trừ theo đơn).
+ * Không bao giờ tính "Đơn đã hủy", "Không soát".
+ */
+export function soatTamTinh(soat: string | null | undefined, caThieu: boolean): boolean {
+  const s = String(soat ?? "");
+  if (soatDu(s)) return true;
+  return caThieu && /^Thiếu\s+\d+\/\d+/.test(s);
+}
+
+/** Khoảng giờ UTC của một ngày giờ Việt Nam (YYYY-MM-DD). */
+export function ngayVN(ngay: string): { from: string; to: string } {
+  const t = Date.parse(`${ngay}T00:00:00+07:00`);
+  return { from: new Date(t).toISOString(), to: new Date(t + 86400_000).toISOString() };
+}
+
+/**
+ * Chạy tạm tính cho các ngày (giờ VN). lookup: tra sản phẩm của đơn theo mã (Pancake), trả null nếu không tra được hoặc đơn đã hủy.
+ * toiDa: số đơn tối đa tra mỗi lần chạy (chạy lại để làm tiếp phần còn lại).
+ */
+export async function tamTinh(
+  ngays: string[],
+  lookup: (ma: string) => Promise<MaQuet[] | null>,
+  lech: Array<{ don: string; code: string; sku: string; thay: string }>,
+  toiDa = 250,
+  caThieu = false,
+): Promise<{ ngay: string[]; donDu: number; daCo: number; ghi: number; dong: number; khongTra: string[]; conLai: number }> {
+  const videos: any[] = [];
+  for (const n of ngays) {
+    const { from, to } = ngayVN(n);
+    videos.push(...(await allRows<any>(() => db().from("kho_video").select("file, ma, ma_don, bat_dau, soat, may").eq("che_do", "DH").eq("da_xoa", false).gte("bat_dau", from).lt("bat_dau", to).order("bat_dau").order("file"))));
+  }
+  // Mỗi đơn lấy video "Đủ" sớm nhất.
+  const don = new Map<string, any>();
+  for (const v of videos) {
+    if (!soatTamTinh(v.soat, caThieu)) continue;
+    const k = normSku(v.ma_don || v.ma);
+    if (k && !don.has(k)) don.set(k, v);
+  }
+  const keys = [...don.keys()];
+  const daCo = new Set<string>();
+  for (let i = 0; i < keys.length; i += 200) {
+    const part = keys.slice(i, i + 200);
+    const [ph, tam] = await Promise.all([
+      db().from("kho_phien_dong").select("ma_don").in("ma_don", part),
+      db().from("kho_so").select("chung_tu").eq("nguon", "tam_tinh_video").in("chung_tu", part),
+    ]);
+    fail("kho_phien_dong", ph.error);
+    fail("kho_so", tam.error);
+    for (const r of ph.data ?? []) daCo.add(r.ma_don);
+    for (const r of tam.data ?? []) daCo.add(r.chung_tu);
+  }
+  const todo = keys.filter((k) => !daCo.has(k));
+  const lam = todo.slice(0, toiDa);
+  const khongTra: string[] = [];
+  const rows: SoDong[] = [];
+  const lechBy = new Map<string, Array<{ sku: string; thay: string }>>();
+  for (const e of lech) for (const k of [normSku(e.don), normSku(e.code)]) if (k) (lechBy.get(k) ?? lechBy.set(k, []).get(k)!).push(e);
+  let i = 0;
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      while (i < lam.length) {
+        const k = lam[i++];
+        const v = don.get(k);
+        let items: MaQuet[] | null = null;
+        try {
+          items = await lookup(normSku(v.ma) || k);
+        } catch {
+          items = null;
+        }
+        if (!items || !items.length) {
+          khongTra.push(k);
+          continue;
+        }
+        const seen = new Set<string>();
+        const l = [...(lechBy.get(k) ?? []), ...(lechBy.get(normSku(v.ma)) ?? [])].filter((e: any) => (seen.has(e.id ?? JSON.stringify(e)) ? false : (seen.add(e.id ?? JSON.stringify(e)), true)));
+        rows.push(...dongTamTinh(k, new Date(v.bat_dau).toISOString(), apLayLech(items, l), v.file ?? null, v.may ?? null));
+      }
+    }),
+  );
+  for (let j = 0; j < rows.length; j += 500) fail("kho_so", (await db().from("kho_so").upsert(rows.slice(j, j + 500), { onConflict: "id", ignoreDuplicates: true })).error);
+  return { ngay: ngays, donDu: keys.length, daCo: daCo.size, ghi: lam.length - khongTra.length, dong: rows.length, khongTra: khongTra.slice(0, 50), conLai: todo.length - lam.length };
 }

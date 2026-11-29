@@ -49,6 +49,10 @@ select cron.schedule('autopilot-fb-watch',  '15 2-16 * * *', $$select public.aut
 select cron.schedule('autopilot-care',        '40 1-15 * * *', $$select public.autopilot_call('/api/jobs/care')$$);
 select cron.schedule('autopilot-care-weekly', '15 1 * * 1',    $$select public.autopilot_call('/api/jobs/care-weekly')$$);
 
+-- Sổ kho: tạm tính xuất kho từ video đóng hàng "Đủ" (hôm nay + hôm qua), 23:30 và 05:30 VN. Chạy lại không trừ hai lần.
+select cron.schedule('autopilot-so-kho-tam-tinh',  '30 16 * * *', $$select public.autopilot_call('/api/jobs/so-kho-tam-tinh')$$);  -- 23:30 VN
+select cron.schedule('autopilot-so-kho-tam-tinh2', '30 22 * * *', $$select public.autopilot_call('/api/jobs/so-kho-tam-tinh')$$);  -- 05:30 VN
+
 -- Dọn bảng phụ hằng tuần (giữ 30 ngày job_runs, 14 ngày snapshot ví, 7 ngày phản hồi pg_net).
 select cron.schedule('autopilot-cleanup', '30 19 * * 0', $$
   delete from public.job_runs where started_at < now() - interval '30 days';

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chenhPhien, cleanPhien, cleanSoDong, gomMaQuet, tinhTon } from "../src/lib/so-kho";
+import { apLayLech, chenhPhien, cleanPhien, cleanSoDong, dongTamTinh, gomMaQuet, ngayVN, soatDu, soatTamTinh, tinhTon } from "../src/lib/so-kho";
 
 const NOW = Date.parse("2026-11-30T05:00:00Z");
 
@@ -79,5 +79,36 @@ describe("sổ kho: tính tồn", () => {
       { luc: "2026-11-30T04:00:00Z", so_luong: -1, loai: "xuat_dong" }, // quét thật
     ];
     assert.equal(tinhTon(moc, dong).ton, 9);
+  });
+});
+
+describe("sổ kho: tạm tính ban đêm", () => {
+  it("chỉ tạm tính video soát Đủ", () => {
+    assert.equal(soatDu("Đủ 3/3"), true);
+    assert.equal(soatDu("Đủ 2/2 · quét sai 1 lần · LẤY LỆCH 1"), true);
+    for (const s of ["Thiếu 1/2", "Không soát", "Đơn đã hủy", "", null]) assert.equal(soatDu(s), false);
+    assert.equal(soatTamTinh("Thiếu 0/2", false), false);
+    assert.equal(soatTamTinh("Thiếu 0/2", true), true);
+    assert.equal(soatTamTinh("Đơn đã hủy", true), false);
+    assert.equal(soatTamTinh("Không soát", true), false);
+  });
+  it("lấy lệch trừ đúng mã thực lấy, không trừ mã gốc", () => {
+    const items = gomMaQuet([{ sku: "QD26001DEN170", so_luong: 2 }, { sku: "BD26011GHI150", so_luong: 1 }]);
+    assert.deepEqual(apLayLech(items, [{ sku: "QD26001DEN160", thay: "QD26001DEN170" }]), [
+      { sku: "BD26011GHI150", so_luong: 1 },
+      { sku: "QD26001DEN160", so_luong: 1 },
+      { sku: "QD26001DEN170", so_luong: 1 },
+    ]);
+  });
+  it("dòng tạm tính: số âm, id cố định theo đơn và mã (chạy lại không thêm dòng)", () => {
+    const r = dongTamTinh("2611245EX74JJ", "2026-11-30T04:00:00.000Z", [{ sku: "QD26001DEN170", so_luong: 2 }], "a.mp4", "may-ukkg");
+    assert.equal(r.length, 1);
+    assert.equal(r[0].id, "tam:2611245EX74JJ:QD26001DEN170");
+    assert.equal(r[0].so_luong, -2);
+    assert.equal(r[0].nguon, "tam_tinh_video");
+    assert.equal(r[0].chung_tu, "2611245EX74JJ");
+  });
+  it("ngày giờ Việt Nam ra khoảng giờ UTC", () => {
+    assert.deepEqual(ngayVN("2026-11-30"), { from: "2026-11-29T17:00:00.000Z", to: "2026-11-30T17:00:00.000Z" });
   });
 });
