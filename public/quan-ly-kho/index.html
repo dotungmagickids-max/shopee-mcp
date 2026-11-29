@@ -105,7 +105,7 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
   </div>
   <div class="hint" id="tInfo"></div>
   <div class="cards" id="tCards"></div>
-  <div class="tw"><table><thead><tr><th></th><th>Mã hàng</th><th class="num">Tồn Pancake</th><th class="num">Sổ kho</th><th class="num">Hoàn chờ nhập</th><th class="num">Hoàn đang về</th><th class="num">Đơn đang chờ</th><th class="num">Sắp về</th><th>Lô đang về</th><th class="num">Đặt, chưa cắt</th></tr></thead><tbody id="tbTon"></tbody></table></div>
+  <div class="tw"><table><thead><tr><th></th><th>Mã hàng</th><th class="num">Tồn dùng</th><th class="num">Tồn Pancake</th><th class="num">Sổ kho</th><th class="num">Hoàn chờ nhập</th><th class="num">Hoàn đang về</th><th class="num">Đơn đang chờ</th><th class="num">Sắp về</th><th>Lô đang về</th><th class="num">Đặt, chưa cắt</th></tr></thead><tbody id="tbTon"></tbody></table></div>
 </section>
 <section class="card" id="secKiem" hidden>
   <h2>Tổng kiểm kho</h2>
@@ -296,7 +296,7 @@ const maOf=(sku,ma)=>ma||((/^([A-Z]{2,4}\d{5})/.exec(sku)||[])[1])||sku;
 /* gom theo mã hàng. stock = Map mã phân loại → [tồn thực, tên, mã hàng, đơn đang chờ]; sx = sổ sản xuất. Cả hai có thể null */
 function tonRows(stock,sx,hoan,dv){
   const g=new Map();
-  const grp=ma=>{let r=g.get(ma);if(!r){r={ma,name:'',ton:0,am:0,cho:0,ve:0,cat:0,hoan:0,dv:0,so:0,soChua:0,soXd:0,lo:[],le:[],vs:new Map()};g.set(ma,r);}return r;};
+  const grp=ma=>{let r=g.get(ma);if(!r){r={ma,name:'',ton:0,am:0,cho:0,ve:0,cat:0,hoan:0,dv:0,so:0,soChua:0,soXd:0,dung:0,dungSo:0,lo:[],le:[],vs:new Map()};g.set(ma,r);}return r;};
   if(stock)for(const [sku,v] of stock){
     const r=grp(maOf(sku,v[2])),q=v[0],w=v[3]||0;
     r.vs.set(sku,{sku,ton:q,cho:w,ve:0,hoan:0,dv:0});
@@ -314,6 +314,13 @@ function tonRows(stock,sx,hoan,dv){
     v.so=o.ton;v.kiem=o.kiem;
     if(o.ton==null)r.soXd++;else r.so+=o.ton;
     if(o.kiem!=='da_chuan_hoa'&&o.ton)r.soChua++;
+  }
+  /* Tồn dùng (anh Tùng chốt 30/11/2026): mã đã kiểm lấy số sổ kho Magic, mã chưa kiểm lấy tồn Pancake hiện tại */
+  for(const r of g.values())for(const v of r.vs.values()){
+    const tuSo=v.kiem==='da_chuan_hoa'&&v.so!=null;
+    v.dung=tuSo?v.so:(v.ton||0);v.tuSo=tuSo;
+    if(v.dung>0)r.dung+=v.dung;
+    if(tuSo)r.dungSo++;
   }
   if(sx){
     for(const l of sx.los||[]){
@@ -355,6 +362,7 @@ function renderTon(){
   kpi('Sắp về (xưởng còn nợ)',S.sx?fmt(ve.reduce((s,r)=>s+r.ve,0))+' cái · '+ve.length+' mã':'?');
   kpi('Đã đặt, chưa cắt',S.sx?fmt(cat.reduce((s,r)=>s+r.cat,0))+' cái · '+cat.length+' mã':'?');
   kpi('Đơn đang chờ hàng (cái)',S.stock?fmt(rows.reduce((s,r)=>s+r.cho,0)):'?');
+  kpi('Tồn dùng (cái): đã kiểm theo sổ, chưa kiểm theo Pancake',S.stock||S.so?fmt(rows.reduce((s,r)=>s+r.dung,0)):'?');
   kpi('Tồn sổ kho (cái)',S.so?fmt(rows.reduce((s,r)=>s+r.so,0)):'?');
   if(am)kpi('Phân loại tồn âm',fmt(am),'bad');
   const loc=$('tLoc').value,tim=norm($('tTim').value);
@@ -366,9 +374,9 @@ function renderTon(){
     if(loc==='cho')return r.cho>0;
     if(loc==='hoan')return r.hoan>0||r.dv>0;
     if(loc==='am')return r.am>0;
-    return tim?true:(r.ton>0||r.so>0||r.ve>0||r.cat>0||r.hoan>0||r.dv>0);
+    return tim?true:(r.dung>0||r.ton>0||r.so>0||r.ve>0||r.cat>0||r.hoan>0||r.dv>0);
   });
-  list.sort(loc==='hoan'?(a,b)=>b.hoan-a.hoan||b.dv-a.dv||a.ma.localeCompare(b.ma):(a,b)=>b.ton-a.ton||b.ve-a.ve||b.cat-a.cat||a.ma.localeCompare(b.ma));
+  list.sort(loc==='hoan'?(a,b)=>b.hoan-a.hoan||b.dv-a.dv||a.ma.localeCompare(b.ma):(a,b)=>b.dung-a.dung||b.ton-a.ton||b.ve-a.ve||b.cat-a.cat||a.ma.localeCompare(b.ma));
   const total=list.length;list=list.slice(0,400);
   for(const r of list){
     const row=tb.insertRow();row.className='grp';const open=S.open.has(r.ma);
@@ -376,6 +384,7 @@ function renderTon(){
     const ci=row.insertCell();ci.className='img';const u=S.img.get(r.ma);
     if(u){const im=document.createElement('img');im.loading='lazy';im.referrerPolicy='no-referrer';im.alt='';im.src=u;im.onerror=()=>im.remove();ci.append(im);}
     cell((open?'▾ ':'▸ ')+r.ma,'code');
+    cell(S.stock||S.so?fmt(r.dung)+(r.dungSo?' · '+r.dungSo+' theo sổ':''):'?','num'+(r.dung>0?'':' z'));
     cell(S.stock?fmt(r.ton):'?','num'+(r.ton>0?'':' z'));
     cell(S.so?fmt(r.so)+(r.soChua?' · '+r.soChua+' chưa kiểm':''):'?','num'+(r.so>0?'':' z'));
     cell(r.hoan?fmt(r.hoan):'','num');cell(r.dv?fmt(r.dv):'','num');
@@ -393,21 +402,21 @@ function renderTon(){
     const vs=[...r.vs.values()].filter(v=>v.ton||v.ve||v.cho||v.hoan||v.dv||v.so).sort((a,b)=>a.sku.localeCompare(b.sku,undefined,{numeric:true}));
     for(const v of vs){
       const sr=tb.insertRow();sr.className='sub';
-      cell('','',sr);cell(v.sku+(v.la?' (không có trên Pancake)':''),'code',sr);cell(fmt(v.ton),'num'+(v.ton<0?' warn':v.ton>0?'':' z'),sr);cell(!S.so?'?':v.so===undefined?'':v.so===null?'chưa xác định':fmt(v.so)+(v.kiem&&v.kiem!=='da_chuan_hoa'?' (chưa kiểm)':''),'num'+(v.so<0?' warn':''),sr);cell(v.hoan?fmt(v.hoan):'','num',sr);cell(v.dv?fmt(v.dv):'','num',sr);cell(v.cho?fmt(v.cho):'','num'+(v.cho>v.ton?' warn':''),sr);cell(v.ve?fmt(v.ve):'','num',sr);cell('','',sr);cell('','',sr);
+      cell('','',sr);cell(v.sku+(v.la?' (không có trên Pancake)':''),'code',sr);cell(fmt(v.dung)+(v.tuSo?' (sổ)':''),'num'+(v.dung<0?' warn':v.dung>0?'':' z'),sr);cell(fmt(v.ton),'num'+(v.ton<0?' warn':v.ton>0?'':' z'),sr);cell(!S.so?'?':v.so===undefined?'':v.so===null?'chưa xác định':fmt(v.so)+(v.kiem&&v.kiem!=='da_chuan_hoa'?' (chưa kiểm)':''),'num'+(v.so<0?' warn':''),sr);cell(v.hoan?fmt(v.hoan):'','num',sr);cell(v.dv?fmt(v.dv):'','num',sr);cell(v.cho?fmt(v.cho):'','num'+(v.cho>v.ton?' warn':''),sr);cell(v.ve?fmt(v.ve):'','num',sr);cell('','',sr);cell('','',sr);
     }
-    if(r.le.length){const sr=tb.insertRow();sr.className='sub';const c=sr.insertCell();c.colSpan=10;c.className='wrap';c.textContent='Sắp về chưa xếp được vào mã phân loại nào (xưởng chưa chia size, hoặc tên màu khác Pancake): '+r.le.join(' · ');}
-    if(!vs.length&&!r.le.length){const sr=tb.insertRow();sr.className='sub';const c=sr.insertCell();c.colSpan=10;c.textContent=S.stock?'Chưa có phân loại nào còn tồn hoặc sắp về.':'Chưa lấy được tồn Pancake nên chưa có chi tiết màu, size.';}
+    if(r.le.length){const sr=tb.insertRow();sr.className='sub';const c=sr.insertCell();c.colSpan=11;c.className='wrap';c.textContent='Sắp về chưa xếp được vào mã phân loại nào (xưởng chưa chia size, hoặc tên màu khác Pancake): '+r.le.join(' · ');}
+    if(!vs.length&&!r.le.length){const sr=tb.insertRow();sr.className='sub';const c=sr.insertCell();c.colSpan=11;c.textContent=S.stock?'Chưa có phân loại nào còn tồn hoặc sắp về.':'Chưa lấy được tồn Pancake nên chưa có chi tiết màu, size.';}
   }
-  if(!list.length){const c=tb.insertRow().insertCell();c.colSpan=10;c.textContent=S.stock||S.sx?'Không có mã nào khớp bộ lọc.':'Chưa lấy được số liệu. Bấm "Tải lại".';}
-  else if(total>list.length){const c=tb.insertRow().insertCell();c.colSpan=10;c.textContent='Đang hiện 400 trên '+total+' mã hàng. Dùng ô tìm hoặc Xuất CSV để xem hết.';}
+  if(!list.length){const c=tb.insertRow().insertCell();c.colSpan=11;c.textContent=S.stock||S.sx?'Không có mã nào khớp bộ lọc.':'Chưa lấy được số liệu. Bấm "Tải lại".';}
+  else if(total>list.length){const c=tb.insertRow().insertCell();c.colSpan=11;c.textContent='Đang hiện 400 trên '+total+' mã hàng. Dùng ô tìm hoặc Xuất CSV để xem hết.';}
 }
 function tonCsv(){
   const esc=x=>'"'+String(x==null?'':x).replace(/"/g,'""')+'"';
-  const lines=[['Mã hàng','Mã phân loại','Tồn thực Pancake','Tồn sổ kho','Hàng hoàn chờ nhập kho','Hàng hoàn đang về','Đơn đang chờ hàng','Sắp về','Lô đang về','Đặt, chưa cắt','Ghi chú'].map(esc).join(',')];
+  const lines=[['Mã hàng','Mã phân loại','Tồn dùng','Tồn thực Pancake','Tồn sổ kho','Hàng hoàn chờ nhập kho','Hàng hoàn đang về','Đơn đang chờ hàng','Sắp về','Lô đang về','Đặt, chưa cắt','Ghi chú'].map(esc).join(',')];
   for(const r of S.ton.slice().sort((a,b)=>a.ma.localeCompare(b.ma))){
     const lo=r.lo.map(l=>(l.lo||'Lô')+': '+l.conNo+(l.hen?' hẹn '+dm(l.hen):'')+(l.t?' ('+l.t+')':'')).join('; ');
-    if(r.ton>0||r.ve>0||r.cat>0||r.cho>0||r.am>0||r.hoan>0||r.dv>0)lines.push([r.ma,'(cả mã)',r.ton,S.so?r.so:'',r.hoan,r.dv,r.cho,r.ve,lo,r.cat,r.le.length?'Sắp về chưa xếp được vào mã phân loại: '+r.le.join(' · '):''].map(esc).join(','));
-    for(const v of [...r.vs.values()].filter(v=>v.ton||v.ve||v.cho||v.hoan||v.dv).sort((a,b)=>a.sku.localeCompare(b.sku,undefined,{numeric:true})))lines.push([r.ma,v.sku,v.ton,v.so==null?(v.so===null?'chưa xác định':''):v.so,v.hoan,v.dv,v.cho,v.ve,'','',''].map(esc).join(','));
+    if(r.ton>0||r.ve>0||r.cat>0||r.cho>0||r.am>0||r.hoan>0||r.dv>0)lines.push([r.ma,'(cả mã)',r.dung,r.ton,S.so?r.so:'',r.hoan,r.dv,r.cho,r.ve,lo,r.cat,r.le.length?'Sắp về chưa xếp được vào mã phân loại: '+r.le.join(' · '):''].map(esc).join(','));
+    for(const v of [...r.vs.values()].filter(v=>v.ton||v.ve||v.cho||v.hoan||v.dv).sort((a,b)=>a.sku.localeCompare(b.sku,undefined,{numeric:true})))lines.push([r.ma,v.sku,v.dung,v.ton,v.so==null?(v.so===null?'chưa xác định':''):v.so,v.hoan,v.dv,v.cho,v.ve,'','',''].map(esc).join(','));
   }
   downloadBlob(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}),'ton-kho-tam-'+dayStr(new Date())+'.csv');
 }

@@ -454,8 +454,8 @@ table.t td.z{color:#b6bcc6}
     <input id="sKey" type="password" placeholder="Để trống = không soát sản phẩm" autocomplete="off">
     <label for="sCach">Khi chuẩn bị hàng Shopee</label>
     <select id="sCach"><option value="pickup">Hãng tới kho lấy (khung giờ sớm nhất)</option><option value="dropoff">Kho tự mang ra bưu cục</option></select>
-    <label for="sSoKho">Sổ kho (đang thử)</label>
-    <label style="font-weight:400"><input type="checkbox" id="sSoKho"> Gửi danh sách mã đã quét của mỗi đơn lên sổ kho khi kết thúc đơn</label>
+    <label for="sSoKho">Sổ kho</label>
+    <label style="font-weight:400"><input type="checkbox" id="sSoKho"> Gửi danh sách mã đã quét của mỗi đơn lên sổ kho khi kết thúc đơn (bật sẵn từ 30/11; chỉ tắt khi anh Tùng dặn)</label>
     <div class="full hint">Danh mục video nằm trong Chrome của máy này. Mở ở máy khác, hoặc sau khi xóa dữ liệu Chrome: bấm "Quét lại thư mục" để dựng lại danh mục từ tên file.</div>
   </div>
   <div class="dlgfoot">
@@ -1683,7 +1683,8 @@ function phienMaQuet(c){
   return [...m.entries()].map(([sku,so_luong])=>({sku,so_luong}));
 }
 function phienGui(meta,c){
-  if(!S.settings.soKho||!cloudOn()||!c||c.state!=='ok'||!c.order||!c.order.id||c.order.cancelled||meta.mode!=='DH')return;
+  /* anh Tùng chốt 30/11/2026: không đợi kho bật công tắc, mọi máy gửi phiên mặc định (chỉ tắt khi đã tắt hẳn ở Cài đặt) */
+  if(S.settings.soKho===false||!cloudOn()||!c||c.state!=='ok'||!c.order||!c.order.id||c.order.cancelled||meta.mode!=='DH')return;
   const don=norm(c.order.id),so=lsGet(PHIEN_SO,{});so[don]=(so[don]||0)+1;lsSet(PHIEN_SO,so);
   const q=lsGet(PHIEN_Q,[]);q.push({action:'phiendong',ma_don:don,phien:so[don],luc:meta.startedAt+(meta.durationSec||0)*1000||Date.now(),ma_quet:phienMaQuet(c),soat:meta.check,video:meta.fileName});lsSet(PHIEN_Q,q);
   phienFlush();
@@ -3902,7 +3903,7 @@ async function openSettings(){
   }catch(e){}
   sc.value=S.settings.cameraId;if(sc.value!==S.settings.cameraId)sc.value='';
   s2.value=S.settings.camera2Id;if(s2.value!==S.settings.camera2Id)s2.value='';
-  $('sStop').value=S.settings.camStopSec;$('sCach').value=S.settings.temCach||'pickup';$('sSoKho').checked=!!S.settings.soKho;
+  $('sStop').value=S.settings.camStopSec;$('sCach').value=S.settings.temCach||'pickup';$('sSoKho').checked=S.settings.soKho!==false;
   $('dlgSet').showModal();
 }
 async function saveSettings(){
