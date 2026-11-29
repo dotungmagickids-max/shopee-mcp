@@ -189,6 +189,7 @@ details.log div{max-height:120px;overflow:auto;font-family:Consolas,monospace}
 .sxamber{color:var(--amber);font-weight:700}
 .sxscroll{overflow-x:auto}
 table.t td.z{color:#b6bcc6}
+table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 @media (max-width:700px){
   header{padding:8px 10px;gap:8px}
   header h1{font-size:16px}
@@ -291,6 +292,7 @@ table.t td.z{color:#b6bcc6}
     <button data-v="sknhap">Nhập kho</button>
     <button data-v="skkiem">Kiểm kho</button>
     <button data-v="skton">Tồn kho</button>
+    <button data-v="skchieu">So chiếu Pancake</button>
   </div></div>
 </nav>
 <script>/* Menu dọc kiểu Pancake (anh Tùng 30/11/2026): mỗi nhóm một biểu tượng, bấm tên nhóm để mở / thu; nhóm đang dùng tự mở. */
@@ -336,12 +338,13 @@ table.t td.z{color:#b6bcc6}
   <h2 id="skTitle">Sổ kho</h2>
   <div class="filters">
     <label>Ngày <input type="date" id="skDay"></label>
+    <span id="skChieuCtl" class="filters" hidden><label>Từ <select id="skTu"><option value="moc">Mốc đầu kỳ 29/11</option></select></label><label>đến <select id="skDen"><option value="nay">Bây giờ</option></select></label><button id="btnSkChup" type="button">Chụp số Pancake bây giờ</button></span>
     <button id="btnSkReload" class="primary">Tải lại</button>
     <a id="skLink" href="/quan-ly-kho" target="_blank" rel="noopener" hidden>Mở trang Quản lý kho (Tồn kho, Tổng kiểm kho)</a>
   </div>
   <div class="hint" id="skInfo" style="margin:8px 0;white-space:normal"></div>
   <div class="cards" id="skCards"></div>
-  <div id="skBody"></div>
+  <div id="skBody" style="overflow-x:auto"></div>
   <iframe id="skFrame" title="Tồn kho" hidden style="width:100%;height:calc(100vh - 140px);min-height:480px;border:0;display:block"></iframe>
 </section>
 <section id="vSxlo" class="card view" hidden>
@@ -1559,6 +1562,7 @@ function mockGiao(){
 }
 async function apiPost(body,timeout){
   if(TEST){
+    if(body.action==='chuppancake'){await sleep(300);return {khoa:'2026-12-01T05:30',at:Date.now(),so_ma:502};}
     if(body.action==='phiendong'){await sleep(100);const s=MOCKSV();s.phien=s.phien||[];s.phien.push(body);try{localStorage.setItem('mkMockCloud',JSON.stringify(s));}catch(e){}return {ket_qua:'moi',phien:body.phien,so_dong:body.ma_quet.length};}
     if(body.action==='ngay'||body.action==='video'||body.action==='hoanmark'||body.action==='giaomark'||body.action==='huymark'||body.action==='nhaphoan'||body.action==='laylech'){await sleep(120);return mockCloudPost(body);}
     await sleep(600);
@@ -1593,6 +1597,9 @@ async function api(params,timeout){
       {id:'xuong:60:ADT26001DO160',luc:new Date(t+7200e3).toISOString(),sku:'ADT26001DO160',so_luong:15,loai:'nhap_xuong',nguon:'kiem_dem',chung_tu:'hang-ve:60'},
       {id:'hoan:x1',luc:new Date(t+9000e3).toISOString(),sku:'QD26036DEN150',so_luong:1,loai:'nhap_hoan',nguon:'quet',chung_tu:'PKE1'}]};}
     if(params.sokho)return {at:Date.now(),rows:[{sku:'QD26001DEN170',ton:20,kiem:'da_chuan_hoa'},{sku:'QD26001BE160',ton:5,kiem:'da_chuan_hoa'},{sku:'ADT24005DO150',ton:38,kiem:'chua_kiem'},{sku:'ADT24005DEN160',ton:39,kiem:'chua_kiem'}]};
+    if(params.sochieu)return {tu:{khoa:params.tu,at:Date.parse('2026-11-29T14:41:00Z')},den:{khoa:params.den,at:Date.now()},so_ma:480,khong_so:230,chups:[{khoa:'2026-12-01T05:30',at:Date.now()-3600e3},{khoa:'2026-11-30T23:30',at:Date.now()-7*3600e3}],
+      rows:[{sku:'QD26001DEN170',kiem:'da_chuan_hoa',so_doi:-2,xuat:-2,nhap:0,khac:0,pk_doi:-5,chenh:3,so_nay:18,pk_nay:15},{sku:'ADT26001DO160',kiem:'chua_kiem',so_doi:15,xuat:0,nhap:15,khac:0,pk_doi:0,chenh:15,so_nay:15,pk_nay:0},{sku:'ADT24005DEN160',kiem:'chua_kiem',so_doi:-1,xuat:-1,nhap:0,khac:0,pk_doi:0,chenh:-1,so_nay:38,pk_nay:39}],
+      lech_nay:params.den==='nay'?[{sku:'QD26001DEN170',so:18,pk:15,chenh:3}]:null};
     if(params.chotcho)return {rows:[{khoa:'2026-12-01:ADT24005',ma:'ADT24005',dot:'2026-12-01',nguoi:'anh Khánh',gui_luc:new Date().toISOString(),trang_thai:'cho_duyet',dong:[{sku:'ADT24005DO150',dem:36,truoc:38,chenh:-2}]}]};
     if(params.huy)return mockHuy();
     if(params.sanxuat)return mockSx();
@@ -2982,9 +2989,9 @@ const SK={day:'',data:null,err:'',busy:false};
 const SK_NGUON={quet:'quét',tam_tinh_video:'tạm tính theo video',kiem_dem:'kho đếm',xac_nhan_tay:'xác nhận tay',dieu_chinh_tay:'điều chỉnh'};
 async function skOpen(view){
   if(!$('skDay').value)$('skDay').value=dayStr(new Date());
-  const title={skxuat:'Xuất kho',sknhap:'Nhập kho',skkiem:'Kiểm kho',skton:'Tồn kho'}[view]||'Sổ kho';$('skTitle').textContent=title;
+  const title={skxuat:'Xuất kho',sknhap:'Nhập kho',skkiem:'Kiểm kho',skton:'Tồn kho',skchieu:'So chiếu sổ kho với Pancake'}[view]||'Sổ kho';$('skTitle').textContent=title;
   const ton=view==='skton',fr=$('skFrame');
-  $('skDay').parentElement.hidden=view==='skkiem'||ton;$('btnSkReload').hidden=ton;$('skLink').hidden=view!=='skkiem'&&!ton;
+  $('skDay').parentElement.hidden=view==='skkiem'||ton||view==='skchieu';$('skChieuCtl').hidden=view!=='skchieu';$('btnSkReload').hidden=ton;$('skLink').hidden=view!=='skkiem'&&!ton;
   $('skInfo').hidden=ton;$('skCards').hidden=ton;$('skBody').hidden=ton;fr.hidden=!ton;
   if(ton){const src='/quan-ly-kho/'+(TEST?'?thu=1':'');if(fr.getAttribute('src')!==src)fr.setAttribute('src',src);return;}   /* nhúng nguyên trang Quản lý kho; trang đó tự lấy mã truy cập đã lưu trên máy */
   const body=$('skBody'),cards=$('skCards');body.textContent='';cards.textContent='';
@@ -2995,6 +3002,31 @@ async function skOpen(view){
   const fmt=x=>Math.round(x).toLocaleString('vi-VN'),hm=t=>vnTime(Date.parse(t)).slice(11,16);
   const table=(heads,rows)=>{const t=mk('table','t'),h=t.createTHead().insertRow();for(const x of heads)h.append(mk('th',/^(SL|Cái)/.test(x)?'num':'',x));const b=t.createTBody();for(const r of rows){const tr=b.insertRow();r.forEach((v,i)=>{const td=tr.insertCell();td.textContent=v;if(typeof v==='number')td.className='num';});}return t;};
   try{
+    if(view==='skchieu'){
+      /* So chiếu (anh Tùng 30/11/2026): sổ đổi bao nhiêu, Pancake đổi bao nhiêu giữa hai thời điểm; lệch là điểm mù vận hành. Chỉ đọc Pancake. */
+      const d=await api({sochieu:1,tu:$('skTu').value||'moc',den:$('skDen').value||'nay'},60000);
+      const fill=(sel,first)=>{const cur=sel.value;sel.textContent='';const o0=mk('option','',first[1]);o0.value=first[0];sel.append(o0);for(const c of d.chups||[]){const o=mk('option','','Lần chụp '+c.khoa.slice(8,10)+'/'+c.khoa.slice(5,7)+' '+c.khoa.slice(11));o.value=c.khoa;sel.append(o);}sel.value=[...sel.options].some(o=>o.value===cur)?cur:first[0];};
+      fill($('skTu'),['moc','Mốc đầu kỳ 29/11']);fill($('skDen'),['nay','Bây giờ']);
+      const rows=d.rows||[],am=rows.filter(r=>r.chenh>0),duong=rows.filter(r=>r.chenh<0),lech=d.lech_nay||[];
+      const tg=t=>vnTime(t).slice(0,16).replace('T',' ');
+      kpi('Mã so được',fmt(d.so_ma||0));
+      kpi('Mã lệch',fmt(rows.length),rows.length?'amber':'');
+      kpi('Sổ cao hơn Pancake (cái, '+am.length+' mã)',fmt(am.reduce((s,r)=>s+r.chenh,0)),am.length?'amber':'');
+      kpi('Pancake cao hơn sổ (cái, '+duong.length+' mã)',fmt(duong.reduce((s,r)=>s-r.chenh,0)),duong.length?'amber':'');
+      if(d.lech_nay)kpi('Mã đã kiểm lệch Pancake bây giờ',fmt(lech.length),lech.length?'amber':'');
+      $('skInfo').textContent='Từ '+tg(d.tu.at)+' đến '+tg(d.den.at)+'. Mỗi mã: sổ kho đổi bao nhiêu (xuất đóng, nhập xưởng, nhập hoàn; không tính kiểm kê) và tồn Pancake đổi bao nhiêu. Chênh khác 0 là có khâu ghi bên này mà không ghi bên kia: đó là điểm mù cần soi. Lệch vài giờ do Pancake trừ lúc đổi trạng thái đơn, kho trừ lúc đóng là bình thường; lệch kéo dài qua nhiều lần chụp mới đáng lo.'
+        +(d.khong_so?' '+fmt(d.khong_so)+' mã không so được vì chưa có số Pancake lúc đầu (mã đã kiểm chuẩn trước lần chụp đầu tiên; từ lần chụp sau sẽ so được).':'')
+        +' Máy chủ tự chụp tồn Pancake lúc 23:30 và 05:30.';
+      const goiY=r=>{
+        if(r.chenh>0){if(r.nhap>0&&r.pk_doi<r.nhap)return 'Sổ đã nhập '+r.nhap+' (hàng về / hoàn) mà Pancake chưa cộng';return 'Pancake trừ '+(-r.pk_doi)+', sổ trừ '+(-r.so_doi)+': hàng đi không qua quét đóng hàng, hoặc chưa tạm tính';}
+        if(r.pk_doi>0)return 'Pancake cộng '+r.pk_doi+' mà sổ không có: nhập trên Pancake chưa vào sổ (phiếu hàng về chưa ký nhận, hoàn nhập thẳng Pancake)';
+        return 'Kho xuất '+(-r.xuat)+', Pancake trừ '+(-r.pk_doi)+': đơn chưa đổi trạng thái trên Pancake, hoặc đơn sàn Pancake không trừ';
+      };
+      if(rows.length){body.append(mk('h3','','Mã lệch (lệch nhiều trước)'));body.append(Object.assign(table(['Mã phân loại','Kiểm','Sổ: xuất','Sổ: nhập','Sổ: khác','Sổ đổi','Pancake đổi','Chênh','Gợi ý'],rows.slice(0,300).map(r=>[r.sku,r.kiem==='da_chuan_hoa'?'Đã kiểm':'Chưa kiểm',r.xuat,r.nhap,r.khac,r.so_doi,r.pk_doi,r.chenh,goiY(r)])),{className:'t chieu'}));}
+      else body.append(mk('p','hint','Không có mã nào lệch trong khoảng này.'));
+      if(lech.length){body.append(mk('h3','','Mã đã kiểm chuẩn: tồn sổ khác tồn Pancake bây giờ'));body.append(mk('p','hint','Đây là các mã sẽ cần đồng bộ sang Pancake (chưa có nút đồng bộ; ghi lên Pancake cần anh Tùng duyệt).'));body.append(table(['Mã phân loại','Sổ kho','Pancake','Chênh'],lech.slice(0,300).map(r=>[r.sku,r.so,r.pk,r.chenh])));}
+      return;
+    }
     if(view==='skkiem'){
       const [so,cho]=await Promise.all([api({sokho:1},30000),api({chotcho:1},30000)]);
       const by=new Map();for(const r of so.rows||[]){const ma=(/^([A-Z]{2,4}\d{5})/.exec(r.sku)||[])[1]||r.sku;const g=by.get(ma)||{ma,pl:0,da:0,ton:0};g.pl++;if(r.kiem==='da_chuan_hoa')g.da++;g.ton+=Math.max(0,r.ton||0);by.set(ma,g);}
@@ -4237,6 +4269,9 @@ $('btnXuatSoat').onclick=xuatToSoat;$('btnXuatPrint').onclick=()=>{if(!XUAT.sel.
 $('sDay').onchange=()=>soatReload(true);   /* đổi ngày: lấy danh sách ngày đó từ máy chủ, máy mở thư mục riêng không có sẵn */$('huyAll').onchange=renderHuy;$('btnSoatReload').onclick=()=>soatReload(true);$('sAll').onchange=renderSoat;$('btnSoatCsv').onclick=soatCsv;$('btnChuaCopy').onclick=chuaCopy;$('btnChuaCsv').onclick=chuaCsv;$('cAll').onchange=renderChua;
 $('tDay').onchange=()=>{if($('tDay').value){$('sDay').value=$('tDay').value;soatReload(true);}};$('btnTienCopy').onclick=chuaCopy;
 $('btnSkReload').onclick=()=>skOpen(S.view);$('skDay').onchange=()=>skOpen(S.view);
+$('skTu').onchange=$('skDen').onchange=()=>skOpen(S.view);
+$('btnSkChup').onclick=async()=>{const b=$('btnSkChup');b.disabled=true;$('skInfo').textContent='Đang chụp tồn Pancake (khoảng 10–20 giây)…';
+  try{const r=await apiPost({action:'chuppancake'},90000);await skOpen(S.view);$('skDen').value=r.khoa;await skOpen(S.view);}catch(e){$('skInfo').textContent='Chưa chụp được: '+(e.message||e.name);}finally{b.disabled=false;}};
 $('btnGiaoLoad').onclick=()=>giaoOpen(true);$('gLoc').onchange=renderGiao;$('gQ').oninput=renderGiao;
 $('btnTienReload').onclick=async()=>{if(S.remote){try{await remoteVideos();}catch(e){banner('Chưa lấy được số mới: '+(e.message||e.name),'err');}}soatReload(true);};
 $('btnSoatPaste').onclick=()=>{if(SOAT.err){banner(SOAT.err,'err');return;}PASTE.target='soat';PASTE.fromFile=false;const d=SOAT.day;$('pasteTitle').textContent='Dán danh sách đơn chuẩn bị ngày '+d.slice(8)+'/'+d.slice(5,7);$('pasteInfo').textContent='';$('dlgPaste').showModal();$('pasteBox').focus();};

@@ -8,6 +8,7 @@ import { cached, lechList, nhapList } from "@/lib/kho-store";
 import { homNayVN } from "@/lib/san-xuat";
 import { canhBaoJob } from "@/lib/sx-canh-bao";
 import { gomMaQuet, nhapTuDong, tamTinh } from "@/lib/so-kho";
+import { chupPancake } from "@/lib/so-kho-chieu";
 import { chamNgay } from "@/lib/cskh/cham-data";
 import { backfillJob, capsJob, collectJob, dailyJob, launchJob, lifecycleJob, morningReportJob, refreshJob, resetJob } from "@/lib/autopilot/jobs";
 
@@ -36,7 +37,7 @@ const PARTS = ["ads", "orders", "escrow", "costs", "roas", "steps"] as const;
  *   POST /api/jobs/backfill?date=YYYY-MM-DD             chạy tay để nạp bù lịch sử
  *   POST /api/jobs/cskh[?date=YYYY-MM-DD]               đồng bộ chat Pancake (chỉ đọc) cho trang /cskh; chạy lại được
  *   POST /api/jobs/cskh-cham[?date=…&model=…&max=…&lai=1]  AI chấm các cuộc chat của ngày (mặc định hôm qua); chạy lại được, chấm tiếp phần còn lại
- *   POST /api/jobs/so-kho-tam-tinh[?date=YYYY-MM-DD]   23:30 và 05:30: tạm tính xuất kho từ video đóng hàng "Đủ" (&thieu=1: tính cả "Thiếu"; mặc định hôm nay và hôm qua) + cộng nhập xưởng, nhập hoàn; chạy lại được
+ *   POST /api/jobs/so-kho-tam-tinh[?date=YYYY-MM-DD]   23:30 và 05:30: tạm tính xuất kho từ video đóng hàng "Đủ" (&thieu=1: tính cả "Thiếu"; mặc định hôm nay và hôm qua); kèm chụp tồn Pancake để so chiếu + cộng nhập xưởng, nhập hoàn; chạy lại được
  *   POST /api/jobs/sx-canh-bao                          06:20: tin gộp cảnh báo sản xuất cho anh (lô trễ, vải trễ, gia công trễ, phương án chờ duyệt, lệch giao nhận)
  * Header bắt buộc: Authorization: Bearer <JOB_SECRET>
  */
@@ -77,7 +78,14 @@ export async function POST(request: Request, ctx: { params: Promise<{ job: strin
       const cat = await cached("danhmuc2", 6 * 3600_000, productCatalog, (v) => v.codes.length > 0);
       const valid = new Set<string>([...cat.codes, ...cat.pairs.map((p) => p[1])]);
       const nhap = await nhapTuDong((sku) => valid.has(sku), (await nhapList()).entries);
-      result = { xuat, nhap };
+      // Chụp tồn Pancake (chỉ đọc) để so chiếu sổ kho với Pancake giữa các lần chạy; lỗi chụp không làm hỏng phần trên.
+      let chup: unknown;
+      try {
+        chup = await chupPancake();
+      } catch (e) {
+        chup = { error: e instanceof Error ? e.message : String(e) };
+      }
+      result = { xuat, nhap, chup };
     } else if (job === "cskh") result = await dongBoCskh(/^\d{4}-\d{2}-\d{2}$/.test(sp.get("date") ?? "") ? sp.get("date")! : undefined);
     else return Response.json({ error: "unknown job" }, { status: 404 });
     return Response.json({ ok: true, result });

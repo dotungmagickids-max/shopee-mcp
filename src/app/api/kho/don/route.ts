@@ -3,6 +3,7 @@ import { soChoKho } from "@/lib/kho-san-xuat";
 import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
 import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
+import { chupPancake, dsChup, soChieuDoc } from "@/lib/so-kho-chieu";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, videoList, videoUpsert } from "@/lib/kho-store";
@@ -42,7 +43,10 @@ export function OPTIONS() {
  *   GET /api/kho/don?sokho=1[&sku=<mã>]                  → { at, rows[{ sku, ton, cach_ly, kiem, tem, moc_nguon, moc_luc }] } tồn theo sổ kho
  *                                                          (có sku: { sku, ma, ton, cach_ly, dong[] } kèm mọi dòng sổ của mã). ton null = chưa xác định
  *   GET /api/kho/don?giaovtp=1                           → { at, ngay, rows[], marks{} } đơn Viettel Post giao có vấn đề (theo báo cáo mail) và kết quả xử lý đã ghi
- *   GET /api/kho/don?sanxuat=1                           → { at, homNay, tomTat, los[], ngay[], phieu[] } sổ hàng xưởng, chỉ đọc, đã bỏ giá
+ *   GET /api/kho/don?sochieu=1&tu=moc|<lần chụp>&den=nay|<lần chụp> → so chiếu sổ kho với Pancake giữa hai thời điểm:
+ *                                                          { tu, den, rows[{ sku, kiem, so_doi, xuat, nhap, khac, pk_doi, chenh, so_nay, pk_nay }], so_ma, khong_so, lech_nay[], chups[] }
+ *   GET /api/kho/don?pancakechup=1                       → { chups[{ khoa, at }] } các lần chụp tồn Pancake (45 ngày)
+ *   GET /api/kho/don?sanxuat=1                          → { at, homNay, tomTat, los[], ngay[], phieu[] } sổ hàng xưởng, chỉ đọc, đã bỏ giá
  */
 export async function GET(request: Request) {
   const auth = checkKhoKey(request);
@@ -68,6 +72,11 @@ export async function GET(request: Request) {
     if (sn != null) return validDay(sn) ? json(await docSoNgay(sn)) : json({ error: "sokyngay phải có dạng YYYY-MM-DD" }, 400);
     if (sp.get("huy")) return json(await cancelledRecent());
     if (sp.get("tonpancake")) return json(await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi));
+    if (sp.get("pancakechup")) return json({ chups: await dsChup() });
+    if (sp.get("sochieu")) {
+      const tu = sp.get("tu") || "moc", den = sp.get("den") || "nay";
+      return json(await soChieuDoc(tu, den, () => docTon(), () => cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi)));
+    }
     const dot = sp.get("kiemke");
     if (dot != null) return validDay(dot) ? json(await kiemList(dot)) : json({ error: "kiemke phải có dạng YYYY-MM-DD" }, 400);
     if (sp.get("sanxuat")) return json(soChoKho(await docSoSanXuat(), homNayVN()));
@@ -106,6 +115,7 @@ export async function GET(request: Request) {
  *   action "duyetchot" { dot, ma, duyet } → chốt theo yêu cầu khi anh Tùng đã duyệt (Thu Hà gọi, không đặt trên trang kho)
  *   action "giaomark" { ma, du_lieu: { state?: "phat-lai" | "cho-hoan" | "sua-thong-tin" | "chua-lien-lac" | "", note? } } → { ok }
  *                     kết quả xử lý một đơn giao có vấn đề; chỉ ghi sổ mình, không bấm gì trên Viettel Post hay Pancake
+ *   action "chuppancake" {} → { khoa, at, so_ma } chụp tồn Pancake bây giờ (chỉ đọc Pancake) để so chiếu với sổ kho
  *   action "huymark"  { ma, du_lieu: { state?: "lay-lai" | "da-di" | "", note? } } → { ok }
  *                     kho ghi đã lấy lại hàng của đơn hủy sau khi đóng; chỉ ghi sổ mình
  * Tem vận đơn Shopee: { action, shop, orders: string[] (tối đa 50) }
@@ -136,6 +146,7 @@ export async function POST(request: Request) {
       return json(await dayWrite(body.ngay, body));
     }
     if (body?.action === "video") return json(await videoUpsert(body?.rows, body?.may));
+    if (body?.action === "chuppancake") return json(await chupPancake());   // chụp tồn Pancake (chỉ đọc Pancake, lưu ở sổ mình)
     if (body?.action === "hoanvtp" || body?.action === "giaovtp") {
       if (!validDay(body?.ngay)) return json({ error: "ngay phải có dạng YYYY-MM-DD" }, 400);
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
