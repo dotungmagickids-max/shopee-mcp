@@ -4,7 +4,9 @@ import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
 import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { chupPancake, dsChup, soChieuDoc } from "@/lib/so-kho-chieu";
-import { chotKiemVe, dsPhieuVe, taoPhieuVe, xemKiemVe } from "@/lib/kho-xuong-ve";
+import { anhDaDung, chotKiemVe, dsPhieuVe, taoNhieuPhieuVe, taoPhieuVe, xemKiemVe } from "@/lib/kho-xuong-ve";
+import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
+import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
@@ -133,6 +135,9 @@ export async function GET(request: Request) {
  *                     kết quả xử lý một đơn giao có vấn đề; chỉ ghi sổ mình, không bấm gì trên Viettel Post hay Pancake
  *   action "vescan"   { phieu, rows: [{ id, sku, code, qty, at, may }] } → { saved, skipped } lượt quét kiểm hàng xưởng về (qty âm = hủy lượt)
  *   action "vechot"   { phieu, gan?: { mã: "màu|size" } } → chốt phiếu kiểm: ghi số kho đếm + người ký vào phiếu, sổ kho cộng nhập ngay
+ *   action "vedocanh" { anh: "data:image/…;base64,…" } → { ok, sha, phieu: { ngay, soPhieu, dong[{ ma, lo, mau, size, so }], ghiChu } } AI đọc ảnh phiếu xưởng (chưa ghi);
+ *                     ảnh đã lưu phiếu trước đó → { ok: false, trung: true, error }
+ *   action "vetaonhieu" { ngay, so_phieu?, sha?, nhom: [{ ma_hang, lo, dong: [{ mau, size, so }] }] } → { ok[], loi[] } lưu nhiều phiếu từ một ảnh
  *   action "vetao"    { ma_hang, lo, ngay?, so_phieu?, dong: [{ mau, size, so }] } → { id } kho tự thêm phiếu xưởng giao
  *   action "chuppancake" {} → { khoa, at, so_ma } chụp tồn Pancake bây giờ (chỉ đọc Pancake) để so chiếu với sổ kho
  *   action "huymark"  { ma, du_lieu: { state?: "lay-lai" | "da-di" | "", note? } } → { ok }
@@ -167,6 +172,18 @@ export async function POST(request: Request) {
     if (body?.action === "video") return json(await videoUpsert(body?.rows, body?.may));
     if (body?.action === "chuppancake") return json(await chupPancake());   // chụp tồn Pancake (chỉ đọc Pancake, lưu ở sổ mình)
     // Kiểm hàng xưởng về bằng máy quét (anh Tùng chốt 30/11/2026)
+    if (body?.action === "vedocanh") {
+      // Kho chụp phiếu xưởng gửi (viết tay hoặc ảnh Excel): AI đọc thành bảng để kho soát; chưa ghi gì.
+      const anh = docAnhVao({ loai: "giao", anh: body?.anh });
+      if (!anh.ok) return json({ error: anh.error }, 400);
+      const sha = createHash("sha256").update(Buffer.from(anh.duLieu, "base64")).digest("hex");
+      const cu = await anhDaDung(sha);
+      if (cu) return json({ ok: false, trung: true, sha, error: `Ảnh phiếu này đã lưu lúc ${new Date(cu.at + 7 * 3600_000).toISOString().slice(0, 16).replace("T", " ")}${cu.nguoi ? ` (${cu.nguoi})` : ""}, phiếu #${(cu.phieu ?? []).join(", #")}` });
+      const r = await docAnhPhieuKho(anh, homNayVN());
+      if (!r.ok) return json({ error: r.error }, r.status);
+      return json({ ok: true, sha, phieu: r.phieu });
+    }
+    if (body?.action === "vetaonhieu") return json(await taoNhieuPhieuVe(body, ten || String(body?.nguoi ?? "").trim()));
     if (body?.action === "vescan" || body?.action === "vechot" || body?.action === "vetao") {
       const nguoi = ten || String(body?.nguoi ?? "").trim();
       if (body.action === "vetao") return json(await taoPhieuVe(body, nguoi));

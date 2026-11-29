@@ -624,7 +624,7 @@ function scan(raw){
     return;
   }
   const sku=toSku(v);
-  if(!prodLike(v)&&!prodLike(sku)&&!(S.stock&&S.stock.has(sku))){banner('Mã '+v+' không phải mã sản phẩm. Không ghi.','err');beep('err');bigAlert('KHÔNG PHẢI MÃ SẢN PHẨM',v);return;}
+  if(!prodLike(v)&&!prodLike(sku)&&!(S.stock&&S.stock.has(sku))){banner(/^[A-Z]{2,4}\d{5}$/.test(sku)?'Mã '+v+' là MÃ HÀNG, chưa có màu và size. Quét mã vạch trên tem, hoặc gõ đủ mã phân loại (ví dụ '+sku+'DEN150). Chưa ghi.':'Mã '+v+' không phải mã sản phẩm. Không ghi.','err');beep('err');bigAlert('KHÔNG PHẢI MÃ SẢN PHẨM',v);return;}
   if(S.pend&&!flushPend(1))return;
   S.pend={sku,code:v};$('banner').hidden=true;beep('start');render();
 }
