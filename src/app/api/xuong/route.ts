@@ -40,6 +40,7 @@ export async function GET(request: Request) {
   const sp = new URL(request.url).searchParams;
   if (sp.get("phieu")) return docDanhSachPhieu();
   if (sp.get("pa")) return docPhuongAn();
+  if (sp.get("vai")) return docVai();
   if (sp.get("anh")) return docAnh(docMaAnh(sp.get("anh")));
   try {
     return json(soChoXuong(await docSoSanXuat(), homNayVN()));
@@ -64,6 +65,10 @@ export async function GET(request: Request) {
  *   { action: "pa_giac", id, nguoi, ghi_chu? }              → người giác sơ đồ xác nhận giác được
  *   { action: "pa_duyet", id, nguoi }                       → quản lý xưởng chốt (chỉ phương án trong ngưỡng)
  *   { action: "pa_bo", id, ly_do, nguoi }                   → bỏ phương án chưa duyệt
+ *   { action: "vai_luu", ma_vai, …, nguoi }                 → thêm/sửa một mã vải trong danh mục
+ *   { action: "vai_dat", id?, so, ncc, ngay_dat, hen_ve, dong: [{ ma_vai, ma_hang, dot, so_cay, kg, don_gia }], nguoi } → phiếu đặt vải
+ *   { action: "vai_nhan", dat_vai_id, ngay, dong: [{ ma_vai, ma_hang?, so_cay, kg }], so_hoa_don?, anh_bill?, nguoi } → một lần vải về
+ *   { action: "vai_huy", bang: "dat" | "nhan", id, ly_do, nguoi } → hủy phiếu đặt chưa nhận / hủy lần nhận ghi nhầm
  * Trả { ok: true } hoặc { error } tiếng Việt. Không ghi số kho đếm, không đụng Pancake.
  */
 export async function POST(request: Request) {
@@ -82,6 +87,7 @@ export async function POST(request: Request) {
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
+  if (typeof action === "string" && action.startsWith("vai_")) return ghiVai(action, body);
   if (action === "cat" || action === "giao" || action === "giao_sua") return nhapPhieu(body);
   if (action === "doc_anh") return docAnh1(body);
   const lenh = docLenhGhi(body, homNayVN());
@@ -185,7 +191,7 @@ async function xoaPhieu(body: unknown): Promise<Response> {
 // ---------- Phương án cắt (Sprint 2; bảng sx_phuong_an, migration 0064 ở repo sao lưu) ----------
 
 const loiPa = (viec: string, error: { code?: string | null; message?: string | null }): Response => {
-  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
+  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
     return json({ error: "Máy chủ chưa bật phần phương án cắt", chuaBat: true }, 501);
   }
   if (error.code === "P0001") return json({ error: error.message }, 400);
@@ -273,6 +279,80 @@ async function phuongAn(action: string, body: unknown): Promise<Response> {
   } catch (err) {
     console.error(`[xuong] ${action} lỗi:`, err);
     return json({ error: "Máy chủ chưa xử lý được phương án, thử lại sau ít phút" }, 502);
+  }
+}
+
+// ---------- Vải (Sprint 3; bảng sx_vai, sx_dat_vai, sx_nhan_vai, migration 0065 ở repo sao lưu) ----------
+// Giá vải hiện cho người đăng nhập trang xưởng (chủ shop chốt 30/11: quản lý xưởng xem giá vải và gia công).
+
+async function docVai(): Promise<Response> {
+  try {
+    const [v, p] = await Promise.all([
+      db().rpc("mk_sx_vai_list", { p_agent: "trang_xuong" }),
+      db().from("sx_phieu_dat").select("id, ma_hang, dot, so_pdh, trang_thai").neq("trang_thai", "huy").order("id"),
+    ]);
+    if (v.error) return loiPa("đọc vải", v.error);
+    if (p.error) return loiPa("đọc phiếu đặt", p.error);
+    return json({ ...(v.data as object), phieu: p.data ?? [] });
+  } catch (err) {
+    console.error("[xuong] đọc vải lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được sổ vải, thử lại sau ít phút" }, 502);
+  }
+}
+
+async function ghiVai(action: string, body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  const chu = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const so = (v: unknown) => (v === undefined || v === null || v === "" ? null : Number(String(v).replace(",", ".")));
+  const ngay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const nguon = `Trang xưởng: ${nguoi}`;
+  const goiHam = async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await db().rpc(fn, { p_agent: "trang_xuong", ...args });
+    return error ? loiPa(fn, error) : json({ ok: true, data });
+  };
+  try {
+    if (action === "vai_luu") {
+      const n = (k: string) => {
+        const x = so(b[k]);
+        return x != null && (!Number.isFinite(x) || x < 0) ? NaN : x;
+      };
+      const vals = { p_kho_cm: n("kho_cm"), p_dinh_luong: n("dinh_luong"), p_kg_cay_tb: n("kg_cay_tb"), p_gia_kg: n("gia_kg"), p_ton_kg: n("ton_kg") };
+      if (Object.values(vals).some((x) => Number.isNaN(x))) return json({ error: "Số không hợp lệ" }, 400);
+      if (!chu(b.ma_vai, 20)) return json({ error: "Thiếu mã vải" }, 400);
+      return goiHam("mk_sx_vai_save", {
+        p_ma_vai: chu(b.ma_vai, 20), p_nguon: nguon, p_loai: chu(b.loai), p_mau_ncc: chu(b.mau_ncc), p_ncc: chu(b.ncc), ...vals,
+        p_trang_thai: null, p_ghi_chu: chu(b.ghi_chu, 500),
+      });
+    }
+    if (action === "vai_dat") {
+      if (!Array.isArray(b.dong) || !b.dong.length || b.dong.length > 60) return json({ error: "Phiếu phải có từ 1 đến 60 dòng" }, 400);
+      if (!ngay(b.ngay_dat)) return json({ error: "Ngày đặt phải có dạng YYYY-MM-DD" }, 400);
+      // Anh 28/11: đặt vải phải hẹn ngày về.
+      if (!ngay(b.hen_ve)) return json({ error: "Chưa ghi ngày hẹn về" }, 400);
+      const id = so(b.id);
+      return goiHam("mk_sx_dat_vai_save", {
+        p_so: chu(b.so, 30), p_ncc: chu(b.ncc, 80), p_ngay_dat: b.ngay_dat, p_lines: b.dong, p_nguon: nguon, p_hen_ve: b.hen_ve,
+        p_id: id, p_phuong_an_id: so(b.phuong_an_id), p_trang_thai: "da_xac_nhan", p_ghi_chu: chu(b.ghi_chu, 1000),
+      });
+    }
+    if (action === "vai_nhan") {
+      if (!Array.isArray(b.dong) || !b.dong.length || b.dong.length > 200) return json({ error: "Phải có từ 1 đến 200 dòng" }, 400);
+      if (!ngay(b.ngay)) return json({ error: "Ngày về phải có dạng YYYY-MM-DD" }, 400);
+      return goiHam("mk_sx_nhan_vai_save", {
+        p_dat_vai_id: so(b.dat_vai_id), p_ngay: b.ngay, p_lines: b.dong, p_nguon: nguon,
+        p_so_hoa_don: chu(b.so_hoa_don, 40), p_anh_bill: chu(b.anh_bill, 500), p_trang_thai: "da_xac_nhan", p_ghi_chu: chu(b.ghi_chu, 500),
+      });
+    }
+    if (action === "vai_huy") {
+      if (b.bang !== "dat" && b.bang !== "nhan") return json({ error: "Thiếu loại cần hủy" }, 400);
+      return goiHam("mk_sx_vai_huy", { p_bang: b.bang, p_id: so(b.id), p_ly_do: `${chu(b.ly_do, 300) ?? ""} (${nguoi})` });
+    }
+    return json({ error: "Không rõ thao tác" }, 400);
+  } catch (err) {
+    console.error(`[xuong] ${action} lỗi:`, err);
+    return json({ error: "Máy chủ chưa ghi được sổ vải, thử lại sau ít phút" }, 502);
   }
 }
 

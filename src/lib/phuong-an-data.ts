@@ -1,13 +1,22 @@
 import { db } from "./supabase";
 import { soCatTheoO, tinhPhuongAn, type BanCat, type CauHinhCat, type DongDat, type KetQuaPhuongAn } from "./phuong-an-cat";
+import { tinhNhuCauVai, type CauHinhVai, type KetQuaNhuCau, type Vai, type VaiTheoMau } from "./nhu-cau-vai";
 
 /**
  * Phương án cắt (Sprint 2): đọc số đặt gốc, cấu hình xưởng, các phương án; kiểm và lưu phương án.
  * Bảng `sx_phuong_an`, `sx_ky_thuat`, hàm `mk_sx_pa_*` ở migration 0064 (repo sao lưu). Không có giá, không có tiền.
  */
 
-/** Xưởng duy nhất hiện tại; thông số bàn cắt lưu theo xưởng ở sx_cau_hinh. */
-export const XUONG = "xuong_anh_dung";
+/**
+ * Thông số bàn cắt lưu theo xưởng ở sx_cau_hinh (pham_vi = mã xưởng); hiện chỉ có một xưởng nên lấy phạm vi
+ * khác "chung" đầu tiên. Có thêm xưởng thì truyền mã xưởng vào `xuong`.
+ */
+const layCauHinh = (rows: { pham_vi: string; khoa: string; gia_tri: number | string | null }[], k: string, xuong?: string) => {
+  const r =
+    rows.find((x) => (xuong ? x.pham_vi === xuong : x.pham_vi !== "chung") && x.khoa === k) ??
+    rows.find((x) => x.pham_vi === "chung" && x.khoa === k);
+  return r?.gia_tri == null ? null : Number(r.gia_tri);
+};
 
 const KHOA: Record<keyof CauHinhCat, string> = {
   lechMauPct: "lech_mau_pct",
@@ -21,12 +30,8 @@ const KHOA: Record<keyof CauHinhCat, string> = {
 };
 
 /** Cấu hình: giá trị của xưởng đè giá trị chung; khóa chưa có hoặc trống = null (chưa xác minh, không kiểm). */
-export function cauHinhTu(rows: { pham_vi: string; khoa: string; gia_tri: number | string | null }[], xuong = XUONG): CauHinhCat {
-  const lay = (k: string) => {
-    const r = rows.find((x) => x.pham_vi === xuong && x.khoa === k) ?? rows.find((x) => x.pham_vi === "chung" && x.khoa === k);
-    return r?.gia_tri == null ? null : Number(r.gia_tri);
-  };
-  return Object.fromEntries(Object.entries(KHOA).map(([k, v]) => [k, lay(v)])) as unknown as CauHinhCat;
+export function cauHinhTu(rows: { pham_vi: string; khoa: string; gia_tri: number | string | null }[], xuong?: string): CauHinhCat {
+  return Object.fromEntries(Object.entries(KHOA).map(([k, v]) => [k, layCauHinh(rows, v, xuong)])) as unknown as CauHinhCat;
 }
 
 export interface BanNhap {
@@ -94,16 +99,50 @@ export async function docDatGoc(phieuId: number): Promise<{ dong: DongDat[]; ngu
   return { dong: (p.data ?? []).map((x) => ({ mau: x.mau as string, size: x.size as string, so: x.so_luong as number })), nguon: "so_dat_dang_ghi" };
 }
 
-export async function docCauHinh(): Promise<CauHinhCat> {
+type DongCauHinh = { pham_vi: string; khoa: string; gia_tri: number | string | null };
+async function docDongCauHinh(): Promise<DongCauHinh[]> {
   const r = await db().from("sx_cau_hinh").select("pham_vi, khoa, gia_tri");
   if (r.error) throw new Error(r.error.message);
-  return cauHinhTu((r.data ?? []) as { pham_vi: string; khoa: string; gia_tri: number | null }[]);
+  return (r.data ?? []) as DongCauHinh[];
+}
+export async function docCauHinh(): Promise<CauHinhCat> {
+  return cauHinhTu(await docDongCauHinh());
+}
+export function cauHinhVaiTu(rows: DongCauHinh[], xuong?: string): CauHinhVai {
+  return { duPhongPct: layCauHinh(rows, "du_phong_vai_pct", xuong), haoPhiDauBan: layCauHinh(rows, "hao_phi_dau_ban_m", xuong) };
 }
 
-/** Kiểm một phương án (không lưu). */
-export async function kiemPhuongAn(phieuId: number, ban: BanNhap[]): Promise<{ kq: KetQuaPhuongAn; nguonDat: string }> {
-  const [dat, ch] = await Promise.all([docDatGoc(phieuId), docCauHinh()]);
-  return { kq: tinhPhuongAn(dat.dong, ban as BanCat[], ch), nguonDat: dat.nguon };
+const soHoacNull = (v: unknown) => (v == null || v === "" ? null : Number(v));
+/** Danh mục vải và vải theo màu áo của một mã; bảng chưa có (trước M6) thì trả rỗng. */
+async function docVaiCuaMa(ma: string): Promise<{ vai: Vai[]; vaiTheoMau: VaiTheoMau[] }> {
+  const [v, kt] = await Promise.all([
+    db().from("sx_vai").select("ma_vai, kho_cm, dinh_luong, kg_cay_tb, gia_kg, ton_kg"),
+    db().from("sx_ky_thuat").select("vai_theo_mau").eq("ma_hang", ma).maybeSingle(),
+  ]);
+  const vai: Vai[] = v.error
+    ? []
+    : (v.data ?? []).map((x) => ({
+        maVai: x.ma_vai as string, khoCm: soHoacNull(x.kho_cm), dinhLuong: soHoacNull(x.dinh_luong),
+        kgCayTb: soHoacNull(x.kg_cay_tb), giaKg: soHoacNull(x.gia_kg), tonKg: soHoacNull(x.ton_kg),
+      }));
+  const vtm = (kt.error || !kt.data ? [] : (kt.data.vai_theo_mau as Record<string, unknown>[]) ?? []).map((x) => ({
+    mauAo: String(x.mau_ao ?? ""), vaiChinh: (x.vai_chinh as string) || null, vaiPhoi: (x.vai_phoi as string) || null,
+    gChinh: soHoacNull(x.g_chinh), gPhoi: soHoacNull(x.g_phoi),
+  }));
+  return { vai, vaiTheoMau: vtm };
+}
+
+/** Kiểm một phương án (không lưu): số cắt, lệch, ngưỡng và nhu cầu vải (theo sơ đồ hoặc ước tính). */
+export async function kiemPhuongAn(phieuId: number, ban: BanNhap[]): Promise<{ kq: KetQuaPhuongAn & { vai: KetQuaNhuCau }; nguonDat: string }> {
+  const ph = await db().from("sx_phieu_dat").select("ma_hang").eq("id", phieuId).maybeSingle();
+  if (ph.error) throw new Error(ph.error.message);
+  const [dat, rows, vaiMa] = await Promise.all([docDatGoc(phieuId), docDongCauHinh(), docVaiCuaMa((ph.data?.ma_hang as string) ?? "")]);
+  const kq = tinhPhuongAn(dat.dong, ban as BanCat[], cauHinhTu(rows));
+  const vai = tinhNhuCauVai(
+    kq.ban.map((b, i) => ({ mau: b.mau, slBan: b.slBan, soLop: b.soLop, daiChinh: ban[i].daiChinh, daiPhoi: ban[i].daiPhoi })),
+    vaiMa.vaiTheoMau, vaiMa.vai, cauHinhVaiTu(rows)
+  );
+  return { kq: { ...kq, vai }, nguonDat: dat.nguon };
 }
 
 export { soCatTheoO };
