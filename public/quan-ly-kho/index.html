@@ -42,6 +42,7 @@ th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-
 th{color:var(--mut);font-size:12px}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 td.code{font-family:Consolas,monospace;font-weight:700}
+td.code .kiem{font-family:system-ui,sans-serif;font-size:12px;font-weight:600;margin-top:2px}td.code .kiem.da{color:#15803d}td.code .kiem.chua{color:#dc2626}
 td.warn{color:var(--red);font-weight:700}
 td.wrap{white-space:normal}
 tr.bad td{background:#fdeaea}
@@ -108,7 +109,7 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
   </div>
   <div class="hint" id="tInfo"></div>
   <div class="cards" id="tCards"></div>
-  <details id="tDmSum" style="margin:8px 0"><summary style="cursor:pointer;font-weight:600">Tổng kết theo danh mục (theo danh mục sản phẩm trên Pancake; một mã có thể nằm ở nhiều danh mục)</summary>
+  <details id="tDmSum" style="margin:8px 0" hidden><summary style="cursor:pointer;font-weight:600">Tổng kết theo danh mục (theo danh mục sản phẩm trên Pancake; một mã có thể nằm ở nhiều danh mục)</summary>
     <div class="tw"><table><thead><tr><th>Danh mục</th><th class="num">Mã hàng còn tồn</th><th class="num">Tồn dùng</th><th class="num">Tồn Pancake</th><th class="num">Sổ kho</th><th class="num">Đơn đang chờ</th><th class="num">Sắp về</th><th class="num">Đặt, chưa cắt</th></tr></thead><tbody id="tbDm"></tbody></table></div>
   </details>
   <div class="tw"><table><thead><tr><th></th><th>Mã hàng</th><th class="num">Tồn dùng</th><th class="num">Tồn Pancake</th><th class="num">Sổ kho</th><th class="num">Hoàn chờ nhập</th><th class="num">Hoàn đang về</th><th class="num">Đơn đang chờ</th><th class="num">Sắp về</th><th>Lô đang về</th><th class="num">Đặt, chưa cắt</th></tr></thead><tbody id="tbTon"></tbody></table></div>
@@ -398,10 +399,11 @@ function renderTon(){
     const cell=(txt,cls,to)=>{const c=(to||row).insertCell();c.textContent=txt;c.className=cls||'';return c;};
     const ci=row.insertCell();ci.className='img';const u=S.img.get(r.ma);
     if(u){const im=document.createElement('img');im.loading='lazy';im.referrerPolicy='no-referrer';im.alt='';im.src=u;im.onerror=()=>im.remove();ci.append(im);}
-    cell((open?'▾ ':'▸ ')+r.ma,'code');
-    cell(S.stock||S.so?fmt(r.dung)+(r.dungSo?' · '+r.dungSo+' theo sổ':''):'?','num'+(r.dung>0?'':' z'));
+    const cm=cell((open?'▾ ':'▸ ')+r.ma,'code');
+    if(S.so&&(r.dungSo||r.soChua)){const k=document.createElement('div');k.className='kiem '+(r.soChua?'chua':'da');k.textContent=!r.soChua?'Đã kiểm':!r.dungSo?'Chưa kiểm':'Chưa kiểm '+r.soChua+' phân loại';cm.append(k);}   /* anh Tùng 30/11: đã kiểm chữ xanh, chưa kiểm chữ đỏ ngay dưới mã */
+    cell(S.stock||S.so?fmt(r.dung):'?','num'+(r.dung>0?'':' z'));
     cell(S.stock?fmt(r.ton):'?','num'+(r.ton>0?'':' z'));
-    cell(S.so?fmt(r.so)+(r.soChua?' · '+r.soChua+' chưa kiểm':''):'?','num'+(r.so>0?'':' z'));
+    cell(S.so?fmt(r.so):'?','num'+(r.so>0?'':' z'));
     cell(r.hoan?fmt(r.hoan):'','num');cell(r.dv?fmt(r.dv):'','num');
     cell(r.cho?fmt(r.cho):'','num'+(r.cho>r.ton?' warn':''));
     cell(r.ve?fmt(r.ve):'','num');
