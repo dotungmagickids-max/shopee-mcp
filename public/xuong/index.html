@@ -137,6 +137,12 @@ header .dung{color:var(--mut);opacity:1}
 .nav button,.them button.muc{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:9px 10px;border-radius:8px;color:#344054;font-size:14.5px;font-weight:500}
 .nav button:hover{background:#f2f4f7}
 .nav button.on{background:var(--accent-nhe);color:var(--accent);font-weight:700}
+.nav button.cha.on{background:none}
+.nav button.con{padding:7px 10px 7px 39px;font-size:13.5px;color:#475467;position:relative}
+.nav button.con::before{content:'';position:absolute;left:19px;top:0;bottom:0;border-left:1px solid var(--line)}
+.nav button.con.on{background:var(--accent-nhe);color:var(--accent);font-weight:700}
+.nav button.con.on::before{border-left:2px solid var(--accent)}
+@media(min-width:900px){.dau-don .chon-kieu{display:none}}
 .nav svg,.bnav svg,.them svg{width:19px;height:19px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 main.noi{max-width:1240px;width:100%;margin:0 auto;padding:20px 24px 40px}
 .tieude h2{margin:0 0 2px;font-size:22px;font-weight:700}
@@ -373,9 +379,13 @@ const ICON={
   phieu:'<path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8"/>',
   them:'<path d="M5 12h.01M12 12h.01M19 12h.01"/>'
 };
+/* các kiểu xem của tab Đơn: mục con ở thanh bên (máy tính), nút chọn ở đầu trang (điện thoại) */
+const KIEU_DON=[['bang','Bảng theo khâu'],['gantt','Gantt (theo ngày)'],['lich','Lịch'],['ds','Danh sách']];
+const kieuDon=()=>{const k=store.get('mk_xuong_kieu_don');return KIEU_DON.some(x=>x[0]===k)?k:'bang';};
+function chonKieuDon(k){store.set('mk_xuong_kieu_don',k);if(S.tab!=='don')doiTab('don');else{ve();scrollTo(0,0);}}
 const NAV=[
   {nhom:'Tổng quan',ds:[{t:'lenh',ten:'Lệnh sản xuất',ngan:'Tổng quan'}]},
-  {nhom:'Đơn và tiến độ',ds:[{t:'don',ten:'Đơn và tiến độ trả',ngan:'Đơn'},{t:'sua',ten:'Cập nhật tiến độ',ngan:'Cập nhật'}]},
+  {nhom:'Đơn và tiến độ',ds:[{t:'don',ten:'Đơn và tiến độ trả',ngan:'Đơn',con:KIEU_DON},{t:'sua',ten:'Cập nhật tiến độ',ngan:'Cập nhật'}]},
   {nhom:'Sản xuất',ds:[{t:'pa',ten:'Phương án cắt',ngan:'Phương án'},{t:'vai',ten:'Vải',ngan:'Vải'},{t:'gc',ten:'Gia công, QC',ngan:'Gia công'}]},
   {nhom:'Nhập liệu',ds:[{t:'nhap',ten:'Nhập phiếu',ngan:'Nhập phiếu'},{t:'phieu',ten:'Làm phiếu gửi đối tác',ngan:'Làm phiếu'}]}
 ];
@@ -385,7 +395,7 @@ function doiTab(t){S.tab=t;S.saved=null;if(typeof PH!=='undefined')PH.xem=false;
 function veNav(){
   const nav=$('nav'),bn=$('bnav'),ds=$('themDs');nav.textContent='';bn.textContent='';ds.textContent='';
   const nut=(x,cls)=>{const b=document.createElement('button');b.type='button';b.dataset.t=x.t;if(cls)b.className=cls;b.innerHTML=svg(x.t)+'<span></span>';b.lastChild.textContent=cls==='bn'?x.ngan:x.ten;b.onclick=()=>doiTab(x.t);return b;};
-  for(const n of NAV){const h=document.createElement('div');h.className='nhom';h.textContent=n.nhom;nav.append(h);for(const x of n.ds)nav.append(nut(x));
+  for(const n of NAV){const h=document.createElement('div');h.className='nhom';h.textContent=n.nhom;nav.append(h);for(const x of n.ds){nav.append(nut(x,x.con?'cha':''));if(x.con)for(const [k,ten] of x.con){const b=document.createElement('button');b.type='button';b.className='con';b.dataset.t=x.t;b.dataset.k=k;b.textContent=ten;b.onclick=()=>chonKieuDon(k);nav.append(b);}}
     const h2=h.cloneNode(true);const muc=n.ds.filter(x=>!BNAV.includes(x.t));if(muc.length){ds.append(h2);for(const x of muc)ds.append(nut(x,'muc'));}}
   const tat=NAV.flatMap(n=>n.ds);for(const t of BNAV)bn.append(nut(tat.find(x=>x.t===t),'bn'));
   const th=document.createElement('button');th.type='button';th.innerHTML=svg('them')+'<span>Thêm</span>';th.onclick=()=>{$('them').hidden=false;};bn.append(th);
@@ -598,8 +608,8 @@ function ve(){
   const info=$('info');
   info.textContent=S.err||(S.busy&&!d?'Đang đọc sổ hàng xưởng…':d?('Số lấy lúc '+hhmm(S.at)+(S.busy?' · đang tải lại…':'')+' · hôm nay '+day(d.homNay,true)+'. Còn phải trả = số đã cắt − số xưởng đã trả. Kho Magickids đếm lại khi nhận hàng.'):'');
   info.classList.toggle('err',!!S.err);
-  for(const b of document.querySelectorAll('[data-t]'))b.classList.toggle('on',b.dataset.t===S.tab);
-  $('tieuDe').textContent=(NAV.flatMap(n=>n.ds).find(x=>x.t===S.tab)||{ten:''}).ten;
+  for(const b of document.querySelectorAll('[data-t]'))b.classList.toggle('on',b.dataset.t===S.tab&&(!b.dataset.k||b.dataset.k===kieuDon()));
+  $('tieuDe').textContent=(NAV.flatMap(n=>n.ds).find(x=>x.t===S.tab)||{ten:''}).ten+(S.tab==='don'?' · '+KIEU_DON.find(x=>x[0]===kieuDon())[1]:'');
   document.body.classList.toggle('luoi',S.tab==='don');  /* tab Đơn kiểu bảng tự bỏ lưới */
   const cards=$('cards'),body=$('body');cards.textContent='';body.textContent='';
   /* màn Làm phiếu không cần sổ: mất mạng vẫn soạn và in được */
@@ -684,10 +694,10 @@ const lopNhan=k=>k==='late'?'late':k==='ok'?'ok':k==='warn'?'amber':'m';
 /* kiểu xem tab Đơn: bảng kanban theo trạng thái (mặc định) hoặc danh sách */
 const COT_DON=[['cho_cat','Chờ cắt','amber'],['da_cat','Đã cắt','m'],['dang_tra','Đang trả','m'],['xong','Xong','ok']];
 function veDon(d,body){
-  const kieu=(()=>{try{return store.get('mk_xuong_kieu_don')||'bang';}catch(e){return 'bang';}})();
+  const kieu=kieuDon();
   const dau=mk('div','dau-don');
   const chon=mk('div','chon-kieu');
-  for(const [k,t] of [['bang','Bảng'],['gantt','Gantt'],['lich','Lịch'],['ds','Danh sách']]){const b=mk('button',kieu===k?'on':'',t);b.type='button';b.onclick=()=>{try{store.set('mk_xuong_kieu_don',k);}catch(e){}ve();};chon.append(b);}
+  for(const [k,t] of [['bang','Bảng'],['gantt','Gantt'],['lich','Lịch'],['ds','Danh sách']]){const b=mk('button',kieu===k?'on':'',t);b.type='button';b.onclick=()=>chonKieuDon(k);chon.append(b);}
   body.append(dau);
   const dd=kieu==='lich'?d.don:locThang(dau,d.don,thangDon);dau.append(chon);
   const conTraCuaDon=p=>d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo)&&x.trangThai!=='dong').reduce((a,x)=>a+Math.max(0,x.conTra!=null?x.conTra:x.conNo),0);
