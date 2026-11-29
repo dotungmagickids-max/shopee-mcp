@@ -44,7 +44,8 @@ export async function shopFeeRate(start: string, end: string): Promise<{ rate: n
     const data = (r.result.data ?? {}) as { statements?: { revenue_amount?: string; fee_amount?: string }[]; next_page_token?: string };
     for (const s of data.statements ?? []) {
       revenue += Number(s.revenue_amount ?? 0) || 0;
-      fee += Math.abs(Number(s.fee_amount ?? 0) || 0);
+      // Phí ghi âm; dòng hoàn tiền có phí dương (trả lại) và doanh thu âm: cộng theo dấu.
+      fee -= Number(s.fee_amount ?? 0) || 0;
     }
     token = data.next_page_token || undefined;
     if (!token) break;
@@ -118,6 +119,20 @@ export async function adsProfit(opts: { start: string; end: string; storeId?: st
 
   // 2) Phí sàn thật trong kỳ.
   const fee = await shopFeeRate(opts.start, opts.end).catch((e) => ({ rate: DEFAULT_FEE_RATE, source: `mặc định (lỗi sao kê: ${String(e).slice(0, 80)})` }));
+
+  // 2b) Tên sản phẩm (để đọc mã hàng) lấy từ TikTok Shop.
+  await Promise.all(
+    [...bySpu.entries()]
+      .filter(([, v]) => !v.name)
+      .map(async ([spu, v]) => {
+        try {
+          const r = await tiktokCall({ method: "GET", path: `/product/202309/products/${spu}` });
+          v.name = ((r.result.data ?? {}) as { title?: string }).title;
+        } catch {
+          // để trống: hiện "không đọc được mã"
+        }
+      })
+  );
 
   // 3) Giá vốn theo mã.
   const codes = [...new Set([...bySpu.values()].map((v) => codeFromTitle(v.name)).filter((c): c is string => !!c))];

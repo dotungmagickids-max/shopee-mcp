@@ -316,7 +316,8 @@ export async function gmvMaxReport(opts: {
       dimensions: opts.byDay ? [idDim, "stat_time_day"] : [idDim],
       // Thuộc tính tên/trạng thái chỉ có khi không chia theo ngày.
       metrics: [
-        ...(opts.byDay ? [] : byProduct ? ["product_name"] : ["campaign_name", "operation_status"]),
+        // Cấp sản phẩm: TikTok báo "Invalid metric product_name" khi gọi thật, nên tên sản phẩm lấy từ TikTok Shop (ads-profit).
+        ...(opts.byDay || byProduct ? [] : ["campaign_name", "operation_status"]),
         "cost",
         "orders",
         "cost_per_order",
