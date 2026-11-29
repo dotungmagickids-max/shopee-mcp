@@ -6,6 +6,7 @@ Máy chủ MCP nối với TikTok qua hai app riêng:
 |---|---|---|---|
 | **Magickids Gateway** | Partner Center TikTok Shop (partner.tiktokshop.com) | Đọc/ghi shop: đơn, sản phẩm, tài chính, khuyến mãi… | `TIKTOK_APP_KEY`, `TIKTOK_APP_SECRET`, `TIKTOK_SERVICE_ID` hoặc `TIKTOK_AUTH_URL` |
 | **Magickids Content** | developers.tiktok.com | Đẩy video vào **hộp nháp** của kênh TikTok (Content Posting API, "Upload to TikTok") | `TIKTOK_CONTENT_CLIENT_KEY`, `TIKTOK_CONTENT_CLIENT_SECRET` |
+| **Magickids Ads** | business-api.tiktok.com (TikTok API for Business) | **Chỉ đọc** báo cáo quảng cáo: Ad account management + Reporting | `TIKTOK_ADS_APP_ID`, `TIKTOK_ADS_SECRET`, (tùy chọn) `TIKTOK_ADS_AUTH_URL` |
 
 Token của cả hai được mã hóa (`TOKEN_ENC_KEY`) và lưu trong Supabase: bảng `tiktok_accounts` (shop) và
 `tiktok_content_users` (kênh). Việc đẩy video ghi vào `tiktok_content_jobs`. Mọi lệnh gọi shop ghi `audit_log`
@@ -24,6 +25,10 @@ Mở `/admin/tiktok` (đăng nhập quản trị).
   refresh token mới, cái cũ hết hiệu lực; máy chủ tự lưu cái mới.
   Nếu tool báo lỗi token (`access_token_invalid`, `invalid_grant`, "chưa ủy quyền"), hoặc chủ kênh gỡ app trong
   phần cài đặt TikTok, thì bấm lại nút này.
+- **Tài khoản quảng cáo:** bấm **Ủy quyền tài khoản quảng cáo**, đăng nhập TikTok for Business có quyền với tài khoản
+  quảng cáo, chọn tài khoản và đồng ý. Token dài hạn **không hết hạn**; chỉ bấm lại khi gỡ ủy quyền hoặc thêm tài khoản mới.
+  Lưu ở bảng `tiktok_ads_accounts`. Địa chỉ chuyển về phải trùng với "Advertiser redirect URL" của app:
+  `<domain>/api/tiktok/ads/callback`.
 - Khi app Content còn ở **Sandbox**, chỉ các tài khoản có trong *Sandbox settings → Target users* mới ủy quyền được.
 
 ## Tool MCP
@@ -37,6 +42,11 @@ Mở `/admin/tiktok` (đăng nhập quản trị).
 | `tiktok_products` | Sản phẩm (Search Products `POST /product/202502/products/search`), lọc theo `status` |
 | `tiktok_read` | Gọi bất kỳ API chỉ đọc (GET hoặc POST tra cứu: search/query/list/check…) |
 | `tiktok_video_status` | Trạng thái video đã đẩy vào nháp (theo `publish_id`) |
+| `tiktok_ads_accounts` | Tài khoản quảng cáo đã ủy quyền cho app Magickids Ads |
+| `tiktok_ads_report` | Báo cáo quảng cáo thường theo chiến dịch (chi, hiển thị, bấm, chuyển đổi); `spend_real = spend × 1,10`. Không gồm GMV Max |
+| `tiktok_ads_gmv_max` | Báo cáo GMV Max theo chiến dịch hoặc sản phẩm (SPU): chi, đơn, GMV, ROI; `cost_real = cost × 1,10`, `roi_real = GMV / cost_real` |
+
+Báo cáo: tối đa 365 ngày, hoặc 30 ngày khi chia theo ngày. GMV là doanh thu TikTok ghi nhận, chưa trừ hủy/hoàn.
 
 Ghi (chỉ khóa đọc-ghi, **hỏi chủ shop trước khi gọi**):
 
