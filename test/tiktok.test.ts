@@ -28,6 +28,7 @@ type Row = Record<string, unknown>;
 let users: Row[];
 let jobs: Row[];
 let adsAccounts: Row[];
+let shopAccounts: Row[] = [];
 let calls: { url: URL; method: string; headers: Headers; body: unknown }[];
 let video: Buffer;
 let videoType: string;
@@ -47,7 +48,7 @@ async function fakeSupabase(url: URL, init: RequestInit) {
     const code = JSON.parse(String(init.body ?? "{}")).p_code;
     return json(code === "ADT25002" ? [{ ma: "ADT25002", sl_ban: 100, gia_von: 6_100_000, doanh_so: 27_900_000, gia_von_loi: false, gia_von_uoc_tinh: false }] : []);
   }
-  const rows = ({ tiktok_content_users: users, tiktok_content_jobs: jobs, tiktok_ads_accounts: adsAccounts } as Record<string, Row[]>)[table] ?? [];
+  const rows = ({ tiktok_content_users: users, tiktok_content_jobs: jobs, tiktok_ads_accounts: adsAccounts, tiktok_accounts: shopAccounts } as Record<string, Row[]>)[table] ?? [];
   const method = init.method ?? "GET";
   const one = new Headers(init.headers).get("accept")?.includes("vnd.pgrst.object");
   if (method === "GET") {
@@ -123,8 +124,8 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
         if ((url.searchParams.get("dimensions") ?? "").includes("item_group_id")) {
           return ok({
             list: [
-              { dimensions: { item_group_id: "spu1" }, metrics: { product_name: "Áo Polo Dài Tay Bé Trai Magickids ADT25002", cost: "100000", orders: "6", cost_per_order: "0", gross_revenue: "2790000", roi: "27.9" } },
-              { dimensions: { item_group_id: "spu2" }, metrics: { product_name: "Bộ nỉ BD99999", cost: "80000", orders: "0", cost_per_order: "0", gross_revenue: "0", roi: "0" } },
+              { dimensions: { item_group_id: "spu1" }, metrics: { cost: "100000", orders: "6", cost_per_order: "0", gross_revenue: "2790000", roi: "27.9" } },
+              { dimensions: { item_group_id: "spu2" }, metrics: { cost: "80000", orders: "0", cost_per_order: "0", gross_revenue: "0", roi: "0" } },
             ],
             page_info: { page: 1, page_size: 1000, total_number: 2, total_page: 1 },
           });
@@ -158,7 +159,13 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
     return relayRoute.POST(new Request(url, { method: "POST", headers: init.headers, body: init.body as string }));
   }
   if (url.host === "blocked.test") return new Response("<html><body>Access Denied</body></html>", { status: 403 });
-  if (url.host === "open-api.tiktokglobalshop.com") return json({ code: 0, message: "Success", data: { orders: [] } });
+  if (url.host === "open-api.tiktokglobalshop.com") {
+    if (url.pathname === "/product/202309/products/spu1") return json({ code: 0, message: "Success", data: { title: "Áo Polo Dài Tay Bé Trai Magickids ADT25002" } });
+    if (url.pathname === "/product/202309/products/spu2") return json({ code: 0, message: "Success", data: { title: "Bộ nỉ BD99999" } });
+    if (url.pathname === "/finance/202309/statements")
+      return json({ code: 0, message: "Success", data: { statements: [{ revenue_amount: "1000000", fee_amount: "-300000" }, { revenue_amount: "-200000", fee_amount: "60000" }] } });
+    return json({ code: 0, message: "Success", data: { orders: [] } });
+  }
   return new Response("not found", { status: 404 });
 }) as typeof fetch;
 
@@ -496,18 +503,22 @@ describe("Đối chiếu lợi nhuận QC TikTok theo mã", () => {
 
   it("bảng: lọc sản phẩm theo chiến dịch có chi, giá vốn từ mk_product_profit, nhãn đúng", async () => {
     adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+    shopAccounts = [{ open_id: "s1", user_type: 0, seller_name: "MK", shops: [{ id: "7500", name: "MK", region: "VN", cipher: "cip" }], access_token: "shop-token", refresh_token: "r", access_expire_at: Date.now() + 3_600_000, updated_at: "x" }];
     const r = await adsProfit({ start: "2026-11-23", end: "2026-11-29", storeId: "7500" });
+    shopAccounts = [];
     const prod = calls.find((c) => c.url.pathname === "/open_api/v1.3/gmv_max/report/get/" && (c.url.searchParams.get("dimensions") ?? "").includes("item_group_id"))!;
     assert.deepEqual(JSON.parse(prod.url.searchParams.get("filtering")!), { campaign_ids: ["g1"] });
     const a = r.rows.find((x) => x.ma === "ADT25002")!;
-    // chi thật 110.000; GMV 2.790.000; phí sàn mặc định 25% → tiền về 2.092.500; giá bán TB 279.000 → 10 cái × 61.000 = 610.000
+    // phí sàn theo sao kê, cộng theo dấu: (300.000 − 60.000) / (1.000.000 − 200.000) = 30%
+    assert.equal(r.phi_san.ti_le, "30.0%");
+    // chi thật 110.000; GMV 2.790.000 → tiền về 1.953.000; giá bán TB 279.000 → 10 cái × 61.000 = 610.000
     assert.equal(a.chi_qc_that, 110000);
     assert.equal(a.so_cai_uoc, 10);
     assert.equal(a.gia_von, 610000);
-    assert.equal(a.lai_sau_qc, 2092500 - 610000 - 110000);
+    assert.equal(a.lai_sau_qc, 1953000 - 610000 - 110000);
     assert.equal(a.de_xuat, "tách riêng để scale");
     const b = r.rows.find((x) => x.ma === "BD99999")!;
     assert.equal(b.de_xuat, "nên bỏ");
-    assert.match(r.phi_san.nguon, /mặc định/);
+    assert.match(r.phi_san.nguon, /sao kê/);
   });
 });
