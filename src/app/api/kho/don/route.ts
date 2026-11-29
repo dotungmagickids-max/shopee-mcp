@@ -1,6 +1,6 @@
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
-import { chotKiem, cleanPhien, docTon, ghiPhien, ghiSo } from "@/lib/so-kho";
+import { chotKiem, cleanPhien, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
 import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
@@ -62,6 +62,7 @@ export async function GET(request: Request) {
     if (sp.get("laylech")) return json(await lechList());
     if (sp.get("giaovtp")) return json(await giaoProblems());
     if (sp.get("sokho")) return json(await docTon(sp.get("sku") || undefined));
+    if (sp.get("chotcho")) return json({ rows: await dsChoChot() });
     if (sp.get("huy")) return json(await cancelledRecent());
     if (sp.get("tonpancake")) return json(await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi));
     const dot = sp.get("kiemke");
@@ -98,6 +99,8 @@ export async function GET(request: Request) {
  *                     → { saved, skipped, errors[] } dòng sổ máy kho được ghi; id trùng thì bỏ qua
  *   action "chotkiem" { dot: YYYY-MM-DD, ma: mã hàng (QD26001), xem?: true, nguoi? } → { ma, luc, dong[{ sku, dem, truoc, chenh }], daChot }
  *                     xem = true: chỉ xem chênh. Không xem: số đếm của đợt thành mốc mới của từng phân loại (cần tên người chốt)
+ *   action "xinchot"  { dot, ma, nguoi } → yêu cầu chốt kiểm chờ anh Tùng duyệt (kèm bảng chênh). GET ?chotcho=1 → { rows[] }
+ *   action "duyetchot" { dot, ma, duyet } → chốt theo yêu cầu khi anh Tùng đã duyệt (Thu Hà gọi, không đặt trên trang kho)
  *   action "giaomark" { ma, du_lieu: { state?: "phat-lai" | "cho-hoan" | "sua-thong-tin" | "chua-lien-lac" | "", note? } } → { ok }
  *                     kết quả xử lý một đơn giao có vấn đề; chỉ ghi sổ mình, không bấm gì trên Viettel Post hay Pancake
  *   action "huymark"  { ma, du_lieu: { state?: "lay-lai" | "da-di" | "", note? } } → { ok }
@@ -135,10 +138,18 @@ export async function POST(request: Request) {
       await huyMarkSet(ma, body?.du_lieu);
       return json({ ok: true });
     }
-    if (body?.action === "chotkiem") {
+    if (body?.action === "chotkiem" || body?.action === "xinchot" || body?.action === "duyetchot") {
       if (!validDay(body?.dot)) return json({ error: "dot phải có dạng YYYY-MM-DD" }, 400);
       const { entries } = await kiemList(body.dot);
-      return json(await chotKiem(body.dot, String(body?.ma ?? ""), body?.nguoi == null ? null : String(body.nguoi), !!body?.xem, entries));
+      const ma = String(body?.ma ?? "");
+      if (body.action === "xinchot") return json(await xinChotKiem(body.dot, ma, String(body?.nguoi ?? ""), entries));
+      if (body.action === "duyetchot") {
+        if (!String(body?.duyet ?? "").trim()) return json({ error: "thiếu người duyệt" }, 400);
+        return json(await duyetChotKiem(body.dot, ma, String(body.duyet), entries));
+      }
+      // Anh Tùng chốt 30/11/2026: chốt kiểm phải có anh duyệt; trang kho chỉ xem chênh và gửi duyệt.
+      if (!body?.xem) return json({ error: "chốt kiểm cần anh Tùng duyệt: dùng gửi duyệt (xinchot)" }, 403);
+      return json(await chotKiem(body.dot, ma, null, true, entries));
     }
     if (body?.action === "phiendong") {
       const p = cleanPhien(body);
