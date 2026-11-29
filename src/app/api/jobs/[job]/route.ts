@@ -6,6 +6,7 @@ import { dongBoCskh } from "@/lib/cskh/data";
 import { lookupOrder, productCatalog } from "@/lib/kho";
 import { cached, lechList, nhapList } from "@/lib/kho-store";
 import { homNayVN } from "@/lib/san-xuat";
+import { canhBaoJob } from "@/lib/sx-canh-bao";
 import { gomMaQuet, nhapTuDong, tamTinh } from "@/lib/so-kho";
 import { chamNgay } from "@/lib/cskh/cham-data";
 import { backfillJob, capsJob, collectJob, dailyJob, launchJob, lifecycleJob, morningReportJob, refreshJob, resetJob } from "@/lib/autopilot/jobs";
@@ -36,6 +37,7 @@ const PARTS = ["ads", "orders", "escrow", "costs", "roas", "steps"] as const;
  *   POST /api/jobs/cskh[?date=YYYY-MM-DD]               đồng bộ chat Pancake (chỉ đọc) cho trang /cskh; chạy lại được
  *   POST /api/jobs/cskh-cham[?date=…&model=…&max=…&lai=1]  AI chấm các cuộc chat của ngày (mặc định hôm qua); chạy lại được, chấm tiếp phần còn lại
  *   POST /api/jobs/so-kho-tam-tinh[?date=YYYY-MM-DD]   23:30 và 05:30: tạm tính xuất kho từ video đóng hàng "Đủ" (&thieu=1: tính cả "Thiếu"; mặc định hôm nay và hôm qua) + cộng nhập xưởng, nhập hoàn; chạy lại được
+ *   POST /api/jobs/sx-canh-bao                          06:20: tin gộp cảnh báo sản xuất cho anh (lô trễ, vải trễ, gia công trễ, phương án chờ duyệt, lệch giao nhận)
  * Header bắt buộc: Authorization: Bearer <JOB_SECRET>
  */
 export async function POST(request: Request, ctx: { params: Promise<{ job: string }> }) {
@@ -60,6 +62,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ job: strin
     else if (job === "care-weekly") result = await careWeeklyJob();
     else if (job === "lifecycle") result = await lifecycleJob();
     else if (job === "backfill" && /^\d{4}-\d{2}-\d{2}$/.test(sp.get("date") ?? "")) result = await backfillJob(sp.get("date")!);
+    else if (job === "sx-canh-bao") result = await canhBaoJob(homNayVN());
     else if (job === "cskh-cham") result = await chamNgay(/^\d{4}-\d{2}-\d{2}$/.test(sp.get("date") ?? "") ? sp.get("date")! : undefined, { model: sp.get("model") ?? undefined, toiDa: Number(sp.get("max")) || undefined, lai: sp.get("lai") === "1" });
     else if (job === "so-kho-tam-tinh") {
       const d = sp.get("date") ?? "";

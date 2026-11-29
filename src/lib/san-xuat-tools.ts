@@ -264,6 +264,47 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
     async ({ lo_id, ma_hang }) => call("mk_sx_hanh_trinh", { p_agent: agent, p_lo_id: lo_id ?? null, p_ma_hang: ma_hang || null })
   );
 
+  server.registerTool(
+    "mk_sx_tong_quan",
+    {
+      title: "Sản xuất: tổng quan lệnh",
+      description:
+        "Every production order (= purchase order to the factory) not cancelled: current stage (cho_phuong_an, cho_dat_vai, " +
+        "cho_vai_ve, cho_cat, da_cat, dang_gia_cong, dang_tra, xong), original order qty, cut, factory delivered, warehouse " +
+        "counted, next scheduled milestone and number of alerts.",
+      inputSchema: {},
+      annotations: ro,
+    },
+    async () => call("mk_sx_tong_quan", { p_agent: agent })
+  );
+  server.registerTool(
+    "mk_sx_lenh",
+    {
+      title: "Sản xuất: một lệnh sản xuất",
+      description:
+        "Everything about one production order: order lines and quantity milestones with history, technical file, cutting " +
+        "plans with approval history, fabric, lots with journey (outsourcing, QC), costs, documents, schedule (planned / " +
+        "actual / owner per milestone; actual dates are filled from recorded data when empty), alerts and change log. " +
+        "Purchase prices are not included.",
+      inputSchema: { phieu_dat_id: z.coerce.number().int().positive() },
+      annotations: ro,
+    },
+    async ({ phieu_dat_id }) => call("mk_sx_lenh", { p_agent: agent, p_phieu_dat_id: phieu_dat_id })
+  );
+  server.registerTool(
+    "mk_sx_canh_bao",
+    {
+      title: "Sản xuất: cảnh báo",
+      description:
+        "Production alerts computed with plain SQL (no AI): lots past due with goods owed, fabric late, outsourcing past due, " +
+        "cutting plans waiting for Magickids approval, plans waiting for marker/factory, factory-delivered vs warehouse-counted " +
+        "mismatches, schedule milestones past due, approved plans without a fabric order. doi_tuong anh = Magickids, xuong = factory.",
+      inputSchema: {},
+      annotations: ro,
+    },
+    async () => call("mk_sx_canh_bao", { p_agent: agent })
+  );
+
   if (ctx.access !== "read_write") return;
 
   server.registerTool(
@@ -671,5 +712,65 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
       annotations: add,
     },
     async (v) => call("mk_sx_s4_huy", { p_agent: agent, p_bang: v.bang, p_id: v.id, p_ly_do: v.ly_do })
+  );
+
+  server.registerTool(
+    "mk_sx_lich_save",
+    {
+      title: "Sản xuất: mốc lịch của lệnh",
+      description: "Set the planned date, actual date and owner of one milestone of a production order. Fields left out are kept. Actual dates are usually filled automatically from recorded data.",
+      inputSchema: {
+        phieu_dat_id: z.coerce.number().int().positive(),
+        moc: z.enum(["chot_pa", "dat_vai", "vai_ve", "cat", "in", "theu", "may", "qc", "giao_hang"]),
+        nguon, hen: date.optional(), thuc_te: date.optional(), phu_trach: z.string().trim().max(60).optional(), ghi_chu: z.string().max(300).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_lich_save", {
+        p_agent: agent, p_phieu_dat_id: v.phieu_dat_id, p_moc: v.moc, p_nguon: v.nguon, p_hen: v.hen ?? null, p_thuc_te: v.thuc_te ?? null,
+        p_phu_trach: v.phu_trach ?? null, p_ghi_chu: v.ghi_chu ?? null,
+      })
+  );
+  server.registerTool(
+    "mk_sx_chung_tu_nhan",
+    {
+      title: "Sản xuất: nhận ảnh chứng từ (chống trùng)",
+      description:
+        "Register a document photo by its SHA-256 (e.g. a cut sheet or delivery slip forwarded from Zalo) BEFORE entering its " +
+        "numbers. If the same photo was already registered it is not added again: the result has da_co = true and shows " +
+        "whether it was already entered (trang_thai, ghi_vao). AI-read numbers go in ban_nhap as a draft only. After the " +
+        "numbers are entered and checked by a person, call mk_sx_chung_tu_xac_nhan.",
+      inputSchema: {
+        sha256: z.string().trim().regex(/^[0-9a-fA-F]{64}$/, "SHA-256 dạng 64 ký tự hex").describe("Mã băm SHA-256 của file ảnh"),
+        kenh: z.enum(["zalo", "xuong_web", "khac"]),
+        loai: z.enum(["phieu_cat", "phieu_giao", "bill_vai", "phieu_gia_cong", "phieu_qc", "hoa_don", "khac"]),
+        nguon, link: z.string().trim().max(500).optional(), ban_nhap: z.record(z.string(), z.unknown()).optional(),
+        phieu_dat_id: z.coerce.number().int().positive().optional(), lo_id: z.coerce.number().int().positive().optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_chung_tu_nhan", {
+        p_agent: agent, p_sha256: v.sha256, p_kenh: v.kenh, p_loai: v.loai, p_nguon: v.nguon, p_link: v.link ?? null,
+        p_ban_nhap: v.ban_nhap ?? null, p_phieu_dat_id: v.phieu_dat_id ?? null, p_lo_id: v.lo_id ?? null,
+      })
+  );
+  server.registerTool(
+    "mk_sx_chung_tu_xac_nhan",
+    {
+      title: "Sản xuất: xác nhận / bỏ ảnh chứng từ",
+      description: "After a person checked the numbers and they were written to the ledger, mark the document confirmed (da_xac_nhan) with where it went (ghi_vao); or drop it (bo). Only once.",
+      inputSchema: {
+        id: z.coerce.number().int().positive(), nguoi: z.string().trim().min(2).max(60), trang_thai: z.enum(["da_xac_nhan", "bo"]),
+        ghi_vao: z.string().trim().max(200).optional(), phieu_dat_id: z.coerce.number().int().positive().optional(), lo_id: z.coerce.number().int().positive().optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_chung_tu_xac_nhan", {
+        p_agent: agent, p_id: v.id, p_nguoi: v.nguoi, p_trang_thai: v.trang_thai, p_ghi_vao: v.ghi_vao ?? null,
+        p_phieu_dat_id: v.phieu_dat_id ?? null, p_lo_id: v.lo_id ?? null,
+      })
   );
 }
