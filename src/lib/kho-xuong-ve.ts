@@ -195,3 +195,36 @@ export async function taoPhieuVe(v: any, nguoi: string): Promise<{ id: number | 
   fail("mk_sx_arrival_save", error);
   return { id: Number((data as any)?.hang_ve?.id) || null };
 }
+
+/* ---------- Phiếu xưởng gửi bằng ảnh (anh Tùng 30/11/2026): kho chụp phiếu (viết tay hoặc ảnh Excel), AI đọc thành phiếu,
+   kho soát rồi lưu; một ảnh có thể ra nhiều phiếu (mỗi mã hàng + lô một phiếu). Ảnh đã lưu phiếu thì báo trùng. ---------- */
+
+const PHAM_VI_ANH = "anh-phieu-xuong";
+
+export async function anhDaDung(sha: string): Promise<{ at: number; phieu: number[]; nguoi?: string } | null> {
+  const r = await db().from("kho_ghi_chu").select("du_lieu").eq("pham_vi", PHAM_VI_ANH).eq("khoa", sha).maybeSingle();
+  if (r.error) return null;
+  return (r.data?.du_lieu as any) ?? null;
+}
+
+/** Lưu nhiều phiếu xưởng giao cùng lúc (từ một ảnh). Trả id từng phiếu và lỗi của nhóm nào không lưu được. */
+export async function taoNhieuPhieuVe(v: any, nguoi: string): Promise<{ ok: Array<{ ma_hang: string; lo: string; id: number | null }>; loi: Array<{ ma_hang: string; lo: string; error: string }> }> {
+  const nhom = Array.isArray(v?.nhom) ? v.nhom.slice(0, 30) : [];
+  if (!nhom.length) throw new Error("Phiếu chưa có dòng nào");
+  const ok: Array<{ ma_hang: string; lo: string; id: number | null }> = [];
+  const loi: Array<{ ma_hang: string; lo: string; error: string }> = [];
+  for (const g of nhom) {
+    const ma = normSku(String(g?.ma_hang ?? "")), lo = String(g?.lo ?? "").trim();
+    try {
+      const r = await taoPhieuVe({ ma_hang: ma, lo, ngay: v?.ngay, so_phieu: v?.so_phieu, dong: g?.dong }, nguoi);
+      ok.push({ ma_hang: ma, lo, id: r.id });
+    } catch (e) {
+      loi.push({ ma_hang: ma, lo, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const sha = String(v?.sha ?? "");
+  if (/^[0-9a-f]{64}$/.test(sha) && ok.length) {
+    await db().from("kho_ghi_chu").upsert({ pham_vi: PHAM_VI_ANH, khoa: sha, du_lieu: { at: Date.now(), phieu: ok.map((x) => x.id), nguoi }, cap_nhat: new Date().toISOString() });
+  }
+  return { ok, loi };
+}

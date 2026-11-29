@@ -48,3 +48,26 @@ describe("kiểm hàng xưởng về", () => {
     assert.deepEqual(tinhKiemVe(phieu, [{ sku: "ZZ99999X1", qty: 1 }, { sku: "ZZ99999X1", qty: -1 }]).ngoai, []);
   });
 });
+
+import { lamSachPhieuKho } from "../src/lib/phieu-kho-sach";
+describe("làm sạch phiếu xưởng gửi kho (AI đọc ảnh)", () => {
+  it("mã viết hoa liền, lô dạng L1, size chỉ số, bỏ ô trống, gộp dòng trùng", () => {
+    const p = lamSachPhieuKho({
+      ngay: "2026-11-27",
+      so_phieu: "",
+      ghi_chu: "",
+      dong: [
+        { ma_hang: "ab 26001", lo: "Lô 1", mau: "Đỏ", size: "SIZE 160", so: "14" },
+        { ma_hang: "AB26001", lo: "L1", mau: "đỏ", size: "160", so: "1" },
+        { ma_hang: "AB26001", lo: "LÔ 2", mau: "Xanh than", size: "130", so: "1.1" },
+        { ma_hang: "CD26001", lo: "", mau: "Đen", size: "150", so: "" },
+        { ma_hang: "", lo: "", mau: "Đen", size: "150", so: "5" },
+      ],
+    });
+    assert.deepEqual(p.dong, [
+      { ma: "AB26001", lo: "L1", mau: "Đỏ", size: "160", so: 15 },
+      { ma: "AB26001", lo: "L2", mau: "Xanh than", size: "130", so: 11 },
+    ]);
+    assert.equal(p.ngay, "2026-11-27");
+  });
+});

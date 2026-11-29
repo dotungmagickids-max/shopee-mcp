@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { lamSachPhieuKho, type PhieuKhoDoc } from "./phieu-kho-sach";
+export { lamSachPhieuKho, type PhieuKhoDoc };
 
 /**
  * Đọc ảnh chụp phiếu của xưởng (phiếu cắt, phiếu đóng gói, phiếu đặt vải) ra bảng để người nhập SOÁT LẠI rồi mới lưu.
@@ -154,6 +156,52 @@ export async function docAnhPhieu(anh: { loai: LoaiAnh; kieu: KieuAnh; duLieu: s
     if (err instanceof Anthropic.APIError) {
       console.error(`[xuong] đọc ảnh lỗi ${err.status}:`, err.message);
       return { ok: false, status: 502, error: "Máy đọc ảnh đang lỗi, thử lại sau hoặc nhập tay" };
+    }
+    throw err;
+  }
+}
+
+/* ---------- Phiếu xưởng gửi kho (anh Tùng 30/11/2026): một phiếu có thể nhiều mã hàng, nhiều lô; viết tay hoặc ảnh bảng Excel ---------- */
+
+const PhieuKho = z.object({
+  ngay: z.string(),
+  so_phieu: z.string(),
+  dong: z.array(z.object({ ma_hang: z.string(), lo: z.string(), mau: z.string(), size: z.string(), so: z.string() })),
+  ghi_chu: z.string(),
+});
+
+
+const VIEC_KHO = `Đây là PHIẾU XUẤT KHO (phiếu giao hàng) xưởng gửi cho Magickids: số hàng xưởng giao theo mã hàng, lô, màu, size.
+Phiếu có thể viết tay hoặc là ảnh chụp bảng Excel; có thể có NHIỀU mã hàng và NHIỀU lô trên cùng một phiếu.
+Chép mỗi ô có số thành MỘT dòng: ma_hang, lo, mau, size, so.
+- Mã hàng viết một lần cho nhiều dòng màu bên dưới thì các dòng dưới dùng lại mã đó (kể cả khi ô bị gộp).
+- lo: chép theo dạng "L" + số ("Lô 1", "LÔ 1", "L.1" → "L1"). Lô viết một lần cho nhiều dòng thì dùng lại. Không ghi lô thì "".
+- mau: viết đầy đủ, chữ thường trừ chữ đầu: "X" hoặc "X." là "Xanh" ("X Biển" → "Xanh biển", "X Than" → "Xanh than"); "ĐEN" → "Đen"; "ĐỎ" → "Đỏ".
+- size: chỉ số size ở đầu cột ("SIZE 150" → "150").
+- so: chỉ chữ số. Không chép ô trống, cột hoặc dòng "Tổng", dòng đã gạch bỏ.
+- ngay: ngày trên phiếu. so_phieu: số phiếu nếu có, không có thì "".`;
+
+/** Đọc ảnh phiếu xưởng gửi kho (nhiều mã, nhiều lô). Không ghi gì vào database. */
+export async function docAnhPhieuKho(anh: { kieu: KieuAnh; duLieu: string }, homNay: string): Promise<{ ok: true; phieu: PhieuKhoDoc } | { ok: false; status: number; error: string }> {
+  if (!process.env.ANTHROPIC_API_KEY?.trim()) return { ok: false, status: 501, error: CHUA_BAT_DOC_ANH };
+  const client = new Anthropic({ timeout: 50_000, maxRetries: 0 });
+  try {
+    const r = await client.messages.parse({
+      model: MO_HINH,
+      max_tokens: 16000,
+      system: HE_THONG,
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: anh.kieu, data: anh.duLieu } }, { type: "text", text: `Hôm nay là ${homNay}.\n\n${VIEC_KHO}` }] }],
+      output_config: { effort: "high", format: zodOutputFormat(PhieuKho) },
+    });
+    if (r.stop_reason === "refusal" || !r.parsed_output) return { ok: false, status: 422, error: "Chưa đọc được ảnh này. Chụp lại rõ hơn hoặc gõ tay." };
+    return { ok: true, phieu: lamSachPhieuKho(r.parsed_output) };
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return { ok: false, status: 501, error: CHUA_BAT_DOC_ANH };
+    if (err instanceof Anthropic.RateLimitError) return { ok: false, status: 429, error: "Máy đọc ảnh đang bận, thử lại sau một phút" };
+    if (err instanceof Anthropic.APIConnectionError) return { ok: false, status: 504, error: "Đọc ảnh quá lâu hoặc mất kết nối, thử lại" };
+    if (err instanceof Anthropic.APIError) {
+      console.error(`[kho] đọc ảnh phiếu lỗi ${err.status}:`, err.message);
+      return { ok: false, status: 502, error: "Máy đọc ảnh đang lỗi, thử lại sau hoặc gõ tay" };
     }
     throw err;
   }

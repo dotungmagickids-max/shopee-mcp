@@ -126,6 +126,7 @@ body.rec #recinfo{color:var(--red)}
 .right{display:flex;flex-direction:column;gap:8px}
 .filters{display:flex;gap:6px;flex-wrap:wrap}
 .filters[hidden]{display:none}
+#veSoat input{min-width:0}#veSoat select{min-width:0;max-width:60px}
 .filters input[type=search]{flex:1;min-width:140px}
 #list{flex:1;overflow:auto;border-top:1px solid var(--line)}
 .row{display:grid;grid-template-columns:1fr auto;gap:4px 8px;padding:8px 2px;border-bottom:1px solid var(--line)}
@@ -228,6 +229,10 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   .cards{grid-template-columns:repeat(2,1fr)}
   #gate .box{padding:18px}
   #gate button.primary{font-size:20px;padding:14px 20px}
+  .form{grid-template-columns:1fr}
+  dialog{max-width:96vw;padding:14px}
+  #veSoat input,#veSoat select{font-size:15px;padding:5px 4px}
+  #veSoat td,#veSoat th{padding:3px 2px}
 }
 </style>
 </head>
@@ -287,19 +292,19 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <button data-v="rec" data-m="DH" class="on">Quay mới</button>
     <button data-v="list" data-m="DH">Danh sách video</button>
     <button data-v="soat">Soát đơn</button>
+    <button data-v="rec" data-m="HH">Quay hàng hoàn</button>
+    <button data-v="list" data-m="HH">Video hàng hoàn</button>
   </div></div>
-  <div class="nvg"><button class="nvh" type="button"><i data-ic="back"></i>Hàng hoàn<i data-ic="chev" class="chev"></i></button><div class="nvi">
-    <button data-v="rec" data-m="HH">Quay mới</button>
-    <button data-v="list" data-m="HH">Danh sách video</button>
-    <button data-v="hoan">Soát hàng hoàn</button>
+  <div class="nvg"><button class="nvh" type="button"><i data-ic="back"></i><span class="ll">Nhập hàng</span><span class="sl">Nhập hàng</span><i data-ic="chev" class="chev"></i></button><div class="nvi">
+    <button data-v="hoan">Hàng hoàn về</button>
     <button data-v="nhap">Nhập hàng hoàn</button>
+    <button data-v="xve">Nhập hàng xưởng</button>
+    <button data-v="skkiem">Cân kho</button>
   </div></div>
   <div class="nvg"><button class="nvh" type="button"><i data-ic="truck"></i><span class="ll">Viettel Post</span><span class="sl">Viettel</span><i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="giao">Giao có vấn đề</button>
   </div></div>
   <div class="nvg"><button class="nvh" type="button"><i data-ic="book"></i>Sổ kho<i data-ic="chev" class="chev"></i></button><div class="nvi">
-    <button data-v="xve">Nhập kho</button>
-    <button data-v="skkiem">Kiểm kho</button>
     <button data-v="skton">Tồn kho</button>
     <button data-v="skbc">Báo cáo xuất nhập</button>
     <button data-v="skchieu">So chiếu Pancake</button>
@@ -345,10 +350,11 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 </main>
 <section id="vHome" class="card view" hidden></section>
 <section id="vVe" class="card view" hidden>
-  <h2>Nhập kho · hàng xưởng về</h2>
-  <div class="hint" style="margin:-4px 0 8px;white-space:normal">Kiểm và nhập hàng xưởng giao: chọn phiếu, quét mã, chốt phiếu kiểm. Hàng hoàn nhập ở mục Hàng hoàn → Nhập hàng hoàn.</div>
+  <h2>Nhập hàng xưởng</h2>
+  <div class="hint" style="margin:-4px 0 8px;white-space:normal">Xưởng gửi phiếu (viết tay hoặc ảnh): chụp hoặc chọn ảnh phiếu, máy đọc thành phiếu, soát rồi Lưu. Sau đó bấm Kiểm từng phiếu, quét mã, chốt.</div>
   <div id="veDs">
-    <div class="filters"><button id="btnVeTai" class="primary" type="button">Tải lại</button><button id="btnVeThem" type="button">+ Thêm phiếu xưởng giao</button></div>
+    <div class="filters"><button id="btnVeAnh" class="primary" type="button">📷 Chụp / chọn ảnh phiếu xưởng</button><input id="veAnhFile" type="file" accept="image/*" hidden><button id="btnVeThem" type="button">Gõ tay</button><button id="btnVeTai" type="button">Tải lại</button></div>
+    <div id="veSoat" hidden style="border:2px solid var(--dh);border-radius:10px;padding:10px;margin:10px 0;background:#f6fbf8"></div>
     <div class="hint" id="veInfo" style="margin:8px 0;white-space:normal"></div>
     <div id="veList"></div>
   </div>
@@ -1125,7 +1131,7 @@ const S={dir:null,dirOK:false,worker:null,stream:null,track:null,camOK:false,cam
   mode:'DH',view:'rec',listMode:'DH',viewOnly:false,rec:null,sessions:new Map(),seq:0,videos:[],pending:0,saving:0,settings:Object.assign({},DEFAULTS),check:null,catalog:new Set(),pair:new Map(),keepBanner:false,
   cam2:{track:null,ok:false,worker:null,raw:'',rawAt:0,cand:'',candN:0,candAt:0,pending:false,blocks:new Map(),retry:false},started:false,ac:null,retrying:false,playing:null};
 if(TEST)window.__mk=S;
-if(TEST)window.__thu={code128:t=>code128(t),camQuet:f=>camQuet(f),hoan:()=>HOAN,arrive:c=>hoanArrive(c)};   /* chỉ chế độ thử: để kiểm camera giả */
+if(TEST)window.__thu={code128:t=>code128(t),camQuet:f=>camQuet(f),hoan:()=>HOAN,arrive:c=>hoanArrive(c),veAnh:f=>veAnhChon(f)};   /* chỉ chế độ thử: để kiểm camera giả */
 
 const p2=n=>String(n).padStart(2,'0');
 const dayStr=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
@@ -1615,7 +1621,7 @@ function mockGiao(){
     Object.assign(mk(9,'Chờ phát lại','Người nhận hẹn phát lại (09:20 19/11)',8,[{sku:'QD26033GHI180',quantity:1}],false),{kq:'giao'})]};
 }
 /* chế độ thử: phiếu xưởng giao giả (mã giả, số giả) */
-const MOCKVE={phieu:[{id:71,ngay:dayStr(new Date()),ma_hang:'QD26001',lo:'L5',so_phieu_xuong:'X-12',nguoi_ky:null,so_phieu_pancake:null,trang_thai:'cho_kiem',dong:[{mau:'Đen',size:'160',sku:'QD26001DEN160',xuong_giao:20,kho_dem:null},{mau:'Đen',size:'170',sku:'QD26001DEN170',xuong_giao:15,kho_dem:null},{mau:'Be',size:'160',sku:'QD26001BE160',xuong_giao:10,kho_dem:null}]}],luot:{71:[]},lo:[{id:5,ma_hang:'QD26001',lo:'L5',dong:[{mau:'Đen',size:'160',so_cat:40},{mau:'Be',size:'160',so_cat:30}]}]};
+const MOCKVE={phieu:[{id:71,ngay:dayStr(new Date()),ma_hang:'QD26001',lo:'L5',so_phieu_xuong:'X-12',nguoi_ky:null,so_phieu_pancake:null,trang_thai:'cho_kiem',dong:[{mau:'Đen',size:'160',sku:'QD26001DEN160',xuong_giao:20,kho_dem:null},{mau:'Đen',size:'170',sku:'QD26001DEN170',xuong_giao:15,kho_dem:null},{mau:'Be',size:'160',sku:'QD26001BE160',xuong_giao:10,kho_dem:null}]}],luot:{71:[]},lo:[{id:5,ma_hang:'QD26001',lo:'L5',dong:[{mau:'Đen',size:'150',so_cat:40},{mau:'Đen',size:'170',so_cat:90}]},{id:6,ma_hang:'ADT26001',lo:'L1',dong:[{mau:'Đỏ',size:'160',so_cat:20},{mau:'Xanh biển',size:'130',so_cat:10}]},{id:7,ma_hang:'ADT26001',lo:'L2',dong:[{mau:'Đỏ',size:'170',so_cat:60},{mau:'Xanh than',size:'130',so_cat:12}]}]};
 function mockVeXem(id,gan){
   const p=MOCKVE.phieu.find(x=>x.id===id),luot=MOCKVE.luot[id]||[],by=new Map(p.dong.map(d=>[d.sku,d])),k=d=>d.mau+'|'+d.size,dem={},ngoai={};
   for(const l of luot){const d=by.get(l.sku)||(gan[l.sku]?p.dong.find(x=>k(x)===gan[l.sku]):null);if(d)dem[k(d)]=(dem[k(d)]||0)+l.qty;else ngoai[l.sku]=(ngoai[l.sku]||0)+l.qty;}
@@ -1624,6 +1630,8 @@ function mockVeXem(id,gan){
 }
 async function apiPost(body,timeout){
   if(TEST){
+    if(body.action==='vedocanh'){await sleep(800);return {ok:true,sha:'a'.repeat(64),phieu:{ngay:'2026-11-27',soPhieu:'',ghiChu:'Phiếu có 2 mã hàng, 3 lô (dữ liệu giả).',dong:[{ma:'QD26001',lo:'',mau:'Đen',size:'150',so:27},{ma:'QD26001',lo:'',mau:'Đen',size:'170',so:84},{ma:'ADT26001',lo:'L1',mau:'Đỏ',size:'160',so:14},{ma:'ADT26001',lo:'L2',mau:'Đỏ',size:'170',so:53},{ma:'ADT26001',lo:'L2',mau:'Xanh than',size:'130',so:11}]}};}
+    if(body.action==='vetaonhieu'){await sleep(300);const ok=[],loi=[];for(const g of body.nhom){const l=MOCKVE.lo.find(x=>x.ma_hang===g.ma_hang&&x.lo===g.lo);if(!l){loi.push({ma_hang:g.ma_hang,lo:g.lo,error:'Chưa có lô cắt (giả)'});continue;}const id=100+MOCKVE.phieu.length;MOCKVE.phieu.unshift({id,ngay:body.ngay,ma_hang:l.ma_hang,lo:l.lo,so_phieu_xuong:body.so_phieu||null,nguoi_ky:null,so_phieu_pancake:null,trang_thai:'cho_kiem',dong:g.dong.map(d=>({mau:d.mau,size:d.size,sku:l.ma_hang+veBoDau(d.mau)+d.size,xuong_giao:d.so,kho_dem:null}))});MOCKVE.luot[id]=[];ok.push({ma_hang:g.ma_hang,lo:g.lo,id});}return {ok,loi};}
     if(body.action==='vescan'){await sleep(80);(MOCKVE.luot[body.phieu]=MOCKVE.luot[body.phieu]||[]).push(...body.rows.map(r=>Object.assign({nguoi:'Người thử'},r)));return {saved:body.rows.length,skipped:0};}
     if(body.action==='vechot'){await sleep(200);const r=mockVeXem(body.phieu,body.gan||{});const p=MOCKVE.phieu.find(x=>x.id===body.phieu);p.nguoi_ky='Người thử';p.trang_thai='da_chot';p.dong.forEach(d=>{d.kho_dem=r.dong.find(x=>x.sku===d.sku).dem;});return Object.assign(r,{phieu:p,chot_luc:Date.now()});}
     if(body.action==='vetao'){await sleep(200);const l=MOCKVE.lo.find(x=>x.ma_hang===body.ma_hang&&x.lo===body.lo);const id=100+MOCKVE.phieu.length;MOCKVE.phieu.unshift({id,ngay:body.ngay,ma_hang:l.ma_hang,lo:l.lo,so_phieu_xuong:body.so_phieu||null,nguoi_ky:null,so_phieu_pancake:null,trang_thai:'cho_kiem',dong:body.dong.map(d=>({mau:d.mau,size:d.size,sku:l.ma_hang+norm(d.mau).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/Đ/g,'D')+d.size,xuong_giao:d.so,kho_dem:null}))});MOCKVE.luot[id]=[];return {id};}
@@ -3130,7 +3138,7 @@ async function skOpen(view){
   if(!$('skDay').value)$('skDay').value=dayStr(new Date());
   /* Anh Tùng 30/11/2026: mục trong Sổ kho là chỗ LÀM việc (nhập kho, kiểm kho); báo cáo xuất / nhập / tiến độ kiểm gom vào "Báo cáo xuất nhập" */
   const bc=view==='skbc',sub=bc?(S.skbc||'skxuat'):view;
-  const title={skkiem:'Kiểm kho',skton:'Tồn kho',skbc:'Báo cáo xuất nhập',skchieu:'So chiếu sổ kho với Pancake'}[view]||'Sổ kho';$('skTitle').textContent=title;
+  const title={skkiem:'Cân kho',skton:'Tồn kho',skbc:'Báo cáo xuất nhập',skchieu:'So chiếu sổ kho với Pancake'}[view]||'Sổ kho';$('skTitle').textContent=title;
   const tabs=$('skTabs');tabs.hidden=!bc;
   if(bc){tabs.textContent='';for(const [v,l] of [['skxuat','Xuất kho'],['sknhap','Nhập kho'],['skkiemrep','Tiến độ kiểm']]){const b=document.createElement('button');b.type='button';b.textContent=l;if(v===sub)b.className='primary';b.onclick=()=>{S.skbc=v;skOpen('skbc');};tabs.append(b);}}
   const nhung=view==='skton'||view==='skkiem',fr=$('skFrame');
@@ -4436,7 +4444,7 @@ async function veDanhSach(){
 function veVeDs(){
   const box=$('veList');box.textContent='';
   const cho=VE.ds.filter(p=>p.trang_thai==='cho_kiem'),xong=VE.ds.filter(p=>p.trang_thai==='da_chot').slice(0,20);
-  $('veInfo').textContent=cho.length?cho.length+' phiếu chờ kiểm. Bấm Kiểm để quét.':'Không có phiếu nào chờ kiểm. Xưởng giao mà chưa có phiếu thì bấm "+ Thêm phiếu xưởng giao".';
+  $('veInfo').textContent=cho.length?cho.length+' phiếu chờ kiểm. Bấm Kiểm để quét.':'Không có phiếu nào chờ kiểm. Xưởng gửi phiếu thì bấm "Chụp / chọn ảnh phiếu xưởng".';
   const the=(p,nut,fn)=>{
     const c=veMk('div','tcard');const g=p.dong.reduce((s,d)=>s+(d.xuong_giao||0),0),k=p.dong.reduce((s,d)=>s+(d.kho_dem||0),0);
     const top=veMk('div','sxtop');top.append(veMk('b','c',p.ma_hang+' · lô '+p.lo),veMk('span','m','ngày '+veNgay(p.ngay)+(p.so_phieu_xuong?' · phiếu '+p.so_phieu_xuong:'')+' · #'+p.id));
@@ -4584,6 +4592,68 @@ async function veThemLuu(){
   try{const r=await apiPost({action:'vetao',ma_hang:l.ma_hang,lo:l.lo,ngay:$('veNgay').value,so_phieu:$('veSoPhieu').value.trim(),dong},30000);$('dlgVeThem').close();banner('Đã thêm phiếu xưởng giao '+l.ma_hang+' lô '+l.lo+'.','ok');if(r.id)veMo(r.id);else veDanhSach();}
   catch(e){banner('Chưa lưu được phiếu: '+(e.message||e.name),'err');}
 }
+/* Phiếu xưởng gửi bằng ảnh (anh Tùng 30/11/2026): chụp / chọn ảnh → máy chủ cho AI đọc → kho soát bảng → lưu (mỗi mã + lô một phiếu) */
+const veNenAnh=f=>new Promise((ok,no)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',0.85));};im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('không mở được ảnh'));};im.src=u;});
+const veBoDau=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[đĐ]/g,'D').toUpperCase().replace(/[^A-Z0-9]/g,'');
+async function veAnhChon(f){
+  if(!f)return;
+  if(!VE.lo.length)await veDanhSach();
+  const box=$('veSoat');box.hidden=false;box.textContent='Đang thu nhỏ ảnh…';
+  try{
+    const url=await veNenAnh(f);
+    box.textContent='Máy đang đọc phiếu (khoảng 15–40 giây)…';
+    const r=await apiPost({action:'vedocanh',anh:url},70000);
+    veSoatMo(r,url);
+  }catch(e){box.textContent='';box.append(veMk('b','',(e.message||e.name)),veMk('div','hint','Chụp lại rõ, thẳng phiếu; hoặc bấm "Gõ tay".'));const h=veMk('button','','Đóng');h.onclick=()=>{box.hidden=true;};box.append(h);}
+}
+function veSoatMo(r,url){
+  const box=$('veSoat');box.textContent='';box.hidden=false;const p=r.phieu||{dong:[]};
+  const head=veMk('div','filters');const im=document.createElement('img');im.src=url;im.alt='Ảnh phiếu';im.style.cssText='width:88px;height:88px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in';im.onclick=()=>window.open(url,'_blank');
+  const ngay=document.createElement('input');ngay.type='date';ngay.value=p.ngay||dayStr(new Date());
+  const so=document.createElement('input');so.placeholder='Số phiếu (nếu có)';so.value=p.soPhieu||'';so.style.width='150px';
+  const lb=(t,el)=>{const l=veMk('label','',t+' ');l.append(el);return l;};
+  head.append(im,lb('Ngày',ngay),lb('Số phiếu',so));box.append(veMk('h3','','Soát phiếu máy đọc được'),head);
+  if(p.ghiChu)box.append(veMk('div','hint','Máy ghi chú: '+p.ghiChu));
+  box.append(veMk('div','hint','Sửa ô sai, chọn đúng lô. Dòng có dấu ⚠ là lô chưa có trên phần mềm xưởng hoặc màu không có trong lô.'));
+  const t=veMk('table','t'),h=t.createTHead().insertRow();for(const x of ['Mã hàng','Lô','Màu','Size','Số',''])h.append(veMk('th',x==='Số'?'num':'',x));
+  const tb=t.createTBody();
+  const loCua=ma=>VE.lo.filter(l=>l.ma_hang===ma);
+  const them=d=>{
+    const tr=tb.insertRow(),o=(v,w)=>{const i=document.createElement('input');i.value=v==null?'':v;i.style.width=w;return i;};
+    const ma=o(d.ma,'74px'),mau=o(d.mau,'66px'),size=o(d.size,'40px'),sl=o(d.so,'46px');sl.type='number';sl.min='0';
+    const lo=document.createElement('select'),canh=veMk('span','','');
+    const vlo=()=>{const m=norm(ma.value),cur=lo.value||d.lo||'';lo.textContent='';const ds=loCua(m);lo.append(new Option(ds.length?'Chọn lô…':'(chưa có lô)',''));for(const l of ds)lo.append(new Option(l.lo,l.lo));
+      lo.value=ds.some(l=>l.lo===cur)?cur:(ds.length===1?ds[0].lo:'');kt();};
+    const kt=()=>{const l=loCua(norm(ma.value)).find(x=>x.lo===lo.value),okMau=l&&l.dong.some(x=>veBoDau(x.mau)===veBoDau(mau.value));canh.textContent=!l?' ⚠ lô':!okMau?' ⚠ màu':'';canh.style.color='var(--red)';};
+    ma.onchange=vlo;lo.onchange=kt;mau.oninput=kt;
+    const x=veMk('button','','✕');x.onclick=()=>tr.remove();
+    [ma,lo,mau,size,sl].forEach((el,i)=>{const c=tr.insertCell();c.append(el);if(i===1)c.append(canh);});tr.insertCell().append(x);
+    tr._doc=()=>({ma:norm(ma.value),lo:lo.value,mau:mau.value.trim(),size:size.value.trim(),so:+sl.value||0});
+    vlo();
+  };
+  for(const d of p.dong)them(d);
+  const wrap=veMk('div','');wrap.style.overflowX='auto';wrap.append(t);box.append(wrap);
+  const bar=veMk('div','filters');bar.style.marginTop='8px';
+  const add=veMk('button','','+ Thêm dòng');add.onclick=()=>them({ma:'',lo:'',mau:'',size:'',so:''});
+  const luu=veMk('button','primary','Lưu phiếu');const huy=veMk('button','','Hủy');huy.onclick=()=>{box.hidden=true;};
+  luu.onclick=async()=>{
+    const rows=[...tb.rows].map(tr=>tr._doc()).filter(d=>d.so>0);
+    if(!rows.length){banner('Chưa có dòng nào có số.','warn');return;}
+    const thieu=rows.filter(d=>!d.ma||!d.lo||!d.mau||!d.size);if(thieu.length){banner('Còn '+thieu.length+' dòng thiếu mã, lô, màu hoặc size.','warn');beep('warn');return;}
+    const g=new Map();for(const d of rows){const k=d.ma+'|'+d.lo;const x=g.get(k)||{ma_hang:d.ma,lo:d.lo,dong:[]};x.dong.push({mau:d.mau,size:d.size,so:d.so});g.set(k,x);}
+    luu.disabled=true;
+    try{
+      const kq=await apiPost({action:'vetaonhieu',ngay:ngay.value,so_phieu:so.value.trim(),sha:r.sha,nhom:[...g.values()]},60000);
+      box.hidden=true;
+      if(kq.loi&&kq.loi.length){banner('Lưu được '+kq.ok.length+' phiếu; CHƯA lưu: '+kq.loi.map(x=>x.ma_hang+' '+x.lo+' ('+x.error+')').join('; '),'err');beep('err');}
+      else{banner('Đã lưu '+kq.ok.length+' phiếu xưởng giao. Bấm Kiểm từng phiếu để quét.','ok');beep('ok');}
+      veDanhSach();
+    }catch(e){banner('Chưa lưu được: '+(e.message||e.name),'err');beep('err');luu.disabled=false;}
+  };
+  bar.append(add,luu,huy);box.append(bar);box.scrollIntoView({behavior:'smooth',block:'start'});
+}
+$('btnVeAnh').onclick=()=>$('veAnhFile').click();
+$('veAnhFile').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';veAnhChon(f);};
 $('btnVeTai').onclick=()=>veDanhSach();$('btnVeThem').onclick=()=>{if(!VE.lo.length){banner('Chưa có lô nào đang về trên phần mềm xưởng.','warn');return;}veThemMo();};
 $('btnVeVe').onclick=()=>veDanhSach();$('btnVeTaiLai').onclick=()=>veTai();$('btnVeChot').onclick=veChot;
 $('veScan').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const v=$('veScan').value;$('veScan').value='';veQuet(v);}});
