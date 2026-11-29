@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { soChoKho, type KhoLo } from "./kho-san-xuat";
+import { tatMaChung, veV2HopLe } from "./tai-khoan";
 import { conChoVe, soNgay, tinhLo, type HangVe, type LoCat, type MaTran, type PhieuDat, type TienDoLo, type TomTat } from "./san-xuat";
 import type { SoSanXuat } from "./san-xuat-data";
 
@@ -11,7 +12,7 @@ import type { SoSanXuat } from "./san-xuat-data";
  */
 
 /**
- * Kiểm tra header `x-mk-key` với XUONG_API_KEY. Mã của xưởng phải KHÁC mã của kho (KHO_API_KEY),
+ * Kiểm tra header `x-mk-key` với XUONG_API_KEY, vé v1 (mật khẩu chung) hoặc vé v2 (mật khẩu riêng). Mã của xưởng phải KHÁC mã của kho (KHO_API_KEY),
  * để người của xưởng không gọi được API kho; đặt trùng thì coi như chưa đặt đúng.
  */
 export function checkXuongKey(request: Request, now: number = Date.now()): "ok" | "unset" | "trung" | "bad" {
@@ -19,6 +20,9 @@ export function checkXuongKey(request: Request, now: number = Date.now()): "ok" 
   if (!secret) return "unset";
   if (secret === process.env.KHO_API_KEY?.trim()) return "trung";
   const gui = request.headers.get("x-mk-key") ?? "";
+  // Vé mật khẩu riêng (v2, xem tai-khoan.ts). TAT_MA_CHUNG_XUONG=1 tắt mã xưởng cũ và vé v1 của mật khẩu chung.
+  if (gui.startsWith("v2.")) return veV2HopLe(gui, "xuong", now) ? "ok" : "bad";
+  if (tatMaChung("xuong")) return "bad";
   if (giongNhau(gui, secret)) return "ok";
   return veHopLe(gui, now) ? "ok" : "bad";
 }

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { shops } from "./autopilot/config";
 import { normSku, productCode } from "./autopilot/pancake";
 import { callShopee, chunk } from "./autopilot/shopee-call";
+import { tatMaChung, veV2HopLe } from "./tai-khoan";
 import { cleanVtpRows, giaoMarksGet, huyMarksGet, vtpMailGet, vtpMailSave, type VtpKhau, type VtpMailDoc } from "./kho-store";
 
 /**
@@ -11,10 +12,17 @@ import { cleanVtpRows, giaoMarksGet, huyMarksGet, vtpMailGet, vtpMailSave, type 
 
 const BASE = "https://pos.pages.fm/api/v1";
 
-export function checkKhoKey(request: Request): "ok" | "unset" | "bad" {
+/**
+ * Kiểm header `x-mk-key`: vé mật khẩu riêng (v2, xem tai-khoan.ts) hoặc mã chung KHO_API_KEY.
+ * Đặt TAT_MA_CHUNG_KHO=1 thì chỉ còn nhận vé mật khẩu riêng.
+ */
+export function checkKhoKey(request: Request, now: number = Date.now()): "ok" | "unset" | "bad" {
   const secret = process.env.KHO_API_KEY?.trim();
   if (!secret) return "unset";
-  const a = Buffer.from(request.headers.get("x-mk-key") ?? "");
+  const gui = request.headers.get("x-mk-key") ?? "";
+  if (gui.startsWith("v2.")) return veV2HopLe(gui, "kho", now) ? "ok" : "bad";
+  if (tatMaChung("kho")) return "bad";
+  const a = Buffer.from(gui);
   const b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b) ? "ok" : "bad";
 }

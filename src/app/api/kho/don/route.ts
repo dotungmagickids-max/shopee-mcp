@@ -1,5 +1,6 @@
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
+import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docTon, dsChoChot, duyetChotKiem, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
 import { soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { homNayVN } from "@/lib/san-xuat";
@@ -119,6 +120,12 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
+  }
+  // Đăng nhập bằng mật khẩu riêng: tên trong vé là người ghi sổ (phiên đóng, dòng sổ, gửi duyệt chốt kiểm).
+  const ten = tenTuVe(request, "kho");
+  if (ten && body && typeof body === "object") {
+    if (body.action === "phiendong" || body.action === "xinchot") body.nguoi = ten;
+    if (body.action === "soghi" && Array.isArray(body.rows)) for (const r of body.rows) if (r && typeof r === "object") r.nguoi = ten;
   }
   // Dữ liệu vận hành của kho trên Supabase (không đụng Shopee / Pancake).
   try {

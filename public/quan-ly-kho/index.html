@@ -72,6 +72,7 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
 <header>
   <h1>Magickids · Quản lý kho</h1>
   <a href="/kho">Sang trang quay đóng hàng</a>
+  <span id="dangDung" hidden></span><button id="btnOut" type="button" hidden>Đăng xuất</button>
   <div class="chips"><span class="chip" id="cNet">…</span><span class="chip" id="cQueue" hidden></span></div>
 </header>
 <div id="banner" class="banner" hidden></div>
@@ -79,10 +80,11 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
 
 <section id="gate" class="card" hidden>
   <h2>Quản lý kho</h2>
-  <div class="hint">Dán mã truy cập dịch vụ (cùng mã với trang quay đóng hàng). Mã chỉ lưu trong trình duyệt của máy này.</div>
-  <input id="gKey" type="password" autocomplete="off" placeholder="Mã truy cập dịch vụ">
-  <button id="btnGate" class="primary">Vào</button>
+  <div class="hint" id="gHint">Nhập mật khẩu riêng của mình (cùng mật khẩu với trang quay đóng hàng). Máy nhớ đăng nhập 60 ngày.</div>
+  <input id="gKey" type="password" autocomplete="current-password" placeholder="Mật khẩu">
+  <button id="btnGate" class="primary">Đăng nhập</button>
   <div class="hint" id="gMsg"></div>
+  <div class="hint"><a href="#" id="gCu">Dùng mã truy cập cũ</a></div>
 </section>
 
 <main id="app" hidden>
@@ -576,25 +578,46 @@ async function openDot(force){
   render();flush();if(S.tab==='kiem')$('kScan').focus();
 }
 async function start(){
-  $('gate').hidden=true;$('app').hidden=false;
+  $('gate').hidden=true;$('app').hidden=false;hienNguoi();
   S.queue=LS.get(qKey(),[]);chips();
   $('kDot').value=LS.get(K+'dot','')||dayStr(new Date());
   loadCatalog().then(()=>{if(S.tab==='ton'&&S.hoan)renderTon();}).catch(e=>banner('Chưa tải được danh mục mã sản phẩm ('+(e.message||e.name)+'). Vẫn đếm được mã đúng dạng.','warn'));
   setTab(LS.get(K+'tab','ton'));
   await openDot(false);
 }
+/* tên người trong vé mật khẩu riêng (v2.kho.<tên base64url>.…); mã chung cũ thì không có tên */
+function tenVe(v){const m=/^v2\.kho\.([A-Za-z0-9_-]+)\./.exec(v||'');if(!m)return '';try{return new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)));}catch(e){return '';}}
+function hienNguoi(){const t=tenVe(S.key);$('dangDung').hidden=!t;$('dangDung').textContent=t?'Đang dùng: '+t:'';$('btnOut').hidden=TEST||!S.key;}
 async function boot(){
   if(TEST){S.key='thu';window.__mk=S;return start();}
-  S.key=LS.get(K+'key','')||await keyFromPackingPage();
+  /* bấm Đăng xuất thì không tự lấy lại mã của trang quay đóng hàng */
+  S.key=LS.get(K+'key','')||(LS.get(K+'ra',0)?'':await keyFromPackingPage());
   if(S.key){try{await api({kiemke:dayStr(new Date())},20000);LS.set(K+'key',S.key);return start();}catch(e){if(e.message!=='sai mã truy cập'){return start();}S.key='';}}
   $('gate').hidden=false;$('gKey').focus();
 }
+let maCu=false;
+$('gCu').onclick=e=>{e.preventDefault();maCu=!maCu;
+  $('gKey').placeholder=maCu?'Mã truy cập dịch vụ':'Mật khẩu';$('btnGate').textContent=maCu?'Vào':'Đăng nhập';
+  $('gHint').textContent=maCu?'Dán mã truy cập dịch vụ cũ (chỉ dùng được khi Magickids chưa tắt mã chung).':'Nhập mật khẩu riêng của mình (cùng mật khẩu với trang quay đóng hàng). Máy nhớ đăng nhập 60 ngày.';
+  $('gCu').textContent=maCu?'Đăng nhập bằng mật khẩu riêng':'Dùng mã truy cập cũ';$('gMsg').textContent='';$('gKey').focus();};
 $('btnGate').onclick=async()=>{
   const k=$('gKey').value.trim();if(!k)return;
-  S.key=k;$('gMsg').textContent='Đang kiểm tra mã…';
-  try{await api({kiemke:dayStr(new Date())},20000);LS.set(K+'key',k);$('gKey').value='';start();}
+  $('gMsg').textContent=maCu?'Đang kiểm tra mã…':'Đang đăng nhập…';
+  if(!maCu){
+    try{
+      const r=await fetch('/api/dang-nhap',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app:'kho',mat_khau:k})});
+      const b=await r.json().catch(()=>null);
+      if(r.status!==200||!b||!b.ok||!b.ve){$('gMsg').textContent=r.status===401||r.status===429?(b&&b.error||'Mật khẩu không đúng.'):'Chưa đăng nhập được: '+(b&&b.error||'máy chủ báo lỗi '+r.status)+'.';return;}
+      S.key=b.ve;LS.set(K+'key',b.ve);LS.set(K+'ra',0);$('gKey').value='';$('gMsg').textContent='';start();
+    }catch(e){$('gMsg').textContent='Chưa đăng nhập được (không kết nối được máy chủ). Thử lại.';}
+    return;
+  }
+  S.key=k;
+  try{await api({kiemke:dayStr(new Date())},20000);LS.set(K+'key',k);LS.set(K+'ra',0);$('gKey').value='';start();}
   catch(e){S.key='';$('gMsg').textContent='Chưa vào được: '+(e.message||e.name);}
 };
+$('btnOut').onclick=()=>{if(!confirm('Đăng xuất khỏi máy này? Số đếm chưa gửi vẫn giữ trên máy, đăng nhập lại sẽ gửi tiếp.'))return;
+  S.key='';LS.set(K+'key','');LS.set(K+'ra',1);location.reload();};
 $('gKey').addEventListener('keydown',e=>{if(e.key==='Enter')$('btnGate').click();});
 const fire=()=>{const v=$('kScan').value;$('kScan').value='';scan(v);$('kScan').focus();};
 $('kScan').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();fire();}});
@@ -620,7 +643,7 @@ async function chotKiemMau(){
   /* anh Tùng chốt 30/11/2026: anh Dũng, anh Khánh tổ chức kiểm; anh Tùng duyệt mới nhập số đếm thành tồn mới */
   const b=mk('button','primary','Gửi anh Tùng duyệt chốt '+ma),x=mk('button','','Đóng');
   b.onclick=async()=>{
-    const ai=(prompt('Tên người gửi duyệt (người tổ chức kiểm) '+ma+':','')||'').trim();if(!ai)return;
+    const ai=(prompt('Tên người gửi duyệt (người tổ chức kiểm) '+ma+':',tenVe(S.key))||'').trim();if(!ai)return;
     try{await apiPost({action:'xinchot',dot:S.dot,ma,nguoi:ai},30000);box.textContent='';box.append(mk('b','','Đã gửi anh Tùng duyệt chốt kiểm '+ma+'. Anh duyệt xong số đếm mới thành tồn kho. Nếu đếm thêm hay sửa, bấm gửi lại.'));banner('Đã gửi duyệt '+ma+'.','ok');}
     catch(e){banner('CHƯA GỬI ĐƯỢC: '+(e.message||e.name),'err');}
   };
