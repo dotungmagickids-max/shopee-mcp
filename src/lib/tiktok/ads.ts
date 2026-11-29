@@ -409,14 +409,15 @@ export async function gmvMaxVideos(opts: { storeId?: string; spuId?: string; key
     account: `${acc.name} (${acc.id})`,
     store_id: store.store_id,
     identities: r.identities.map((i) => `${i.display_name ?? i.identity_id} (${i.identity_type})`),
-    videos: r.items.map((v) => ({
+    // Cùng một video trả về một lần cho mỗi cách nối kênh (shop, Business Center): gộp theo item_id.
+    videos: [...new Map(r.items.map((v) => [v.item_id, v])).values()].map((v) => ({
       item_id: v.item_id,
       caption: v.text?.slice(0, 120),
       channel: v.identity_info?.display_name,
       linked_spu: v.spu_id_list ?? [],
+      ...(opts.spuId ? { already_this_product: (v.spu_id_list ?? []).includes(opts.spuId) } : {}),
       can_link: v.can_change_anchor ?? null,
       duration_s: v.video_info?.duration,
-      cover_url: v.video_info?.video_cover_url,
     })),
     page_info: r.page_info,
     note: opts.spuId

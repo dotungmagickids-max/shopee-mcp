@@ -131,6 +131,7 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
           item_list: [
             { item_id: "7400000000000000001", text: "Áo polo ADT25002", can_change_anchor: true, identity_info: { identity_id: "id1", identity_type: "TTS_TT", store_id: "7500", display_name: "Kênh MK", profile_image: "x" }, video_info: { duration: 14 } },
             { item_id: "7400000000000000002", text: "Video khóa", can_change_anchor: false, identity_info: { identity_id: "id1", identity_type: "TTS_TT", store_id: "7500" } },
+            { item_id: "7400000000000000001", text: "Áo polo ADT25002", can_change_anchor: true, identity_info: { identity_id: "id2", identity_type: "BC_AUTH_TT", identity_authorized_bc_id: "bc9" } },
           ],
           page_info: { page: 1, page_size: 50, total_number: 2, total_page: 1 },
         });
@@ -432,6 +433,7 @@ describe("GMV Max: gắn video với sản phẩm", () => {
     assert.equal(r.store_id, "7500");
     assert.equal(r.videos.length, 2);
     assert.equal(r.videos[0].can_link, true);
+    assert.equal(r.videos[0].already_this_product, false);
     const v = calls.find((c) => c.url.pathname === "/open_api/v1.3/gmv_max/video/get/")!;
     assert.equal(v.url.searchParams.get("store_authorized_bc_id"), "bc9");
     assert.equal(v.url.searchParams.get("custom_posts_eligible"), "true");
