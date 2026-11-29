@@ -1,4 +1,4 @@
-import { kiemMatKhau, taoVe } from "@/lib/xuong";
+import { xuLyDangNhap } from "@/lib/dang-nhap";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -6,9 +6,10 @@ export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 /**
- * Đăng nhập trang /xuong bằng mật khẩu chung. Thân JSON: { mat_khau }.
- * Đúng → { ok: true, ve, han }: trang lưu vé và gửi vé trong header x-mk-key thay cho mã.
- * Sai → 401 sau khoảng 1 giây (làm chậm việc dò mật khẩu).
+ * Đăng nhập trang /xuong (đường cũ, giữ cho máy đang dùng). Thân JSON: { mat_khau }.
+ * Nhận mật khẩu riêng (bảng tai_khoan_app), mật khẩu chung XUONG_MAT_KHAU hoặc mã XUONG_API_KEY (hai cái sau tắt bằng TAT_MA_CHUNG_XUONG=1).
+ * Đúng → { ok: true, ve, han, ten }: trang lưu vé và gửi vé trong header x-mk-key thay cho mã.
+ * Sai → 401 sau khoảng 1 giây; sai 5 lần → 429, khóa 15 phút. Đường mới dùng chung cho kho và xưởng: /api/dang-nhap.
  */
 export async function POST(request: Request) {
   let body: unknown;
@@ -17,11 +18,7 @@ export async function POST(request: Request) {
   } catch {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
   }
-  const kq = kiemMatKhau((body as { mat_khau?: unknown } | null)?.mat_khau);
-  if (kq === "unset") return json({ error: "Trang xưởng chưa bật" }, 503);
-  if (kq === "bad") {
-    await new Promise((r) => setTimeout(r, 1000));
-    return json({ error: "Mật khẩu không đúng" }, 401);
-  }
-  return json({ ok: true, ...taoVe() });
+  const kq = await xuLyDangNhap(request, "xuong", (body as { mat_khau?: unknown } | null)?.mat_khau);
+  if (kq.status !== 200) return json({ error: kq.error }, kq.status);
+  return json({ ok: true, ve: kq.ve, han: kq.han, ten: kq.ten });
 }

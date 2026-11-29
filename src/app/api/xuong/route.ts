@@ -5,6 +5,7 @@ import { pancakeStock } from "@/lib/kho";
 import { cached } from "@/lib/kho-store";
 import { checkXuongKey, docLenhGhi, docMaAnh, locAnh, loiGhi, soChoXuong, suaDuoc } from "@/lib/xuong";
 import { docAnhPhieu, docAnhVao } from "@/lib/xuong-doc-anh";
+import { tenTuVe } from "@/lib/tai-khoan";
 import { congDongCat, docLenhNhap, loiNhap, nguonCongThem } from "@/lib/xuong-nhap";
 import { soKhoSauHangVe } from "@/lib/so-kho-nhap";
 import { docBan, docCauHinh, kiemPhuongAn, soCatTheoO } from "@/lib/phuong-an-data";
@@ -75,6 +76,9 @@ export async function POST(request: Request) {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
   }
   const action = (body as { action?: unknown } | null)?.action;
+  // Đăng nhập bằng mật khẩu riêng: tên trong vé là người thao tác, thay tên gõ tay.
+  const ten = tenTuVe(request, "xuong");
+  if (ten && body && typeof body === "object" && !Array.isArray(body)) (body as { nguoi?: string }).nguoi = ten;
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);

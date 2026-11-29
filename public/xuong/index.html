@@ -25,6 +25,7 @@ textarea{min-height:70px;resize:vertical}
 label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
 header{background:var(--accent);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header h1{font-size:18px;margin:0;flex:1;white-space:nowrap}
+header .dung{font-size:13px;opacity:.9}
 header button{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4);color:#fff;padding:7px 12px}
 .thu{background:#ffe6b3;color:#6b3f00;padding:8px 14px;font-weight:600;font-size:14px}
 main{max-width:760px;margin:0 auto;padding:12px}
@@ -139,13 +140,14 @@ table.nhap button{padding:4px 10px}
 <header>
   <h1>Magickids · Hàng xưởng</h1>
   <button id="btnReload" type="button">Tải lại</button>
+  <span class="dung" id="dangDung" hidden></span>
   <button id="btnKey" type="button">Đăng xuất</button>
 </header>
 <div class="thu" id="thuBar" hidden>Bản chạy thử: số liệu giả, lưu thử chỉ nằm trong máy này, không gửi lên máy chủ.</div>
 
 <div id="gate" hidden>
   <h2>Đăng nhập</h2>
-  <div class="m">Nhập mật khẩu Magickids đã đặt cho xưởng (mã truy cập cũ cũng dùng được). Máy nhớ đăng nhập 60 ngày.</div>
+  <div class="m">Nhập mật khẩu riêng của mình (Magickids đặt cho từng người). Mật khẩu chung hoặc mã truy cập cũ vẫn dùng được trong thời gian chuyển. Máy nhớ đăng nhập 60 ngày.</div>
   <label for="keyIn">Mật khẩu</label>
   <input id="keyIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">
   <div class="msg err" id="gateMsg"></div>
@@ -1389,24 +1391,27 @@ function veNhap(d,body){
 /* ---------- nút ---------- */
 for(const b of $('tabs').children)b.onclick=()=>{S.tab=b.dataset.t;S.saved=null;PH.xem=false;ve();};
 $('btnReload').onclick=()=>{S.saved=null;tai();};
-$('btnKey').onclick=()=>{if(THU)return;S.key='';store.set('mk_xuong_key','');S.data=null;hoiMa('');};
+/* người đang dùng (đăng nhập bằng mật khẩu riêng); mã chung thì không có tên */
+function hienNguoi(){const t=THU?'':store.get('mk_xuong_dung');$('dangDung').hidden=!t;$('dangDung').textContent=t?'Đang dùng: '+t:'';}
+$('btnKey').onclick=()=>{if(THU)return;S.key='';store.set('mk_xuong_key','');store.set('mk_xuong_dung','');hienNguoi();S.data=null;hoiMa('');};
 $('keyOk').onclick=async()=>{
   const k=$('keyIn').value.trim(),nut=$('keyOk'),tb=$('gateMsg');
   if(!k){tb.textContent='Chưa nhập mật khẩu.';return;}
   nut.disabled=true;tb.className='msg m';tb.textContent='Đang đăng nhập…';
   try{
-    const r=await fetch(API+'/dang-nhap',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({mat_khau:k})});
+    const r=await fetch('/api/dang-nhap',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({app:'xuong',mat_khau:k})});
     const b=await r.json().catch(()=>null);
     tb.className='msg err';
-    if(r.status===401){tb.textContent='Mật khẩu không đúng.';return;}
+    if(r.status===401||r.status===429){tb.textContent=b&&b.error||'Mật khẩu không đúng.';return;}
     if(r.status!==200||!b||!b.ok||!b.ve){tb.textContent='Chưa đăng nhập được: '+(b&&b.error||'máy chủ báo lỗi '+r.status)+'.';return;}
-    tb.textContent='';S.key=b.ve;store.set('mk_xuong_key',b.ve);tai();
+    tb.textContent='';S.key=b.ve;store.set('mk_xuong_key',b.ve);
+    store.set('mk_xuong_dung',b.ten||'');if(b.ten){S.ten=b.ten;store.set('mk_xuong_ten',b.ten);}hienNguoi();tai();
   }catch(e){tb.className='msg err';tb.textContent='Chưa đăng nhập được ('+loiMang(e)+'). Thử lại.';}
   finally{nut.disabled=false;}
 };
 $('keyIn').onkeydown=e=>{if(e.key==='Enter')$('keyOk').click();};
 if(THU){$('thuBar').hidden=false;$('btnKey').hidden=true;}
-tai();
+hienNguoi();tai();
 </script>
 </body>
 </html>
