@@ -1080,7 +1080,7 @@ const S={dir:null,dirOK:false,worker:null,stream:null,track:null,camOK:false,cam
   mode:'DH',view:'rec',listMode:'DH',viewOnly:false,rec:null,sessions:new Map(),seq:0,videos:[],pending:0,saving:0,settings:Object.assign({},DEFAULTS),check:null,catalog:new Set(),pair:new Map(),keepBanner:false,
   cam2:{track:null,ok:false,worker:null,raw:'',rawAt:0,cand:'',candN:0,candAt:0,pending:false,blocks:new Map(),retry:false},started:false,ac:null,retrying:false,playing:null};
 if(TEST)window.__mk=S;
-if(TEST)window.__thu={code128:t=>code128(t),camQuet:f=>camQuet(f)};   /* chỉ chế độ thử: để kiểm camera giả */
+if(TEST)window.__thu={code128:t=>code128(t),camQuet:f=>camQuet(f),hoan:()=>HOAN,arrive:c=>hoanArrive(c)};   /* chỉ chế độ thử: để kiểm camera giả */
 
 const p2=n=>String(n).padStart(2,'0');
 const dayStr=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
@@ -2760,16 +2760,27 @@ async function hoanMarksLoad(){
     return merged;
   }catch(e){return local;}
 }
+/* Lấy tình trạng mới nhất của một kiện trên máy chủ (máy khác, người khác có thể vừa ghi). Lỗi mạng thì dùng bản đang có. */
+async function hoanMarkMoi(key){
+  if(!cloudOn())return;
+  try{
+    const d=await api({hoanmarks:1},10000),sv=d&&d.marks||{};
+    if(sv[key]&&(sv[key].at||0)>=((HOAN.marks[key]||{}).at||0))HOAN.marks=Object.assign({},HOAN.marks,{[key]:Object.assign({},HOAN.marks[key],sv[key])});
+  }catch(e){}
+}
 let hoanChain=Promise.resolve();
 function hoanMarkSave(key,patch){
+  /* ghi tên người quét / chọn tình trạng (đăng nhập bằng tài khoản riêng) để biết ai đã làm kiện nào */
+  {const ai=tenVe(S.settings&&S.settings.apiKey||'');if(ai&&patch&&patch.state)patch=Object.assign({},patch,{nguoi:ai});}
   const run=hoanChain.then(async()=>{
     if(S.remote){
-      const m=Object.assign({},HOAN.marks[key],patch,{at:Date.now()});
-      await apiPost({action:'hoanmark',khoa:key,du_lieu:m},15000);
-      HOAN.marks=Object.assign({},HOAN.marks,{[key]:m});return HOAN.marks;
+      /* chỉ gửi phần đổi: máy chủ gộp theo từng trường, không đè lựa chọn người khác vừa ghi bằng bản cũ trên máy này */
+      const p=Object.assign({},patch,{at:Date.now()});
+      await apiPost({action:'hoanmark',khoa:key,du_lieu:p},15000);
+      HOAN.marks=Object.assign({},HOAN.marks,{[key]:Object.assign({},HOAN.marks[key],p)});return HOAN.marks;
     }
     const marks=await hoanMarksLoadLocal();
-    marks[key]=Object.assign({},marks[key],patch,{at:Date.now()});
+    marks[key]=Object.assign({},marks[key],HOAN.marks[key]||{},patch,{at:Date.now()});   /* gộp cả bản mới nhất từ máy chủ (người khác vừa ghi) */
     const d=await S.dir.getDirectoryHandle('soat-hoan',{create:true});
     const fh=await d.getFileHandle('kien-hoan.json',{create:true});
     const w=await fh.createWritable();await w.write(JSON.stringify({marks,updatedAt:Date.now()}));await w.close();
@@ -2820,9 +2831,12 @@ async function hoanArrive(raw){
     if(hit.length>1){banner('Mã '+q+' khớp '+hit.length+' kiện ('+hit.slice(0,4).map(x=>x.r.id).join(', ')+(hit.length>4?'…':'')+'). Gõ thêm vài số để chọn đúng một kiện.','warn');beep('warn');return;}
     if(hit.length){
       const x=hit[0];
-      if(x.arrived){banner('Kiện '+x.r.id+' ĐÃ GHI VỀ trước đó'+(x.mark.at?' lúc '+vnTime(x.mark.at).slice(0,16):'')+'. Không ghi lại; sửa tình trạng ở ô bên dưới nếu cần.','warn');beep('warn');hoanQuick(x.key,x.r.id,x.r.channel,Array.isArray(x.mark.need)?x.mark.need:hoanNeedOf(x.r.items));return;}
+      /* nhiều người cùng làm hàng hoàn (anh Tùng dặn 30/11/2026): xem máy chủ trước khi ghi, kiện người khác vừa quét thì không ghi lại */
+      await hoanMarkMoi(x.key);
+      const mm=HOAN.marks[x.key]||{};
+      if(x.arrived||mm.state||mm.gone){banner('Kiện '+x.r.id+' ĐÃ GHI VỀ trước đó'+(mm.at?' lúc '+vnTime(mm.at).slice(0,16):'')+(mm.nguoi?' ('+mm.nguoi+')':'')+'. Không ghi lại; sửa tình trạng ở ô bên dưới nếu cần.','warn');beep('warn');renderHoan();hoanQuick(x.key,x.r.id,x.r.channel,Array.isArray(mm.need)?mm.need:hoanNeedOf(x.r.items));return;}
       const need=hoanNeedOf(x.r.items);
-      await hoanMarkSave(x.key,{state:x.mark.state||'khongvideo',need,code:norm(x.r.id)});
+      await hoanMarkSave(x.key,{state:mm.state||'khongvideo',need,code:norm(x.r.id)});
       banner('ĐÃ VỀ: kiện '+x.r.id+' ('+x.r.channel+')'+(need.length?' · '+need.map(u=>u.sku+(u.quantity>1?' ×'+u.quantity:'')).join(', ')+'. Đã đưa sang Nhập hàng hoàn.':' · chưa có sản phẩm của đơn, kiểm tay.'),need.length?'ok':'warn');beep(need.length?'ok':'warn');
       renderHoan();hoanQuick(x.key,x.r.id,x.r.channel,need);return;
     }
@@ -2830,7 +2844,8 @@ async function hoanArrive(raw){
     let d=null;try{d=checkOn()?await api({ma:q},10000):null;}catch(e){}
     if(!d||!d.found){banner('KHÔNG TÌM THẤY kiện '+q+' trong danh sách hoàn và trên Pancake. Để riêng, báo chị Hiền.','err');beep('err');bigAlert('KHÔNG TÌM THẤY KIỆN',q);return;}
     const key='Q:'+norm(d.order.id);
-    if(HOAN.marks[key]&&HOAN.marks[key].state){banner('Kiện '+d.order.id+' ĐÃ GHI VỀ trước đó. Không ghi lại.','warn');beep('warn');return;}
+    await hoanMarkMoi(key);
+    if(HOAN.marks[key]&&HOAN.marks[key].state){const mq=HOAN.marks[key];banner('Kiện '+d.order.id+' ĐÃ GHI VỀ trước đó'+(mq.at?' lúc '+vnTime(mq.at).slice(0,16):'')+(mq.nguoi?' ('+mq.nguoi+')':'')+'. Không ghi lại.','warn');beep('warn');return;}
     const need=hoanNeedOf(d.items);
     /* đơn hủy sau khi đóng (anh Tùng chốt 30/11/2026): xử lý như hàng hoàn: ghi lấy lại, chọn tình trạng, nhập kho ở mục Nhập hàng hoàn */
     if(d.order.cancelled){
