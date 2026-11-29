@@ -101,12 +101,16 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
       <option value="cho">Có đơn đang chờ hàng</option>
       <option value="am">Có phân loại tồn âm</option>
     </select>
+    <select id="tDm" title="Danh mục sản phẩm theo Pancake"><option value="">Mọi danh mục</option></select>
     <input type="search" id="tTim" placeholder="Tìm mã hàng, mã phân loại">
     <button id="btnTonReload">Tải lại</button>
     <button id="btnTonCsv">Xuất CSV</button>
   </div>
   <div class="hint" id="tInfo"></div>
   <div class="cards" id="tCards"></div>
+  <details id="tDmSum" style="margin:8px 0"><summary style="cursor:pointer;font-weight:600">Tổng kết theo danh mục (theo danh mục sản phẩm trên Pancake; một mã có thể nằm ở nhiều danh mục)</summary>
+    <div class="tw"><table><thead><tr><th>Danh mục</th><th class="num">Mã hàng còn tồn</th><th class="num">Tồn dùng</th><th class="num">Tồn Pancake</th><th class="num">Sổ kho</th><th class="num">Đơn đang chờ</th><th class="num">Sắp về</th><th class="num">Đặt, chưa cắt</th></tr></thead><tbody id="tbDm"></tbody></table></div>
+  </details>
   <div class="tw"><table><thead><tr><th></th><th>Mã hàng</th><th class="num">Tồn dùng</th><th class="num">Tồn Pancake</th><th class="num">Sổ kho</th><th class="num">Hoàn chờ nhập</th><th class="num">Hoàn đang về</th><th class="num">Đơn đang chờ</th><th class="num">Sắp về</th><th>Lô đang về</th><th class="num">Đặt, chưa cắt</th></tr></thead><tbody id="tbTon"></tbody></table></div>
 </section>
 <section class="card" id="secKiem" hidden>
@@ -168,7 +172,7 @@ const MOCK={
   get sv(){return LS.get('mkKhoThuSv',{});},
   get(p){
     if(p.danhmuc)return {codes:['1893-10','ADT25002TRANG170','2001-05','QD26036DEN150','9999-01'],pairs:[['1893-10','ADT25002TRANG170'],['2001-05','QD26036DEN150']]};
-    if(p.tonpancake)return {at:Date.now(),stock:[['ADT25002TRANG170',5,'Áo dài tay phối kẻ ADT25002','ADT25002',0],['ADT25002XANHTHAN150',0,'Áo dài tay phối kẻ ADT25002','ADT25002',4],['QD26036DEN150',12,'QD26036','QD26036',2],['QD26036GHI140',-1,'QD26036','QD26036',0],['BD26011GHI140',3,'Bộ đồ BD26011','BD26011',0],['AK24001DO120',0,'Áo khoác cũ','AK24001',0]],images:[['QD26036','https://content.pancake.vn/2-2610/2026/10/23/31a6afb2a75a66946b2115ad1adb6c2bf055453c.jpg']]};
+    if(p.tonpancake)return {at:Date.now(),stock:[['ADT25002TRANG170',5,'Áo dài tay phối kẻ ADT25002','ADT25002',0],['ADT25002XANHTHAN150',0,'Áo dài tay phối kẻ ADT25002','ADT25002',4],['QD26036DEN150',12,'QD26036','QD26036',2],['QD26036GHI140',-1,'QD26036','QD26036',0],['BD26011GHI140',3,'Bộ đồ BD26011','BD26011',0],['AK24001DO120',0,'Áo khoác cũ','AK24001',0]],images:[['QD26036','https://content.pancake.vn/2-2610/2026/10/23/31a6afb2a75a66946b2115ad1adb6c2bf055453c.jpg']],cats:[['QD26036',['Quần bé trai','Bé trai','Thu đông','Quần dài bé trai']],['ADT25002',['Áo bé trai','Bé trai','Thu đông']],['BD26011',['Bộ đồ bé gái','Bé gái']]]};
     if(p.hoanmarks)return {marks:{K1:{items:[{code:'1893-10',name:'Trắng 170'},{code:'1893-10'},{code:'QD26036DEN150'}],need:[{sku:'ADT25002TRANG170',name:'Áo dài tay ADT25002 Trắng 170',quantity:2}]},K2:{need:[{sku:'AK24001DO120',name:'Áo khoác cũ đỏ 120',quantity:3}]},K3:{state:'x'}}};
     if(p.hoan)return {at:Date.now(),errors:[],returns:[{key:'K1',items:[{sku:'ADT25002TRANG170',quantity:5}]},{key:'K9',items:[{sku:'BD26011GHI140',quantity:2},{sku:'QD26036DEN150',quantity:1}]},{key:'K8',items:[{sku:'LA99999X1',quantity:1}]}]};
     if(p.sokho)return {at:Date.now(),rows:[{sku:'ADT25002TRANG170',ton:4,cach_ly:0,kiem:'da_chuan_hoa'},{sku:'ADT25002XANHTHAN150',ton:null,cach_ly:0,kiem:'chua_kiem'},{sku:'QD26036DEN150',ton:2,cach_ly:1,kiem:'chua_kiem'}]};
@@ -250,7 +254,8 @@ async function loadStock1(force){
   try{
     const d=await api({tonpancake:1},90000);if(!Array.isArray(d.stock))throw new Error('máy chủ trả sai dạng');
     S.stock=new Map(d.stock.map(x=>[norm(x[0]),[+x[1]||0,x[2]||'',norm(x[3]),+x[4]||0]]));
-    S.img=new Map((Array.isArray(d.images)?d.images:[]).filter(x=>x&&/^https:\/\//.test(x[1])).map(x=>[norm(x[0]),x[1]]));S.stockAt=d.at||Date.now();S.stockErr='';
+    S.img=new Map((Array.isArray(d.images)?d.images:[]).filter(x=>x&&/^https:\/\//.test(x[1])).map(x=>[norm(x[0]),x[1]]));
+    S.cats=new Map((Array.isArray(d.cats)?d.cats:[]).filter(x=>x&&Array.isArray(x[1])).map(x=>[norm(x[0]),x[1].map(String)]));S.stockAt=d.at||Date.now();S.stockErr='';
   }catch(e){S.stockErr=e.message||e.name;}
 }
 
@@ -373,9 +378,11 @@ function renderTon(){
   kpi('Tồn dùng (cái): đã kiểm theo sổ, chưa kiểm theo Pancake',S.stock||S.so?fmt(rows.reduce((s,r)=>s+r.dung,0)):'?');
   kpi('Tồn sổ kho (cái)',S.so?fmt(rows.reduce((s,r)=>s+r.so,0)):'?');
   if(am)kpi('Phân loại tồn âm',fmt(am),'bad');
-  const loc=$('tLoc').value,tim=norm($('tTim').value);
+  renderDm(rows);
+  const loc=$('tLoc').value,tim=norm($('tTim').value),dmc=$('tDm').value;
   let list=rows.filter(r=>{
     if(tim&&!(r.ma.includes(tim)||[...r.vs.keys()].some(k=>k.includes(tim))))return false;
+    if(dmc&&!(dmc==='__chua'?!catsOf(r.ma).length:catsOf(r.ma).includes(dmc)))return false;
     if(loc==='con')return r.ton>0;
     if(loc==='ve')return r.ve>0||r.cat>0;
     if(loc==='het')return r.ton<=0&&(r.ve>0||r.cat>0);
@@ -418,13 +425,29 @@ function renderTon(){
   if(!list.length){const c=tb.insertRow().insertCell();c.colSpan=11;c.textContent=S.stock||S.sx?'Không có mã nào khớp bộ lọc.':'Chưa lấy được số liệu. Bấm "Tải lại".';}
   else if(total>list.length){const c=tb.insertRow().insertCell();c.colSpan=11;c.textContent='Đang hiện 400 trên '+total+' mã hàng. Dùng ô tìm hoặc Xuất CSV để xem hết.';}
 }
+/* Danh mục sản phẩm (lấy từ Pancake theo mã hàng): bộ lọc và bảng tổng kết. Không hiện giá. */
+const catsOf=ma=>(S.cats&&S.cats.get(ma))||[];
+function renderDm(rows){
+  const fmt=x=>Math.round(x).toLocaleString('vi-VN'),sel=$('tDm'),cur=sel.value,g=new Map();
+  const add=(k,r)=>{const t=g.get(k)||{k,ma:0,dung:0,ton:0,so:0,cho:0,ve:0,cat:0};if(r.dung>0||r.ton>0)t.ma++;t.dung+=r.dung;t.ton+=r.ton;t.so+=r.so||0;t.cho+=r.cho;t.ve+=r.ve;t.cat+=r.cat;g.set(k,t);};
+  for(const r of rows){if(!(r.dung||r.ton||r.so||r.ve||r.cat||r.cho))continue;const c=catsOf(r.ma);if(c.length)c.forEach(k=>add(k,r));else add('__chua',r);}
+  const name=k=>k==='__chua'?'(Chưa gắn danh mục)':k;
+  const list=[...g.values()].sort((a,b)=>(a.k==='__chua')-(b.k==='__chua')||b.dung-a.dung||a.k.localeCompare(b.k));
+  const opts=[''].concat(list.map(t=>t.k));if(cur&&!opts.includes(cur))opts.push(cur);
+  if(sel.dataset.opts!==opts.join('|')){sel.textContent='';for(const k of opts){const o=document.createElement('option');o.value=k;o.textContent=k?name(k):'Mọi danh mục';sel.append(o);}sel.value=cur;sel.dataset.opts=opts.join('|');}
+  const tb=$('tbDm');tb.textContent='';
+  if(!S.cats||!S.cats.size){const c=tb.insertRow().insertCell();c.colSpan=8;c.textContent=S.stock?'Chưa có danh mục (máy chủ chưa trả, bấm "Tải lại" sau ít phút).':'Chưa lấy được tồn Pancake.';return;}
+  for(const t of list){const tr=tb.insertRow();tr.style.cursor='pointer';tr.title='Bấm để lọc bảng theo danh mục này';
+    [name(t.k),fmt(t.ma),fmt(t.dung),fmt(t.ton),S.so?fmt(t.so):'?',t.cho?fmt(t.cho):'',t.ve?fmt(t.ve):'',t.cat?fmt(t.cat):''].forEach((v,i)=>{const c=tr.insertCell();c.textContent=v;if(i)c.className='num';});
+    tr.onclick=()=>{sel.value=t.k;renderTon();};}
+}
 function tonCsv(){
   const esc=x=>'"'+String(x==null?'':x).replace(/"/g,'""')+'"';
-  const lines=[['Mã hàng','Mã phân loại','Tồn dùng','Tồn thực Pancake','Tồn sổ kho','Hàng hoàn chờ nhập kho','Hàng hoàn đang về','Đơn đang chờ hàng','Sắp về','Lô đang về','Đặt, chưa cắt','Ghi chú'].map(esc).join(',')];
+  const lines=[['Mã hàng','Mã phân loại','Tồn dùng','Tồn thực Pancake','Tồn sổ kho','Hàng hoàn chờ nhập kho','Hàng hoàn đang về','Đơn đang chờ hàng','Sắp về','Lô đang về','Đặt, chưa cắt','Danh mục','Ghi chú'].map(esc).join(',')];
   for(const r of S.ton.slice().sort((a,b)=>a.ma.localeCompare(b.ma))){
     const lo=r.lo.map(l=>(l.lo||'Lô')+': '+l.conNo+(l.hen?' hẹn '+dm(l.hen):'')+(l.t?' ('+l.t+')':'')).join('; ');
-    if(r.ton>0||r.ve>0||r.cat>0||r.cho>0||r.am>0||r.hoan>0||r.dv>0)lines.push([r.ma,'(cả mã)',r.dung,r.ton,S.so?r.so:'',r.hoan,r.dv,r.cho,r.ve,lo,r.cat,r.le.length?'Sắp về chưa xếp được vào mã phân loại: '+r.le.join(' · '):''].map(esc).join(','));
-    for(const v of [...r.vs.values()].filter(v=>v.ton||v.ve||v.cho||v.hoan||v.dv).sort((a,b)=>a.sku.localeCompare(b.sku,undefined,{numeric:true})))lines.push([r.ma,v.sku,v.dung,v.ton,v.so==null?(v.so===null?'chưa xác định':''):v.so,v.hoan,v.dv,v.cho,v.ve,'','',''].map(esc).join(','));
+    if(r.ton>0||r.ve>0||r.cat>0||r.cho>0||r.am>0||r.hoan>0||r.dv>0)lines.push([r.ma,'(cả mã)',r.dung,r.ton,S.so?r.so:'',r.hoan,r.dv,r.cho,r.ve,lo,r.cat,catsOf(r.ma).join('; '),r.le.length?'Sắp về chưa xếp được vào mã phân loại: '+r.le.join(' · '):''].map(esc).join(','));
+    for(const v of [...r.vs.values()].filter(v=>v.ton||v.ve||v.cho||v.hoan||v.dv).sort((a,b)=>a.sku.localeCompare(b.sku,undefined,{numeric:true})))lines.push([r.ma,v.sku,v.dung,v.ton,v.so==null?(v.so===null?'chưa xác định':''):v.so,v.hoan,v.dv,v.cho,v.ve,'','','',''].map(esc).join(','));
   }
   downloadBlob(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}),'ton-kho-tam-'+dayStr(new Date())+'.csv');
 }
@@ -652,7 +675,7 @@ async function chotKiemMau(){
 }
 $('btnChot').onclick=chotKiemMau;
 for(const b of document.querySelectorAll('.tabs button'))b.onclick=()=>setTab(b.dataset.tab);
-$('btnTonReload').onclick=()=>openTon(true);$('btnTonCsv').onclick=tonCsv;$('tLoc').onchange=renderTon;$('tTim').oninput=renderTon;
+$('btnTonReload').onclick=()=>openTon(true);$('btnTonCsv').onclick=tonCsv;$('tLoc').onchange=renderTon;$('tDm').onchange=renderTon;$('tTim').oninput=renderTon;
 $('kDot').onchange=()=>{
   if(S.pend&&!confirm('Mã '+S.pend.sku+' đang đếm dở sẽ không được ghi. Đổi đợt kiểm?')){$('kDot').value=S.dot;return;}
   LS.set(K+'dot',$('kDot').value);openDot(false);

@@ -183,9 +183,19 @@ export function variationImage(v: any): string {
   const u = [...(Array.isArray(v?.images) ? v.images : []), v?.product?.image].find((x) => typeof x === "string" && /^https:\/\//.test(x));
   return u ? String(u).slice(0, 300) : "";
 }
-export async function pancakeStock(): Promise<{ at: number; stock: StockRow[]; images: Array<[string, string]> }> {
+/** Danh mục Pancake của sản phẩm (vd "Quần dài bé gái", "Thu đông"), bỏ mục gốc "All Collections". */
+export function productCategories(v: any): string[] {
+  const out: string[] = [];
+  for (const c of Array.isArray(v?.product?.categories) ? v.product.categories : []) {
+    const n = String(c?.name ?? "").trim().slice(0, 60);
+    if (n && n !== "All Collections" && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+export async function pancakeStock(): Promise<{ at: number; stock: StockRow[]; images: Array<[string, string]>; cats: Array<[string, string[]]> }> {
   const m = new Map<string, StockRow>();
   const img = new Map<string, string>();
+  const cats = new Map<string, string[]>();
   await eachVariation((v) => {
     const sku = normSku(v?.display_id);
     if (!sku) return;
@@ -199,8 +209,13 @@ export async function pancakeStock(): Promise<{ at: number; stock: StockRow[]; i
       const u = variationImage(v);
       if (u) img.set(ma, u);
     }
+    // Danh mục gắn theo mã hàng (mọi phân loại cùng sản phẩm chung danh mục), để trang kho lọc và tổng kết.
+    if (!cats.has(ma)) {
+      const c = productCategories(v);
+      if (c.length) cats.set(ma, c);
+    }
   });
-  return { at: Date.now(), stock: [...m.values()], images: [...img] };
+  return { at: Date.now(), stock: [...m.values()], images: [...img], cats: [...cats] };
 }
 
 /* ------------------------------------------------------------------------------------------------
