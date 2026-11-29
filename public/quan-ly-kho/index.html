@@ -645,7 +645,7 @@ async function start(){
   S.queue=LS.get(qKey(),[]);chips();
   $('kDot').value=LS.get(K+'dot','')||dayStr(new Date());
   loadCatalog().then(()=>{if(S.tab==='ton'&&S.hoan)renderTon();}).catch(e=>banner('Chưa tải được danh mục mã sản phẩm ('+(e.message||e.name)+'). Vẫn đếm được mã đúng dạng.','warn'));
-  setTab(LS.get(K+'tab','ton'));
+  {const qt=new URLSearchParams(location.search).get('tab');setTab(qt==='kiem'||qt==='ton'?qt:LS.get(K+'tab','ton'));if(qt&&window.top!==window){for(const s of ['.tabs','header']){const el=document.querySelector(s);if(el)el.style.display='none';}}}   /* trang đóng hàng nhúng: mở đúng tab, ẩn thanh tab */
   await openDot(false);
 }
 /* tên người trong vé mật khẩu riêng (v2.kho.<tên base64url>.…); mã chung cũ thì không có tên */

@@ -125,6 +125,7 @@ body.rec #recinfo{color:var(--red)}
 @media (max-width:700px){.gi{grid-template-columns:1fr}}
 .right{display:flex;flex-direction:column;gap:8px}
 .filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters[hidden]{display:none}
 .filters input[type=search]{flex:1;min-width:140px}
 #list{flex:1;overflow:auto;border-top:1px solid var(--line)}
 .row{display:grid;grid-template-columns:1fr auto;gap:4px 8px;padding:8px 2px;border-bottom:1px solid var(--line)}
@@ -196,7 +197,15 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   header h1{font-size:16px}
   header .modes,header .chips{display:none}
   header .gear{margin-left:auto}
-  .shell{flex-direction:column;padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+  /* Điện thoại (anh Tùng 30/11/2026: có dải trống lớn, nội dung bị cắt): cả trang cuộn như app, không khung cuộn chiều cao cố định;
+     đầu trang và dòng báo dính trên cùng; chừa đáy đúng bằng thanh biểu tượng + hàng mục con */
+  html,body{height:auto;min-height:100%}
+  body{display:block}
+  header{position:sticky;top:0;z-index:7}
+  #banner.warn,#banner.err{position:sticky;top:52px;z-index:7}
+  .shell{display:block;padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+  .view{overflow:visible}
+  details.log{display:none}
   /* Điện thoại (anh Tùng 30/11/2026): thanh biểu tượng cố định ở đáy như app; mục con của nhóm đang dùng là hàng nút ngay phía trên */
   #nav{position:fixed;left:0;right:0;bottom:0;z-index:6;width:auto;height:calc(58px + env(safe-area-inset-bottom));flex-direction:row;gap:0;overflow:visible;border-right:0;border-top:1px solid var(--line);padding:3px 2px env(safe-area-inset-bottom);box-shadow:0 -2px 8px rgba(0,0,0,.06)}
   #nav .grp,#nav button[data-v=rec],#nav .chev,#nav .ll{display:none}
@@ -289,11 +298,10 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <button data-v="giao">Giao có vấn đề</button>
   </div></div>
   <div class="nvg"><button class="nvh" type="button"><i data-ic="book"></i>Sổ kho<i data-ic="chev" class="chev"></i></button><div class="nvi">
-    <button data-v="skxuat">Xuất kho</button>
-    <button data-v="xve">Kiểm hàng xưởng về</button>
-    <button data-v="sknhap">Nhập kho</button>
+    <button data-v="xve">Nhập kho</button>
     <button data-v="skkiem">Kiểm kho</button>
     <button data-v="skton">Tồn kho</button>
+    <button data-v="skbc">Báo cáo xuất nhập</button>
     <button data-v="skchieu">So chiếu Pancake</button>
   </div></div>
 </nav>
@@ -337,7 +345,8 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 </main>
 <section id="vHome" class="card view" hidden></section>
 <section id="vVe" class="card view" hidden>
-  <h2>Kiểm hàng xưởng về</h2>
+  <h2>Nhập kho · hàng xưởng về</h2>
+  <div class="hint" style="margin:-4px 0 8px;white-space:normal">Kiểm và nhập hàng xưởng giao: chọn phiếu, quét mã, chốt phiếu kiểm. Hàng hoàn nhập ở mục Hàng hoàn → Nhập hàng hoàn.</div>
   <div id="veDs">
     <div class="filters"><button id="btnVeTai" class="primary" type="button">Tải lại</button><button id="btnVeThem" type="button">+ Thêm phiếu xưởng giao</button></div>
     <div class="hint" id="veInfo" style="margin:8px 0;white-space:normal"></div>
@@ -372,6 +381,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 </dialog>
 <section id="vSk" class="card view" hidden>
   <h2 id="skTitle">Sổ kho</h2>
+  <div id="skTabs" class="filters" hidden style="margin-bottom:8px"></div>
   <div class="filters">
     <label>Ngày <input type="date" id="skDay"></label>
     <span id="skChieuCtl" class="filters" hidden><label>Từ <select id="skTu"><option value="moc">Mốc đầu kỳ 29/11</option></select></label><label>đến <select id="skDen"><option value="nay">Bây giờ</option></select></label><button id="btnSkChup" type="button">Chụp số Pancake bây giờ</button></span>
@@ -3118,11 +3128,17 @@ const SK={day:'',data:null,err:'',busy:false};
 const SK_NGUON={quet:'quét',tam_tinh_video:'tạm tính theo video',kiem_dem:'kho đếm',xac_nhan_tay:'xác nhận tay',dieu_chinh_tay:'điều chỉnh'};
 async function skOpen(view){
   if(!$('skDay').value)$('skDay').value=dayStr(new Date());
-  const title={skxuat:'Xuất kho',sknhap:'Nhập kho',skkiem:'Kiểm kho',skton:'Tồn kho',skchieu:'So chiếu sổ kho với Pancake'}[view]||'Sổ kho';$('skTitle').textContent=title;
-  const ton=view==='skton',fr=$('skFrame');
-  $('skDay').parentElement.hidden=view==='skkiem'||ton||view==='skchieu';$('skChieuCtl').hidden=view!=='skchieu';$('btnSkReload').hidden=ton;$('skLink').hidden=view!=='skkiem'&&!ton;
-  $('skInfo').hidden=ton;$('skCards').hidden=ton;$('skBody').hidden=ton;fr.hidden=!ton;
-  if(ton){const src='/quan-ly-kho/'+(TEST?'?thu=1':'');if(fr.getAttribute('src')!==src)fr.setAttribute('src',src);return;}   /* nhúng nguyên trang Quản lý kho; trang đó tự lấy mã truy cập đã lưu trên máy */
+  /* Anh Tùng 30/11/2026: mục trong Sổ kho là chỗ LÀM việc (nhập kho, kiểm kho); báo cáo xuất / nhập / tiến độ kiểm gom vào "Báo cáo xuất nhập" */
+  const bc=view==='skbc',sub=bc?(S.skbc||'skxuat'):view;
+  const title={skkiem:'Kiểm kho',skton:'Tồn kho',skbc:'Báo cáo xuất nhập',skchieu:'So chiếu sổ kho với Pancake'}[view]||'Sổ kho';$('skTitle').textContent=title;
+  const tabs=$('skTabs');tabs.hidden=!bc;
+  if(bc){tabs.textContent='';for(const [v,l] of [['skxuat','Xuất kho'],['sknhap','Nhập kho'],['skkiemrep','Tiến độ kiểm']]){const b=document.createElement('button');b.type='button';b.textContent=l;if(v===sub)b.className='primary';b.onclick=()=>{S.skbc=v;skOpen('skbc');};tabs.append(b);}}
+  const nhung=view==='skton'||view==='skkiem',fr=$('skFrame');
+  $('skDay').parentElement.hidden=nhung||view==='skchieu'||sub==='skkiemrep';$('skChieuCtl').hidden=view!=='skchieu';$('btnSkReload').hidden=nhung;$('skLink').hidden=true;
+  $('skInfo').hidden=nhung;$('skCards').hidden=nhung;$('skBody').hidden=nhung;fr.hidden=!nhung;
+  /* nhúng trang Quản lý kho (tự lấy mã truy cập đã lưu trên máy): Tồn kho mở tab tồn, Kiểm kho mở thẳng màn quét đếm */
+  if(nhung){const src='/quan-ly-kho/?tab='+(view==='skkiem'?'kiem':'ton')+(TEST?'&thu=1':'');if(fr.getAttribute('src')!==src)fr.setAttribute('src',src);return;}
+  view=sub;
   const body=$('skBody'),cards=$('skCards');body.textContent='';cards.textContent='';
   if(!checkOn()){$('skInfo').textContent='Máy này chưa nhập mã truy cập dịch vụ (Cài đặt).';return;}
   $('skInfo').textContent='Đang tải…';
@@ -3156,7 +3172,7 @@ async function skOpen(view){
       if(lech.length){body.append(mk('h3','','Mã đã kiểm chuẩn: tồn sổ khác tồn Pancake bây giờ'));body.append(mk('p','hint','Đây là các mã sẽ cần đồng bộ sang Pancake (chưa có nút đồng bộ; ghi lên Pancake cần anh Tùng duyệt).'));body.append(table(['Mã phân loại','Sổ kho','Pancake','Chênh'],lech.slice(0,300).map(r=>[r.sku,r.so,r.pk,r.chenh])));}
       return;
     }
-    if(view==='skkiem'){
+    if(view==='skkiemrep'){
       const [so,cho]=await Promise.all([api({sokho:1},30000),api({chotcho:1},30000)]);
       const by=new Map();for(const r of so.rows||[]){const ma=(/^([A-Z]{2,4}\d{5})/.exec(r.sku)||[])[1]||r.sku;const g=by.get(ma)||{ma,pl:0,da:0,ton:0};g.pl++;if(r.kiem==='da_chuan_hoa')g.da++;g.ton+=Math.max(0,r.ton||0);by.set(ma,g);}
       const all=[...by.values()],xong=all.filter(g=>g.da===g.pl),chua=all.filter(g=>g.da<g.pl).sort((a,b)=>b.ton-a.ton);
