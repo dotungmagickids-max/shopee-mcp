@@ -230,10 +230,12 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
         by_day: z.boolean().default(false),
         account: z.string().optional().describe("Advertiser id or name; omit if only one"),
         page: z.number().int().min(1).default(1),
+        include_zero: z.boolean().default(false).describe("Also list campaigns with no spend/impressions (hidden by default)"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (a) => adsRun("report", () => basicReport({ start: a.start_date, end: a.end_date, byDay: a.by_day, account: a.account, page: a.page }))()
+    async (a) =>
+      adsRun("report", () => basicReport({ start: a.start_date, end: a.end_date, byDay: a.by_day, account: a.account, page: a.page, includeZero: a.include_zero }))()
   );
 
   server.registerTool(
@@ -241,7 +243,7 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
     {
       title: "TikTok Ads: GMV Max report",
       description:
-        "Product GMV Max report (/gmv_max/report/get/) by campaign or by product (SPU item_group_id): cost, orders, gross revenue, ROI, " +
+        "Product GMV Max report (/gmv_max/report/get/) by campaign (with name and on/off status) or by product (SPU, with name): cost, orders, gross revenue, ROI, " +
         "plus cost_real = cost × 1.10 and roi_real = GMV / cost_real. store_id = TikTok Shop id (see tiktok_shops). " +
         "Max 365 days, or 30 days with by_day.",
       inputSchema: {
@@ -252,12 +254,22 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
         by_day: z.boolean().default(false),
         account: z.string().optional().describe("Advertiser id or name; omit if only one"),
         page: z.number().int().min(1).default(1),
+        include_zero: z.boolean().default(false).describe("Also list campaigns/products with no cost, orders or GMV (hidden by default)"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (a) =>
       adsRun("gmv_max", () =>
-        gmvMaxReport({ storeId: a.store_id, start: a.start_date, end: a.end_date, by: a.by, byDay: a.by_day, account: a.account, page: a.page })
+        gmvMaxReport({
+          storeId: a.store_id,
+          start: a.start_date,
+          end: a.end_date,
+          by: a.by,
+          byDay: a.by_day,
+          account: a.account,
+          page: a.page,
+          includeZero: a.include_zero,
+        })
       )()
   );
 

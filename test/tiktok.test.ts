@@ -108,13 +108,19 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
         return ok({ list: [{ advertiser_id: "111", advertiser_name: "MK Ads" }] });
       case "/open_api/v1.3/report/integrated/get/":
         return ok({
-          list: [{ dimensions: { campaign_id: "c1", stat_time_day: "2026-11-29 00:00:00" }, metrics: { campaign_name: "Camp 1", spend: "100000", impressions: "5000", clicks: "50", ctr: "1.00", cpc: "2000", conversion: "4", cost_per_conversion: "25000" } }],
-          page_info: { page: 1, page_size: 1000, total_number: 1, total_page: 1 },
+          list: [
+            { dimensions: { campaign_id: "c1", stat_time_day: "2026-11-29 00:00:00" }, metrics: { campaign_name: "Camp 1", spend: "100000", impressions: "5000", clicks: "50", ctr: "1.00", cpc: "2000", conversion: "4", cost_per_conversion: "25000" } },
+            { dimensions: { campaign_id: "c0", stat_time_day: "2026-11-29 00:00:00" }, metrics: { campaign_name: "Cũ", spend: "0", impressions: "0", clicks: "0", ctr: "0", cpc: "0", conversion: "0", cost_per_conversion: "0" } },
+          ],
+          page_info: { page: 1, page_size: 1000, total_number: 2, total_page: 1 },
         });
       case "/open_api/v1.3/gmv_max/report/get/":
         return ok({
-          list: [{ dimensions: { campaign_id: "g1" }, metrics: { cost: "200000", orders: "5", cost_per_order: "40000", gross_revenue: "1100000", roi: "5.50" } }],
-          page_info: { page: 1, page_size: 1000, total_number: 1, total_page: 1 },
+          list: [
+            { dimensions: { campaign_id: "g1" }, metrics: { campaign_name: "GMV Max áo polo", operation_status: "ENABLE", cost: "200000", orders: "5", cost_per_order: "40000", gross_revenue: "1100000", roi: "5.50" } },
+            { dimensions: { campaign_id: "g0" }, metrics: { campaign_name: "Cũ", operation_status: "DISABLE", cost: "0", orders: "0", cost_per_order: "0", gross_revenue: "0", roi: "0" } },
+          ],
+          page_info: { page: 1, page_size: 1000, total_number: 2, total_page: 1 },
         });
     }
     return json({ code: 40001, message: "no permission" });
@@ -323,6 +329,8 @@ describe("Marketing API (app Magickids Ads, chỉ đọc)", () => {
     assert.equal(c.url.searchParams.get("data_level"), "AUCTION_CAMPAIGN");
     assert.deepEqual(JSON.parse(c.url.searchParams.get("dimensions")!), ["campaign_id", "stat_time_day"]);
     assert.ok(JSON.parse(c.url.searchParams.get("metrics")!).includes("spend"));
+    assert.equal(r.rows.length, 1);
+    assert.equal(r.hidden_zero_rows, 1);
     assert.equal(r.rows[0].day, "2026-11-29");
     assert.equal(r.rows[0].spend, 100000);
     assert.equal(r.rows[0].spend_real, 110000);
@@ -341,9 +349,17 @@ describe("Marketing API (app Magickids Ads, chỉ đọc)", () => {
     const c = calls.find((x) => x.url.pathname === "/open_api/v1.3/gmv_max/report/get/")!;
     assert.deepEqual(JSON.parse(c.url.searchParams.get("store_ids")!), ["7500"]);
     assert.deepEqual(JSON.parse(c.url.searchParams.get("dimensions")!), ["campaign_id"]);
+    const m = JSON.parse(c.url.searchParams.get("metrics")!);
+    assert.ok(m.includes("campaign_name") && m.includes("operation_status"));
+    assert.equal(r.rows.length, 1);
+    assert.equal(r.hidden_zero_rows, 1);
+    assert.equal(r.rows[0].name, "GMV Max áo polo");
+    assert.equal(r.rows[0].status, "đang bật");
     assert.equal(r.total_cost_real, 220000);
     assert.equal(r.roi_real, 5);
     assert.equal(r.rows[0].roi_real, 5);
+    const all = await gmvMaxReport({ storeId: "7500", start: "2026-11-01", end: "2026-11-29", includeZero: true });
+    assert.equal(all.rows.length, 2);
   });
 
   it("chưa ủy quyền tài khoản nào thì chỉ vào /admin/tiktok", async () => {

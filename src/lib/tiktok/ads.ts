@@ -211,7 +211,7 @@ const num = (v: unknown) => {
 };
 
 /** Báo cáo quảng cáo thường (BASIC, đấu giá) theo chiến dịch, tùy chọn chia theo ngày. */
-export async function basicReport(opts: { start: string; end: string; byDay?: boolean; account?: string; page?: number }) {
+export async function basicReport(opts: { start: string; end: string; byDay?: boolean; account?: string; page?: number; includeZero?: boolean }) {
   checkRange(opts.start, opts.end, !!opts.byDay);
   const acc = await resolveAccount(opts.account);
   const data = (await call("/report/integrated/get/", {
@@ -228,7 +228,7 @@ export async function basicReport(opts: { start: string; end: string; byDay?: bo
       page_size: 1000,
     },
   })) as { list?: { dimensions: Record<string, string>; metrics: Record<string, string> }[]; page_info?: Record<string, number> };
-  const rows = (data.list ?? []).map((r) => ({
+  const all = (data.list ?? []).map((r) => ({
     campaign_id: r.dimensions.campaign_id,
     day: r.dimensions.stat_time_day?.slice(0, 10),
     campaign_name: r.metrics.campaign_name,
@@ -241,12 +241,15 @@ export async function basicReport(opts: { start: string; end: string; byDay?: bo
     conversions: num(r.metrics.conversion),
     cost_per_conversion: num(r.metrics.cost_per_conversion),
   }));
+  // Chiến dịch cũ không chạy vẫn được trả về với số 0: mặc định ẩn.
+  const rows = opts.includeZero ? all : all.filter((r) => r.spend > 0 || r.impressions > 0);
   return {
     account: `${acc.name} (${acc.id})`,
     range: `${opts.start} → ${opts.end}`,
     total_spend: rows.reduce((s, r) => s + r.spend, 0),
     total_spend_real: Math.round(rows.reduce((s, r) => s + r.spend, 0) * TIKTOK_COST_FACTOR),
     rows,
+    hidden_zero_rows: all.length - rows.length,
     page_info: data.page_info,
     note: `spend_real = spend × ${TIKTOK_COST_FACTOR} (chi phí thật).`,
   };
@@ -261,9 +264,11 @@ export async function gmvMaxReport(opts: {
   byDay?: boolean;
   account?: string;
   page?: number;
+  includeZero?: boolean;
 }) {
   checkRange(opts.start, opts.end, !!opts.byDay);
   const acc = await resolveAccount(opts.account);
+  const byProduct = opts.by === "product";
   const idDim = opts.by === "product" ? "item_group_id" : "campaign_id";
   const data = (await call("/gmv_max/report/get/", {
     token: acc.token,
@@ -273,16 +278,26 @@ export async function gmvMaxReport(opts: {
       start_date: opts.start,
       end_date: opts.end,
       dimensions: opts.byDay ? [idDim, "stat_time_day"] : [idDim],
-      metrics: ["cost", "orders", "cost_per_order", "gross_revenue", "roi"],
+      // Thuộc tính tên/trạng thái chỉ có khi không chia theo ngày.
+      metrics: [
+        ...(opts.byDay ? [] : byProduct ? ["product_name"] : ["campaign_name", "operation_status"]),
+        "cost",
+        "orders",
+        "cost_per_order",
+        "gross_revenue",
+        "roi",
+      ],
       page: opts.page ?? 1,
       page_size: 1000,
     },
   })) as { list?: { dimensions: Record<string, string>; metrics: Record<string, string> }[]; page_info?: Record<string, number> };
-  const rows = (data.list ?? []).map((r) => {
+  const all = (data.list ?? []).map((r) => {
     const cost = num(r.metrics.cost);
     const gmv = num(r.metrics.gross_revenue);
     return {
       [idDim]: r.dimensions[idDim],
+      name: (byProduct ? r.metrics.product_name : r.metrics.campaign_name) || undefined,
+      status: byProduct ? undefined : r.metrics.operation_status === "ENABLE" ? "đang bật" : r.metrics.operation_status === "DISABLE" ? "đã tắt" : undefined,
       day: r.dimensions.stat_time_day?.slice(0, 10),
       cost,
       cost_real: Math.round(cost * TIKTOK_COST_FACTOR),
@@ -292,6 +307,7 @@ export async function gmvMaxReport(opts: {
       roi_real: cost > 0 ? +(gmv / (cost * TIKTOK_COST_FACTOR)).toFixed(2) : null,
     };
   });
+  const rows = opts.includeZero ? all : all.filter((r) => r.cost > 0 || r.gross_revenue > 0 || r.orders > 0);
   const cost = rows.reduce((s, r) => s + r.cost, 0);
   const gmv = rows.reduce((s, r) => s + r.gross_revenue, 0);
   return {
@@ -303,6 +319,7 @@ export async function gmvMaxReport(opts: {
     total_gross_revenue: gmv,
     roi_real: cost > 0 ? +(gmv / (cost * TIKTOK_COST_FACTOR)).toFixed(2) : null,
     rows,
+    hidden_zero_rows: all.length - rows.length,
     page_info: data.page_info,
     note: `cost_real = cost × ${TIKTOK_COST_FACTOR}; roi_real = GMV / cost_real. GMV là doanh thu TikTok ghi nhận, chưa trừ hủy/hoàn.`,
   };
