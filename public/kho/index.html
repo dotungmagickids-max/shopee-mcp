@@ -454,6 +454,8 @@ table.t td.z{color:#b6bcc6}
     <input id="sKey" type="password" placeholder="Để trống = không soát sản phẩm" autocomplete="off">
     <label for="sCach">Khi chuẩn bị hàng Shopee</label>
     <select id="sCach"><option value="pickup">Hãng tới kho lấy (khung giờ sớm nhất)</option><option value="dropoff">Kho tự mang ra bưu cục</option></select>
+    <label for="sSoKho">Sổ kho (đang thử)</label>
+    <label style="font-weight:400"><input type="checkbox" id="sSoKho"> Gửi danh sách mã đã quét của mỗi đơn lên sổ kho khi kết thúc đơn</label>
     <div class="full hint">Danh mục video nằm trong Chrome của máy này. Mở ở máy khác, hoặc sau khi xóa dữ liệu Chrome: bấm "Quét lại thư mục" để dựng lại danh mục từ tên file.</div>
   </div>
   <div class="dlgfoot">
@@ -1468,6 +1470,7 @@ function mockGiao(){
 }
 async function apiPost(body,timeout){
   if(TEST){
+    if(body.action==='phiendong'){await sleep(100);const s=MOCKSV();s.phien=s.phien||[];s.phien.push(body);try{localStorage.setItem('mkMockCloud',JSON.stringify(s));}catch(e){}return {ket_qua:'moi',phien:body.phien,so_dong:body.ma_quet.length};}
     if(body.action==='ngay'||body.action==='video'||body.action==='hoanmark'||body.action==='giaomark'||body.action==='huymark'||body.action==='nhaphoan'||body.action==='laylech'){await sleep(120);return mockCloudPost(body);}
     await sleep(600);
     const bad=body.orders.filter(x=>/10004$/.test(x)),ok=body.orders.filter(x=>!/10004$/.test(x));
@@ -1656,6 +1659,56 @@ function productScan(code){
   renderCheck();sendNote();return true;
 }
 /* chốt kết quả soát vào thông tin video khi đơn kết thúc */
+/* món chưa có tem: gõ tay đúng mã sản phẩm (mã phân loại hoặc mã vạch) để tính là đã bỏ vào gói */
+function nhapTayMon(c,it){
+  if(S.check!==c||it.scanned>=it.quantity)return;
+  const goi=prompt('Món chưa có tem: '+(it.detail||it.name)+'\nGõ ĐÚNG mã sản phẩm in trên mác (ví dụ '+(it.sku||it.codes[0]||'QD26001DEN170')+'), rồi bấm OK.','');
+  if(goi==null)return;
+  const g=norm(goi);
+  if(!g||!(g===it.sku||it.codes.includes(g))){banner('Mã gõ "'+(goi||'').trim()+'" KHÔNG KHỚP món '+(it.detail||it.name)+'. Kiểm lại mác rồi gõ lại.','err');beep('err');return;}
+  it.scanned++;it.tay=(it.tay||0)+1;c.tay=(c.tay||0)+1;
+  const n=checkCount(c);
+  if(n.got===n.need){banner('ĐỦ HÀNG: đơn '+c.code+' đã đủ '+n.need+' sản phẩm (có '+c.tay+' món nhập tay).','ok');beep('ok');}else beep('start');
+  renderCheck();sendNote();$('scan').focus();
+}
+/* ---------- Sổ kho: gửi phiên đóng (mã đã quét thật của đơn) khi kết thúc đơn. Bật ở Cài đặt, thử trên 1 máy trước.
+   Hàng chờ lưu trong localStorage, gửi lại khi có mạng; máy chủ chống trùng theo đơn + số phiên. ---------- */
+const PHIEN_Q='mkPhienQ',PHIEN_SO='mkPhienSo';
+const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||'')||d;}catch(e){return d;}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
+function phienMaQuet(c){
+  const m=new Map(),add=(sku,q)=>{if(sku&&q>0)m.set(sku,(m.get(sku)||0)+q);};
+  for(const it of c.items){const lech=c.swaps.filter(s=>s.thay===(it.sku||it.codes[0]||'')).length;add(it.sku||it.codes[0]||'',it.scanned-lech);}
+  for(const s of c.swaps)add(s.sku,1);
+  return [...m.entries()].map(([sku,so_luong])=>({sku,so_luong}));
+}
+function phienGui(meta,c){
+  if(!S.settings.soKho||!cloudOn()||!c||c.state!=='ok'||!c.order||!c.order.id||c.order.cancelled||meta.mode!=='DH')return;
+  const don=norm(c.order.id),so=lsGet(PHIEN_SO,{});so[don]=(so[don]||0)+1;lsSet(PHIEN_SO,so);
+  const q=lsGet(PHIEN_Q,[]);q.push({action:'phiendong',ma_don:don,phien:so[don],luc:meta.startedAt+(meta.durationSec||0)*1000||Date.now(),ma_quet:phienMaQuet(c),soat:meta.check,video:meta.fileName});lsSet(PHIEN_Q,q);
+  phienFlush();
+}
+let phienBusy=false;
+async function phienFlush(){
+  if(phienBusy||!cloudOn())return;
+  const q=lsGet(PHIEN_Q,[]);if(!q.length)return;
+  phienBusy=true;
+  try{
+    const may=await mayId();
+    while(true){
+      const cur=lsGet(PHIEN_Q,[]);if(!cur.length)break;
+      const p=Object.assign({},cur[0],{may});
+      try{const r=await apiPost(p,15000);log('Sổ kho: đơn '+p.ma_don+' phiên '+p.phien+' → '+(r&&r.ket_qua||'?'));}
+      catch(e){
+        const msg=e.message||e.name;
+        if(/không hợp lệ|thiếu/i.test(msg)){log('Sổ kho: bỏ phiên đơn '+p.ma_don+' ('+msg+')');}
+        else{log('Sổ kho: chưa gửi được phiên đơn '+p.ma_don+' ('+msg+'), sẽ gửi lại');break;}
+      }
+      lsSet(PHIEN_Q,lsGet(PHIEN_Q,[]).slice(1));
+    }
+  }finally{phienBusy=false;}
+}
+setInterval(phienFlush,60000);
 function sealCheck(id,warn){
   const meta=S.sessions.get(id),c=S.check;
   if(!meta||meta.check||!c||c.recId!==id)return;
@@ -1669,7 +1722,8 @@ function sealCheck(id,warn){
   /* mở kiện hoàn mà không quét sản phẩm nào là bình thường: không báo thiếu */
   if(hh&&!c.ret.length){meta.check='Không quét sản phẩm';return;}
   const n=checkCount(c);
-  meta.check=(n.got===n.need?'Đủ ':'Thiếu ')+n.got+'/'+n.need+(c.wrong?' · quét sai '+c.wrong+' lần':'')+(c.swaps.length?' · LẤY LỆCH '+c.swaps.length:'');
+  meta.check=(n.got===n.need?'Đủ ':'Thiếu ')+n.got+'/'+n.need+(c.wrong?' · quét sai '+c.wrong+' lần':'')+(c.swaps.length?' · LẤY LỆCH '+c.swaps.length:'')+(c.tay?' · nhập tay '+c.tay:'');
+  if(!hh)phienGui(meta,c);
   if(warn&&n.got<n.need){
     banner(hh?'KIỆN HOÀN '+c.code+' THIẾU '+(n.need-n.got)+' sản phẩm so với đơn (chưa quét). Kiểm tra lại trong kiện.'
              :'ĐƠN '+c.code+' CÒN THIẾU '+(n.need-n.got)+' sản phẩm chưa quét. Kiểm tra lại gói hàng vừa đóng.','err');beep('err');S.keepBanner=true;
@@ -1695,8 +1749,11 @@ function renderCheck(){
     const d=document.createElement('div');d.className='d';d.textContent=it.detail||it.name;
     const nm=document.createElement('div');nm.className='n';nm.textContent=it.name+' · '+it.codes.join(' / ');
     t.append(d,nm);
-    const ct=document.createElement('div');ct.className='c';ct.textContent=it.scanned+'/'+it.quantity;
-    r.append(im,t,ct);el.append(r);
+    const ct=document.createElement('div');ct.className='c';ct.textContent=it.scanned+'/'+it.quantity+(it.tay?' (tay '+it.tay+')':'');
+    r.append(im,t,ct);
+    /* món chưa có tem (anh Tùng chốt 30/11/2026): người đóng phải GÕ ĐÚNG mã sản phẩm, không chỉ bấm xác nhận */
+    if(!hh&&it.scanned<it.quantity){const b=document.createElement('button');b.textContent='Nhập tay';b.title='Món chưa có tem: gõ mã sản phẩm';b.style.cssText='font-size:12px;padding:3px 8px;margin-left:6px';b.onclick=()=>nhapTayMon(c,it);r.append(b);}
+    el.append(r);
   }
   if(!hh)renderLech(el,c);
   tail();
@@ -3845,7 +3902,7 @@ async function openSettings(){
   }catch(e){}
   sc.value=S.settings.cameraId;if(sc.value!==S.settings.cameraId)sc.value='';
   s2.value=S.settings.camera2Id;if(s2.value!==S.settings.camera2Id)s2.value='';
-  $('sStop').value=S.settings.camStopSec;$('sCach').value=S.settings.temCach||'pickup';
+  $('sStop').value=S.settings.camStopSec;$('sCach').value=S.settings.temCach||'pickup';$('sSoKho').checked=!!S.settings.soKho;
   $('dlgSet').showModal();
 }
 async function saveSettings(){
@@ -3858,7 +3915,7 @@ async function saveSettings(){
   S.settings=Object.assign({},old,{quality:$('sQual').value,maxMin:Math.min(30,Math.max(1,parseInt($('sMax').value,10)||10)),autoDelDays:days,hoanDelDays:hdays,cameraId:$('sCam').value,
     apiUrl:$('sApi').value.trim(),apiKey:$('sKey').value,
     camera2Id:$('sCam2').value,camStopSec:Math.min(120,Math.max(0,parseInt($('sStop').value,10)||0)),
-    temMode:old.temMode||'tem',temCach:$('sCach').value==='dropoff'?'dropoff':'pickup'});
+    temMode:old.temMode||'tem',temCach:$('sCach').value==='dropoff'?'dropoff':'pickup',soKho:$('sSoKho').checked});
   if(S.settings.camera2Id&&S.settings.camera2Id===S.settings.cameraId){S.settings=old;banner('Camera quay và camera tem phải là hai camera khác nhau.','err');return;}
   await kvSet('settings',S.settings);
   $('dlgSet').close();
