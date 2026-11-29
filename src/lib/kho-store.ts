@@ -102,6 +102,7 @@ export interface KiemKe {
   note: string;
   at: number;
   may: string;
+  nguoi?: string;
 }
 
 /** Một lượt đếm khi tổng kiểm kho: đếm được `qty` cái mã `sku` ở kệ `ke`. qty âm là lượt hủy. */
@@ -110,7 +111,9 @@ export function kiemEntry(v: any): KiemKe | null {
   const sku = normSku(str(v?.sku, 60));
   const qty = Math.round(num(v?.qty));
   if (!/^[\w.-]{6,80}$/.test(id) || !sku || !qty || Math.abs(qty) > 9999) return null;
-  return { id, sku, code: normSku(str(v?.code, 60)), qty, ke: str(v?.ke, 40), note: str(v?.note, 200), at: num(v?.at) || Date.now(), may: str(v?.may, 40) };
+  const e: KiemKe = { id, sku, code: normSku(str(v?.code, 60)), qty, ke: str(v?.ke, 40), note: str(v?.note, 200), at: num(v?.at) || Date.now(), may: str(v?.may, 40) };
+  if (v?.nguoi) e.nguoi = str(v.nguoi, 60).trim();   // tên tài khoản kho người quét (không phải khách)
+  return e;
 }
 
 export interface VideoRow {
@@ -259,6 +262,10 @@ export const nhapList = () => logList<NhapHoan>("nhap-hoan", 180);
 /** Sổ đếm của một đợt tổng kiểm kho (đợt đặt theo ngày bắt đầu, YYYY-MM-DD). */
 export const kiemAdd = (dot: string, rows: unknown) => logAdd(`kiem-ke:${dot}`, rows, kiemEntry);
 export const kiemList = (dot: string) => logList<KiemKe>(`kiem-ke:${dot}`, 365);
+
+/** Sổ quét kiểm một phiếu hàng xưởng về (id lần hàng về sx_hang_ve): mỗi lượt quét một dòng, lượt hủy là số âm. */
+export const veAdd = (phieu: number, rows: unknown) => logAdd(`kiem-ve:${phieu}`, rows, kiemEntry);
+export const veList = (phieu: number) => logList<KiemKe>(`kiem-ve:${phieu}`, 365);
 
 /** Sổ lấy hàng lệch khi đóng, 90 ngày gần nhất. */
 export const lechAdd = (rows: unknown) => logAdd("lay-lech", rows, lechEntry);
