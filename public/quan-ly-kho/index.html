@@ -42,6 +42,7 @@ th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-
 th{color:var(--mut);font-size:12px}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 td.code{font-family:Consolas,monospace;font-weight:700}
+.an-hoan table:has(#tbTon) tr>:nth-child(6):not([colspan]),.an-hoan table:has(#tbTon) tr>:nth-child(7):not([colspan]){display:none}
 td.code .kiem{font-family:system-ui,sans-serif;font-size:12px;font-weight:600;margin-top:2px}td.code .kiem.da{color:#15803d}td.code .kiem.chua{color:#dc2626}
 td.warn{color:var(--red);font-weight:700}
 td.wrap{white-space:normal}
@@ -373,21 +374,23 @@ function renderTon(){
   const tb=$('tbTon'),cards=$('tCards');tb.textContent='';cards.textContent='';
   const rows=tonRows(S.stock,S.sx,S.hoan?hoanCho(S.hoan.marks,S.hoan.entries):null,S.dv&&S.hoan?hoanDangVe(S.dv.returns,S.hoan.marks):null);S.ton=rows;   /* tính lại mỗi lần vẽ: bảng đổi mã vạch → mã phân loại có thể về sau */
   const fmt=x=>Math.round(x).toLocaleString('vi-VN');
-  $('tInfo').textContent='SỐ TẠM, chỉ để xem: tồn thực lấy từ Pancake'+(S.stock?' lúc '+vnTime(S.stockAt).slice(11):'')+', hàng sắp về lấy từ sổ sản xuất, hàng hoàn chờ nhập lấy từ mục Nhập hàng hoàn (kiện đã về, chưa nhập lại kho; CHƯA cộng vào tồn thực), hàng hoàn đang về lấy từ danh sách kiện hoàn của Shopee, Viettel Post, TikTok (có kiện khách được chấp nhận trả nhưng chưa chắc gửi về, nên là số tối đa). Chưa phải số kiểm đếm; sau đợt tổng kiểm sẽ thay bằng số đếm thật. Bấm vào một mã hàng để xem từng màu, size.'
+  $('tInfo').textContent='SỐ TẠM, chỉ để xem: tồn thực lấy từ Pancake'+(S.stock?' lúc '+vnTime(S.stockAt).slice(11):'')+', hàng sắp về lấy từ sổ sản xuất'+(HIEN_HOAN?', hàng hoàn chờ nhập lấy từ mục Nhập hàng hoàn (kiện đã về, chưa nhập lại kho; CHƯA cộng vào tồn thực), hàng hoàn đang về lấy từ danh sách kiện hoàn của Shopee, Viettel Post, TikTok (có kiện khách được chấp nhận trả nhưng chưa chắc gửi về, nên là số tối đa)':'')+'. Chưa phải số kiểm đếm; sau đợt tổng kiểm sẽ thay bằng số đếm thật. Bấm vào một mã hàng để xem từng màu, size.'
     +(S.stock?'':' CHƯA LẤY ĐƯỢC TỒN PANCAKE'+(S.stockErr?' ('+S.stockErr+')':'')+': bấm "Tải lại".')
     +(S.so?' Cột Sổ kho: tồn theo sổ kho của mình (mốc kiểm 21:41 29/11, mã chưa kiểm lấy số Pancake lúc đó, cộng trừ xuất nhập sau mốc), lấy lúc '+vnTime(S.soAt).slice(11)+'.':' CHƯA LẤY ĐƯỢC SỔ KHO'+(S.soErr?' ('+S.soErr+')':'')+'.')
     +(S.sx?'':' CHƯA LẤY ĐƯỢC SỔ SẢN XUẤT'+(S.sxErr?' ('+S.sxErr+')':'')+': cột sắp về đang trống, bấm "Tải lại".')
-    +(S.hoan?'':' CHƯA LẤY ĐƯỢC HÀNG HOÀN CHỜ NHẬP'+(S.hoanErr?' ('+S.hoanErr+')':'')+': cột hoàn chờ nhập đang trống, bấm "Tải lại".')
-    +(S.dv&&!S.dvErr?'':(S.dv?' DANH SÁCH KIỆN HOÀN ĐANG VỀ CÓ THỂ THIẾU ('+S.dvErr+').':' Chưa lấy được kiện hoàn đang về'+(S.dvErr?' ('+S.dvErr+')':' (đang tải)')+'.'));
+    +(!HIEN_HOAN||S.hoan?'':' CHƯA LẤY ĐƯỢC HÀNG HOÀN CHỜ NHẬP'+(S.hoanErr?' ('+S.hoanErr+')':'')+': cột hoàn chờ nhập đang trống, bấm "Tải lại".')
+    +(!HIEN_HOAN||S.dv&&!S.dvErr?'':(S.dv?' DANH SÁCH KIỆN HOÀN ĐANG VỀ CÓ THỂ THIẾU ('+S.dvErr+').':' Chưa lấy được kiện hoàn đang về'+(S.dvErr?' ('+S.dvErr+')':' (đang tải)')+'.'));
   const kpi=(label,val,cls)=>{const c=document.createElement('div');c.className='kpi '+(cls||'');const b=document.createElement('b');b.textContent=val;const s=document.createElement('span');s.textContent=label;c.append(b,s);cards.append(c);};
   const con=rows.filter(r=>r.ton>0),ve=rows.filter(r=>r.ve>0),cat=rows.filter(r=>r.cat>0),am=rows.reduce((s,r)=>s+r.am,0);
   kpi('Mã hàng còn tồn',S.stock?fmt(con.length):'?');
   kpi('Tổng tồn Pancake (cái)',S.stock?fmt(con.reduce((s,r)=>s+r.ton,0)):'?');
   kpi('Phân loại còn tồn',S.stock?fmt(rows.reduce((s,r)=>s+[...r.vs.values()].filter(v=>v.ton>0).length,0)):'?');
+  if(HIEN_HOAN){
   const hoan=rows.filter(r=>r.hoan>0);
   kpi('Hàng hoàn chờ nhập kho',S.hoan?fmt(hoan.reduce((s,r)=>s+r.hoan,0))+' cái · '+hoan.length+' mã':'?',hoan.length?'amber':'');
   const dvs=rows.filter(r=>r.dv>0);
   kpi('Hàng hoàn đang về',S.dv&&S.hoan?fmt(dvs.reduce((s,r)=>s+r.dv,0))+' cái · '+dvs.length+' mã':'?');
+  }
   kpi('Sắp về (xưởng còn nợ)',S.sx?fmt(ve.reduce((s,r)=>s+r.ve,0))+' cái · '+ve.length+' mã':'?');
   kpi('Đã đặt, chưa cắt',S.sx?fmt(cat.reduce((s,r)=>s+r.cat,0))+' cái · '+cat.length+' mã':'?');
   kpi('Đơn đang chờ hàng (cái)',S.stock?fmt(rows.reduce((s,r)=>s+r.cho,0)):'?');
@@ -468,11 +471,14 @@ function tonCsv(){
   }
   downloadBlob(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}),'ton-kho-tam-'+dayStr(new Date())+'.csv');
 }
+/* Hàng hoàn chưa chuẩn hóa (anh Tùng 30/11/2026): tạm ẩn cột, thẻ, bộ lọc hàng hoàn ở tab Tồn kho và không tải số hoàn. Bật lại: đổi thành true. */
+const HIEN_HOAN=false;
+if(!HIEN_HOAN){document.documentElement.classList.add('an-hoan');const o=document.querySelector('#tLoc option[value="hoan"]');if(o)o.remove();const o0=document.querySelector('#tLoc option[value=""]');if(o0)o0.textContent='Còn hàng hoặc sắp về';}
 async function openTon(force){
   if(force||!S.stock||!S.sx)$('tInfo').textContent='Đang lấy tồn Pancake và sổ sản xuất (lần đầu có thể mất gần một phút)…';
-  await Promise.all([loadStock(force),force||!S.sx?loadSx():null,force||!S.hoan?loadHoan():null,force||!S.so?loadSo():null]);
+  await Promise.all([loadStock(force),force||!S.sx?loadSx():null,HIEN_HOAN&&(force||!S.hoan)?loadHoan():null,force||!S.so?loadSo():null]);
   if(S.tab==='ton')renderTon();
-  if(force||!S.dv)loadDangVe().then(()=>{if(S.tab==='ton')renderTon();});
+  if(HIEN_HOAN&&(force||!S.dv))loadDangVe().then(()=>{if(S.tab==='ton')renderTon();});
 }
 function setTab(t){
   S.tab=t==='kiem'?'kiem':'ton';try{LS.set(K+'tab',S.tab);}catch(e){}
