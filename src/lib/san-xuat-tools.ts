@@ -232,6 +232,21 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
     async ({ phieu_dat_id }) => call("mk_sx_pa_list", { p_agent: agent, p_phieu_dat_id: phieu_dat_id ?? null })
   );
 
+  server.registerTool(
+    "mk_sx_vai_list",
+    {
+      title: "Sản xuất: sổ vải",
+      description:
+        "Fabric ledger (Sprint 3): fabric catalogue (code, type, supplier colour, width, gsm, avg kg per roll, price/kg, " +
+        "stock; empty = not verified), fabric orders with allocation per product code, every delivery (rolls, kg, bill), " +
+        "and progress per order × fabric (ordered vs received rolls/kg, missing, days late). trang_thai can_xac_nhan = " +
+        "numbers read from photos, not yet confirmed by the factory.",
+      inputSchema: {},
+      annotations: ro,
+    },
+    async () => call("mk_sx_vai_list", { p_agent: agent })
+  );
+
   if (ctx.access !== "read_write") return;
 
   server.registerTool(
@@ -462,5 +477,93 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
         p_vai_theo_mau: v.vai_theo_mau ?? null,
         p_ghi_chu: v.ghi_chu ?? null,
       })
+  );
+
+  const soTuy = z.preprocess((v) => (v === null || v === "" ? undefined : v), z.coerce.number().min(0).max(1_000_000_000).optional());
+  server.registerTool(
+    "mk_sx_vai_save",
+    {
+      title: "Sản xuất: thêm/sửa mã vải",
+      description: "Add or edit one fabric in the catalogue. Fields left out are kept; unknown values stay empty (never 0).",
+      inputSchema: {
+        ma_vai: z.string().trim().min(2).max(20).describe("Mã vải, vd V-TO-36"),
+        nguon,
+        loai: z.string().trim().max(80).optional(),
+        mau_ncc: z.string().trim().max(80).optional().describe("Màu theo mã nhà cung cấp, vd 'Xanh than 36'"),
+        ncc: z.string().trim().max(80).optional(),
+        kho_cm: soTuy, dinh_luong: soTuy.describe("g/m²"), kg_cay_tb: soTuy, gia_kg: soTuy, ton_kg: soTuy.describe("Vải dư để ở xưởng (kg)"),
+        trang_thai: z.enum(["da_xac_nhan", "can_xac_nhan"]).optional(),
+        ghi_chu: z.string().max(1000).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_vai_save", {
+        p_agent: agent, p_ma_vai: v.ma_vai, p_nguon: v.nguon, p_loai: v.loai ?? null, p_mau_ncc: v.mau_ncc ?? null, p_ncc: v.ncc ?? null,
+        p_kho_cm: v.kho_cm ?? null, p_dinh_luong: v.dinh_luong ?? null, p_kg_cay_tb: v.kg_cay_tb ?? null, p_gia_kg: v.gia_kg ?? null,
+        p_ton_kg: v.ton_kg ?? null, p_trang_thai: v.trang_thai ?? null, p_ghi_chu: v.ghi_chu ?? null,
+      })
+  );
+
+  server.registerTool(
+    "mk_sx_dat_vai_save",
+    {
+      title: "Sản xuất: phiếu đặt vải",
+      description:
+        "Create a fabric order (several fabrics for several product codes in one order, keeping the allocation per code), " +
+        "or edit one that has no delivery yet (id). hen_ve (promised arrival date) is required.",
+      inputSchema: {
+        so: z.string().trim().min(3).max(30), ncc: z.string().trim().min(2).max(80), ngay_dat: date, hen_ve: date,
+        lines: mang(z.array(z.object({
+          ma_vai: z.string().trim().min(2).max(20), ma_hang: maHang, dot: z.string().trim().max(30).optional().describe("Đợt của phiếu đặt hàng để nối"),
+          so_cay: soTuy, kg: soTuy, don_gia: soTuy,
+        })).min(1).max(60)),
+        nguon,
+        id: z.coerce.number().int().positive().optional(),
+        phuong_an_id: z.coerce.number().int().positive().optional(),
+        trang_thai: z.enum(["da_xac_nhan", "can_xac_nhan"]).optional(),
+        ghi_chu: z.string().max(1000).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_dat_vai_save", {
+        p_agent: agent, p_so: v.so, p_ncc: v.ncc, p_ngay_dat: v.ngay_dat, p_lines: v.lines, p_nguon: v.nguon, p_hen_ve: v.hen_ve,
+        p_id: v.id ?? null, p_phuong_an_id: v.phuong_an_id ?? null, p_trang_thai: v.trang_thai ?? null, p_ghi_chu: v.ghi_chu ?? null,
+      })
+  );
+
+  server.registerTool(
+    "mk_sx_nhan_vai_save",
+    {
+      title: "Sản xuất: ghi vải về",
+      description:
+        "Record one fabric delivery for a fabric order: per line fabric code, rolls and real weighed kg (one line per roll " +
+        "when each roll is weighed, with the product code it is for). Store a link to the bill photo, never the photo.",
+      inputSchema: {
+        dat_vai_id: z.coerce.number().int().positive(), ngay: date,
+        lines: mang(z.array(z.object({ ma_vai: z.string().trim().min(2).max(20), ma_hang: maHang.optional(), so_cay: soTuy, kg: soTuy })).min(1).max(200)),
+        nguon,
+        so_hoa_don: z.string().trim().max(40).optional(), anh_bill: z.string().trim().max(500).optional(),
+        trang_thai: z.enum(["da_xac_nhan", "can_xac_nhan"]).optional(), ghi_chu: z.string().max(500).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_nhan_vai_save", {
+        p_agent: agent, p_dat_vai_id: v.dat_vai_id, p_ngay: v.ngay, p_lines: v.lines, p_nguon: v.nguon,
+        p_so_hoa_don: v.so_hoa_don ?? null, p_anh_bill: v.anh_bill ?? null, p_trang_thai: v.trang_thai ?? null, p_ghi_chu: v.ghi_chu ?? null,
+      })
+  );
+
+  server.registerTool(
+    "mk_sx_vai_huy",
+    {
+      title: "Sản xuất: hủy phiếu đặt vải / lần nhận vải",
+      description: "Cancel a fabric order that has no delivery (bang 'dat') or a delivery recorded by mistake (bang 'nhan'). Rows are kept and logged.",
+      inputSchema: { bang: z.enum(["dat", "nhan"]), id: z.coerce.number().int().positive(), ly_do: z.string().trim().min(3).max(300) },
+      annotations: add,
+    },
+    async (v) => call("mk_sx_vai_huy", { p_agent: agent, p_bang: v.bang, p_id: v.id, p_ly_do: v.ly_do })
   );
 }
