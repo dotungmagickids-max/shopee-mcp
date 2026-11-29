@@ -336,7 +336,7 @@ table.t td.z{color:#b6bcc6}
     <input id="hScan" autocomplete="off" spellcheck="false" placeholder="Kiện hoàn vừa về: quét hoặc gõ mã đơn, mã vận đơn rồi Enter" style="min-width:min(420px,100%);font-size:17px;padding:8px 10px">
     <button id="btnHScan" class="primary">Ghi đã về</button>
   </div>
-  <div class="hint" style="margin:0 0 8px;white-space:normal">Quét mã kiện → bóc hàng → chọn tình trạng ngay bên dưới. Không cần quay video; chỉ quay khi nghi khách gian dối (để khiếu nại). Phiếu mờ thì gõ 5 số cuối trở lên. Sản phẩm của đơn tự sang mục Nhập hàng hoàn.</div>
+  <div class="hint" style="margin:0 0 8px;white-space:normal">Quét mã kiện (cả gói đơn hủy sau khi đóng, lấy lại lên kệ) → bóc hàng → chọn tình trạng ngay bên dưới. Không cần quay video; chỉ quay khi nghi khách gian dối (để khiếu nại). Phiếu mờ thì gõ 5 số cuối trở lên. Sản phẩm của đơn tự sang mục Nhập hàng hoàn.</div>
   <div id="hQuick" hidden style="border:2px solid var(--dh);border-radius:10px;padding:10px 12px;margin:0 0 12px;background:#f3fbf6"></div>
   <div class="filters">
     <button id="btnHoanLoad" class="primary">Tải danh sách kiện hoàn</button>
@@ -2693,6 +2693,13 @@ async function hoanArrive(raw){
     const key='Q:'+norm(d.order.id);
     if(HOAN.marks[key]&&HOAN.marks[key].state){banner('Kiện '+d.order.id+' ĐÃ GHI VỀ trước đó. Không ghi lại.','warn');beep('warn');return;}
     const need=hoanNeedOf(d.items);
+    /* đơn hủy sau khi đóng (anh Tùng chốt 30/11/2026): xử lý như hàng hoàn: ghi lấy lại, chọn tình trạng, nhập kho ở mục Nhập hàng hoàn */
+    if(d.order.cancelled){
+      await hoanMarkSave(key,{state:'khongvideo',need,code:norm(d.order.id),codes:[q],note:'Đơn hủy sau khi đóng: lấy lại hàng'});
+      if(cloudOn())apiPost({action:'huymark',ma:norm(d.order.id),du_lieu:{state:'lay-lai'}},15000).catch(()=>{});
+      banner('ĐƠN HỦY SAU KHI ĐÓNG: đơn '+d.order.id+' ('+(d.order.source||'')+') đã ghi lấy lại hàng. Bóc gói, chọn tình trạng, rồi nhập kho ở mục Nhập hàng hoàn.','ok');beep('ok');
+      renderHoan();hoanQuick(key,d.order.id+' (đơn hủy)',d.order.source||'',need);return;
+    }
     await hoanMarkSave(key,{state:'khongvideo',need,code:norm(d.order.id),codes:[q],note:'Về ngoài danh sách hoàn (quét mã)'});
     banner('VỀ NGOÀI DANH SÁCH: đơn '+d.order.id+' ('+(d.order.source||'')+', '+(d.order.status_name||'')+') không có trong danh sách hoàn. Đã ghi về, sản phẩm đưa sang Nhập hàng hoàn. Báo chị Hiền kiểm đơn.','warn');beep('warn');
     renderHoan();hoanQuick(key,d.order.id,d.order.source||'',need);
