@@ -124,7 +124,7 @@ td.img img{width:48px;height:48px;object-fit:cover;border-radius:6px;background:
     <button id="btnReload">Tải lại</button>
     <button id="btnCsv">Xuất CSV</button>
     <input id="kMa" autocomplete="off" placeholder="Mã hàng đã đếm xong, ví dụ QD26001" style="width:230px">
-    <button id="btnChot">Chốt kiểm mẫu này</button>
+    <button id="btnChot">Xem chênh, gửi anh duyệt</button>
   </div>
   <div id="kChot" hidden style="border:2px solid var(--accent,#0f7b4b);border-radius:10px;padding:10px 12px;margin:8px 0"></div>
   <div class="tw"><table><thead><tr><th>Mã sản phẩm</th><th class="num">Đã đếm</th><th class="num">Tồn Pancake</th><th class="num">Lệch</th><th>Kệ</th></tr></thead><tbody id="tb"></tbody></table></div>
@@ -181,6 +181,7 @@ const MOCK={
   },
   post(b){
     if(window.__mkOffline)throw new Error('mất mạng (giả)');
+    if(b.action==='xinchot')return {ma:b.ma,dot:b.dot,nguoi:b.nguoi,trang_thai:'cho_duyet'};
     if(b.action==='chotkiem'){const l=(this.sv[b.dot]||[]).filter(e=>norm(e.sku).startsWith(b.ma));const m=new Map();for(const e of l)m.set(norm(e.sku),(m.get(norm(e.sku))||0)+(+e.qty||0));
       return {ma:b.ma,luc:l.length?new Date(Math.max(...l.map(e=>e.at||0))).toISOString():null,daChot:!b.xem,dong:[...m].map(([sku,dem])=>({sku,dem,truoc:dem+2,chenh:-2}))};}
     const s=this.sv,l=s[b.dot]=s[b.dot]||[];for(const e of b.rows||[])if(!l.some(x=>x.id===e.id))l.push(e);LS.set('mkKhoThuSv',s);return {saved:(b.rows||[]).length,skipped:0};
@@ -611,16 +612,17 @@ async function chotKiemMau(){
   const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
   if(!d.luc||!d.dong.length){box.append(mk('b','','Đợt '+S.dot+' chưa có lượt đếm nào của '+ma+'.'));return;}
   const lon=d.dong.filter(x=>x.chenh!=null&&Math.abs(x.chenh)>20);
-  box.append(mk('b','','Chốt kiểm '+ma+': số đếm thành tồn mới của từng phân loại (giờ mốc '+new Date(d.luc).toLocaleString('vi-VN')+'). Phân loại có trong sổ mà lần này không đếm thấy = 0.'));
+  box.append(mk('b','','Chênh của '+ma+'. Gửi duyệt xong, anh Tùng duyệt thì số đếm thành tồn mới của từng phân loại (giờ mốc '+new Date(d.luc).toLocaleString('vi-VN')+'). Phân loại có trong sổ mà lần này không đếm thấy = 0.'));
   const t=mk('table'),hd=t.insertRow();for(const h of ['Mã phân loại','Đếm','Sổ trước','Chênh'])hd.append(mk('th','',h));
   for(const x of d.dong){const r=t.insertRow();r.insertCell().textContent=x.sku;r.insertCell().textContent=x.dem;r.insertCell().textContent=x.truoc==null?'chưa có':x.truoc;const c=r.insertCell();c.textContent=x.chenh==null?'':(x.chenh>0?'+':'')+x.chenh;if(x.chenh&&Math.abs(x.chenh)>20)c.style.cssText='color:#c62828;font-weight:700';}
   box.append(t);
   if(lon.length)box.append(mk('p','','CHÚ Ý: '+lon.length+' phân loại chênh quá 20 cái. Đếm lại các ô này trước khi chốt.'));
-  const b=mk('button','primary','Chốt kiểm '+ma),x=mk('button','','Đóng');
+  /* anh Tùng chốt 30/11/2026: anh Dũng, anh Khánh tổ chức kiểm; anh Tùng duyệt mới nhập số đếm thành tồn mới */
+  const b=mk('button','primary','Gửi anh Tùng duyệt chốt '+ma),x=mk('button','','Đóng');
   b.onclick=async()=>{
-    const ai=(prompt('Tên người chốt kiểm '+ma+':','')||'').trim();if(!ai)return;
-    try{const r=await apiPost({action:'chotkiem',dot:S.dot,ma,nguoi:ai},30000);box.textContent='';box.append(mk('b','','Đã chốt kiểm '+ma+': '+r.dong.length+' phân loại lấy số đếm làm tồn mới.'));banner('Đã chốt kiểm '+ma+'.','ok');}
-    catch(e){banner('CHƯA CHỐT ĐƯỢC: '+(e.message||e.name),'err');}
+    const ai=(prompt('Tên người gửi duyệt (người tổ chức kiểm) '+ma+':','')||'').trim();if(!ai)return;
+    try{await apiPost({action:'xinchot',dot:S.dot,ma,nguoi:ai},30000);box.textContent='';box.append(mk('b','','Đã gửi anh Tùng duyệt chốt kiểm '+ma+'. Anh duyệt xong số đếm mới thành tồn kho. Nếu đếm thêm hay sửa, bấm gửi lại.'));banner('Đã gửi duyệt '+ma+'.','ok');}
+    catch(e){banner('CHƯA GỬI ĐƯỢC: '+(e.message||e.name),'err');}
   };
   x.onclick=()=>{box.hidden=true;};
   box.append(b,x);

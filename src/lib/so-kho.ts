@@ -586,3 +586,35 @@ export async function chotKiem(dot: string, ma: string, nguoi: string | null, xe
   );
   return { ma: m, ...kq, daChot: true };
 }
+
+/* ---------- Xin duyệt chốt kiểm (anh Tùng chốt 30/11/2026: anh Dũng, anh Khánh tổ chức kiểm dưới kho, anh Tùng duyệt mới nhập) ----------
+ * Kho đếm xong một mẫu thì gửi yêu cầu (kèm bảng chênh lúc gửi). Yêu cầu nằm ở kho_ghi_chu phạm vi 'chot-kiem-cho', khóa '<đợt>:<mã>'.
+ * Anh duyệt (nhắn trong phiên Thu Hà hoặc qua Minh Anh) thì gọi chotKiem thật; yêu cầu được đánh dấu đã chốt.
+ */
+export async function xinChotKiem(dot: string, ma: string, nguoi: string, entries: Array<{ sku: string; qty: number; at: number }>) {
+  const ai = String(nguoi ?? "").trim().slice(0, 60);
+  if (!ai) throw new Error("cần tên người gửi duyệt");
+  const xem = await chotKiem(dot, ma, null, true, entries);
+  if (!xem.luc) throw new Error(`đợt ${dot} chưa có lượt đếm nào của ${xem.ma}`);
+  const du_lieu = { ma: xem.ma, dot, nguoi: ai, gui_luc: new Date().toISOString(), luc: xem.luc, dong: xem.dong, trang_thai: "cho_duyet" };
+  fail("kho_ghi_chu", (await db().from("kho_ghi_chu").upsert({ pham_vi: "chot-kiem-cho", khoa: `${dot}:${xem.ma}`, du_lieu, cap_nhat: du_lieu.gui_luc })).error);
+  return du_lieu;
+}
+
+export async function dsChoChot(): Promise<Array<Record<string, any>>> {
+  const since = new Date(Date.now() - 60 * 86400_000).toISOString();
+  const rows = await allRows<{ khoa: string; du_lieu: Record<string, any> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "chot-kiem-cho").gte("cap_nhat", since).order("khoa"));
+  return rows.map((r) => ({ khoa: r.khoa, ...r.du_lieu }));
+}
+
+/** Chốt theo yêu cầu đã được anh duyệt. Ghi tên người duyệt vào yêu cầu. */
+export async function duyetChotKiem(dot: string, ma: string, nguoiDuyet: string, entries: Array<{ sku: string; qty: number; at: number }>) {
+  const khoa = `${dot}:${normSku(ma)}`;
+  const cur = await db().from("kho_ghi_chu").select("du_lieu").eq("pham_vi", "chot-kiem-cho").eq("khoa", khoa).maybeSingle();
+  fail("kho_ghi_chu", cur.error);
+  if (!cur.data) throw new Error(`chưa có yêu cầu chốt kiểm ${khoa}`);
+  const r = await chotKiem(dot, ma, `${(cur.data.du_lieu as any)?.nguoi ?? "kho"} (duyệt: ${nguoiDuyet})`, false, entries);
+  const du_lieu = { ...(cur.data.du_lieu as any), trang_thai: "da_chot", duyet: String(nguoiDuyet).slice(0, 60), chot_luc: new Date().toISOString(), dong_chot: r.dong };
+  fail("kho_ghi_chu", (await db().from("kho_ghi_chu").upsert({ pham_vi: "chot-kiem-cho", khoa, du_lieu, cap_nhat: du_lieu.chot_luc })).error);
+  return r;
+}
