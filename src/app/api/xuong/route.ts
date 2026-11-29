@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
 import { db } from "@/lib/supabase";
@@ -42,6 +43,8 @@ export async function GET(request: Request) {
   if (sp.get("pa")) return docPhuongAn();
   if (sp.get("vai")) return docVai();
   if (sp.get("ht")) return docHanhTrinh(Number(sp.get("lo")) || null);
+  if (sp.get("tq")) return docTongQuan();
+  if (sp.get("lenh")) return docLenh(Number(sp.get("id")) || 0);
   if (sp.get("anh")) return docAnh(docMaAnh(sp.get("anh")));
   try {
     return json(soChoXuong(await docSoSanXuat(), homNayVN()));
@@ -76,6 +79,10 @@ export async function GET(request: Request) {
  *   { action: "qc_luu", lo_id, ngay, dong: [{ mau, size, dat, loi, tra_sua, thieu, dong_goi, ly_do }], nguoi } → kiểm hàng, đóng gói
  *   { action: "cp_luu", lo_id, loai, so_tien, ngay, doi_tac?, so_hoa_don?, chung_tu?, nguoi } → chi phí theo lô
  *   { action: "s4_huy", bang: "giao" | "nhan" | "qc" | "chi_phi", id, ly_do, nguoi } → hủy lần ghi nhầm
+ *   GET ?tq=1                                               → tổng quan lệnh sản xuất (khâu hiện tại, mốc kế tiếp) + cảnh báo
+ *   GET ?lenh=1&id=<phiếu đặt>                              → một lệnh: đơn đặt, kỹ thuật, phương án, vải, gia công, thành phẩm, chi phí, chứng từ, lịch, lịch sử
+ *   { action: "lich_luu", phieu_dat_id, moc, hen?, thuc_te?, phu_trach?, nguoi } → mốc lịch của lệnh
+ *   { action: "ct_xac_nhan", id, trang_thai: "da_xac_nhan" | "bo", ghi_vao?, nguoi } → xác nhận / bỏ ảnh chứng từ
  * Trả { ok: true } hoặc { error } tiếng Việt. Không ghi số kho đếm, không đụng Pancake.
  */
 export async function POST(request: Request) {
@@ -95,6 +102,7 @@ export async function POST(request: Request) {
   if (action === "phieu_xoa") return xoaPhieu(body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
   if (typeof action === "string" && action.startsWith("vai_")) return ghiVai(action, body);
+  if (action === "lich_luu" || action === "ct_xac_nhan") return ghiLenh(action, body);
   if (action === "gc_giao" || action === "gc_nhan" || action === "qc_luu" || action === "cp_luu" || action === "s4_huy") return ghiGiaCong(action, body);
   if (action === "cat" || action === "giao" || action === "giao_sua") return nhapPhieu(body);
   if (action === "doc_anh") return docAnh1(body);
@@ -199,7 +207,7 @@ async function xoaPhieu(body: unknown): Promise<Response> {
 // ---------- Phương án cắt (Sprint 2; bảng sx_phuong_an, migration 0064 ở repo sao lưu) ----------
 
 const loiPa = (viec: string, error: { code?: string | null; message?: string | null }): Response => {
-  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
+  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh|sx_lich|sx_chung_tu|mk_sx_tong_quan|mk_sx_lenh|mk_sx_canh_bao/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
     return json({ error: "Máy chủ chưa bật phần phương án cắt", chuaBat: true }, 501);
   }
   if (error.code === "P0001") return json({ error: error.message }, 400);
@@ -429,6 +437,58 @@ async function ghiGiaCong(action: string, body: unknown): Promise<Response> {
   }
 }
 
+// ---------- Lệnh sản xuất, lịch, chứng từ, cảnh báo (Sprint 5; migration 0068 ở repo sao lưu) ----------
+
+async function docTongQuan(): Promise<Response> {
+  try {
+    const [tq, cb] = await Promise.all([
+      db().rpc("mk_sx_tong_quan", { p_agent: "trang_xuong" }),
+      db().rpc("mk_sx_canh_bao", { p_agent: "trang_xuong" }),
+    ]);
+    if (tq.error) return loiPa("đọc tổng quan", tq.error);
+    if (cb.error) return loiPa("đọc cảnh báo", cb.error);
+    return json({ lenh: tq.data ?? [], canhBao: cb.data ?? [] });
+  } catch (err) {
+    console.error("[xuong] đọc tổng quan lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được tổng quan, thử lại sau ít phút" }, 502);
+  }
+}
+
+async function docLenh(id: number): Promise<Response> {
+  if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Thiếu lệnh sản xuất" }, 400);
+  try {
+    const { data, error } = await db().rpc("mk_sx_lenh", { p_agent: "trang_xuong", p_phieu_dat_id: id });
+    if (error) return loiPa("đọc lệnh", error);
+    return json({ lenh: data });
+  } catch (err) {
+    console.error("[xuong] đọc lệnh lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được lệnh, thử lại sau ít phút" }, 502);
+  }
+}
+
+async function ghiLenh(action: string, body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  const ngay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const chu = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  try {
+    const { data, error } =
+      action === "lich_luu"
+        ? await db().rpc("mk_sx_lich_save", {
+            p_agent: "trang_xuong", p_phieu_dat_id: Number(b.phieu_dat_id), p_moc: b.moc, p_nguon: `Trang xưởng: ${nguoi}`,
+            p_hen: ngay(b.hen), p_thuc_te: ngay(b.thuc_te), p_phu_trach: chu(b.phu_trach, 60), p_ghi_chu: chu(b.ghi_chu, 300),
+          })
+        : await db().rpc("mk_sx_chung_tu_xac_nhan", {
+            p_agent: "trang_xuong", p_id: Number(b.id), p_nguoi: nguoi, p_trang_thai: b.trang_thai, p_ghi_vao: chu(b.ghi_vao, 200), p_phieu_dat_id: null, p_lo_id: null,
+          });
+    return error ? loiPa(action, error) : json({ ok: true, data });
+  } catch (err) {
+    console.error(`[xuong] ${action} lỗi:`, err);
+    return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
+  }
+}
+
 // ---------- Ảnh đại diện sản phẩm (chỉ đọc Pancake) ----------
 
 async function docAnh(ma: string[]): Promise<Response> {
@@ -491,6 +551,15 @@ async function nhapPhieu(body: unknown): Promise<Response> {
       return json({ error: loi.error }, loi.status);
     }
     if (lenh.fn === "mk_sx_arrival_save") await soKhoSauHangVe();
+    // Phiếu nhập từ ảnh: đánh dấu ảnh chứng từ đã ghi vào sổ (lần sau đọc lại ảnh này sẽ bị báo trùng).
+    const ctId = Number((body as { chung_tu_id?: unknown } | null)?.chung_tu_id);
+    if (Number.isSafeInteger(ctId) && ctId > 0) {
+      await db().rpc("mk_sx_chung_tu_xac_nhan", {
+        p_agent: "trang_xuong", p_id: ctId, p_nguoi: ("nguoi" in lenh && lenh.nguoi) || "xưởng", p_trang_thai: "da_xac_nhan",
+        p_ghi_vao: "ma" in lenh ? `${lenh.loai === "cat" ? "phiếu cắt" : "phiếu đóng gói"} ${lenh.ma} ${lenh.lo}` : `sửa phiếu đóng gói #${lenh.id}`,
+        p_phieu_dat_id: null, p_lo_id: null,
+      });
+    }
     return json({ ok: true, tong: lenh.tong });
   } catch (err) {
     console.error(`[xuong] ${lenh.fn} lỗi:`, err);
@@ -504,9 +573,20 @@ async function docAnh1(body: unknown): Promise<Response> {
   const anh = docAnhVao(body);
   if (!anh.ok) return json({ error: anh.error }, 400);
   try {
+    // Chống nhập trùng: mã băm của ảnh; ảnh đã nhận trước đó thì báo lại (đã ghi vào đâu, lúc nào).
+    const sha256 = createHash("sha256").update(Buffer.from(anh.duLieu, "base64")).digest("hex");
+    const ct = await db().rpc("mk_sx_chung_tu_nhan", {
+      p_agent: "trang_xuong", p_sha256: sha256, p_kenh: "xuong_web",
+      p_loai: anh.loai === "cat" ? "phieu_cat" : anh.loai === "giao" ? "phieu_giao" : "bill_vai", p_nguon: "Trang xưởng: đọc ảnh",
+    });
+    const chungTu = ct.error ? null : (ct.data as Record<string, unknown>);
+    if (chungTu?.da_co && chungTu.trang_thai === "da_xac_nhan") {
+      return json({ ok: false, trung: true, chungTu, error: `Ảnh này đã nhập lúc ${String(chungTu.xac_nhan_luc ?? chungTu.ghi_luc).slice(0, 16).replace("T", " ")}${chungTu.ghi_vao ? ` (${chungTu.ghi_vao})` : ""}. Không nhập lại.` }, 409);
+    }
     const r = await docAnhPhieu(anh, homNayVN());
     if (!r.ok) return json({ error: r.error, chuaBat: r.status === 501 ? true : undefined }, r.status);
-    return json(r.loai === "vai" ? { ok: true, loai: r.loai, vai: r.vai } : { ok: true, loai: r.loai, bang: r.bang });
+    const them = chungTu ? { chungTuId: chungTu.id } : {};
+    return json(r.loai === "vai" ? { ok: true, loai: r.loai, vai: r.vai, ...them } : { ok: true, loai: r.loai, bang: r.bang, ...them });
   } catch (err) {
     console.error("[xuong] đọc ảnh lỗi:", err instanceof Error ? err.message : err);
     return json({ error: "Máy đọc ảnh đang lỗi, thử lại sau hoặc nhập tay" }, 502);
