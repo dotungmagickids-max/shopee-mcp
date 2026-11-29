@@ -323,3 +323,34 @@ describe("chọn theo phiếu đặt hàng", () => {
     assert.ok(!JSON.stringify(r).includes("64.000"));
   });
 });
+
+describe("mốc số lượng và cờ size (Sprint 1, M4)", () => {
+  it("đơn hiện số đặt gốc, số chấp nhận mua, số PĐH ở cột riêng; số đặt gốc chưa xác minh là null", () => {
+    const p = {
+      ...so.phieu[0], so_pdh: "PĐH-THỬ-01",
+      moc: [
+        { moc: "dat_goc" as const, lo_id: null, mau: "Đỏ", size: "130", so: 25, loai_so: "thuc_te" as const, nguoi_duyet: null, duyet_luc: null },
+        { moc: "dat_goc" as const, lo_id: null, mau: "Đỏ", size: "140", so: 20, loai_so: "thuc_te" as const, nguoi_duyet: null, duyet_luc: null },
+        { moc: "chap_nhan_mua" as const, lo_id: 1, mau: "Đỏ", size: "130", so: 16, loai_so: "thuc_te" as const, nguoi_duyet: "Người A", duyet_luc: "2026-11-23T08:43:00Z" },
+      ],
+    };
+    const q = { ...so.phieu[2], moc: [{ moc: "dat_goc" as const, lo_id: null, mau: "Be", size: "150", so: null, loai_so: "chua_xac_minh" as const, nguoi_duyet: null, duyet_luc: null }] };
+    const r = soChoXuong({ ...so, phieu: [p, so.phieu[1], q, so.phieu[3]] }, "2026-11-22", 1);
+    const d = r.don.find((x) => x.id === p.id)!;
+    assert.deepEqual([d.soPdh, d.datGoc, d.datGocLoai, d.chapNhanMua, d.chapNhanNguoi, d.tongDat], ["PĐH-THỬ-01", 45, "thuc_te", 16, "Người A", 60]);
+    const e = r.don.find((x) => x.id === q.id)!;
+    assert.deepEqual([e.datGoc, e.datGocLoai, e.chapNhanMua], [null, "chua_xac_minh", null]);
+    const f = r.don.find((x) => x.id === so.phieu[1].id)!;
+    assert.deepEqual([f.datGoc, f.datGocLoai], [null, null]);
+  });
+  it("lô có cờ size chưa xác minh: không dựng bảng size (tránh số âm), chỉ trả theo màu", () => {
+    const lo = { ...so.los[0], size_chua_xac_minh: true, ten_xuong: "Tái 23/10" };
+    const r = soChoXuong({ ...so, los: [lo, ...so.los.slice(1)] }, "2026-11-22", 1);
+    const x = r.los.find((l) => l.id === 1)!;
+    assert.equal(x.maTranTra, null);
+    assert.equal(x.maTran, null);
+    assert.ok(x.theoMauTra.length > 0);
+    assert.deepEqual([x.sizeChuaXacMinh, x.tenXuong], [true, "Tái 23/10"]);
+    assert.equal(x.conTra, soChoXuong(so, "2026-11-22", 1).los.find((l) => l.id === 1)!.conTra);
+  });
+});

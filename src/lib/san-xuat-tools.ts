@@ -8,6 +8,7 @@ import { loiDongTrung, loiHangVe } from "./san-xuat";
 /**
  * Sổ hàng xưởng (mục Sản xuất): công cụ cho phòng Thu Hà ghi phiếu đặt, lô cắt, ngày hẹn, lần hàng về.
  * Mỗi công cụ gọi một hàm Postgres `public.mk_sx_*` (supabase/migrations/0025_san_xuat.sql, 0026_sx_ngay_chot.sql), hàm đó ghi nhật ký.
+ * Mốc số lượng (số đặt gốc, chấp nhận mua…) nằm ở bảng chỉ thêm `sx_so_luong_moc` (Sprint 1, M1–M4 trong repo sao lưu).
  * Không công cụ nào ở đây ghi sang Pancake, Shopee hay Meta: số phiếu Pancake chỉ là số tham chiếu.
  */
 
@@ -22,6 +23,23 @@ const soTuyChon = z.preprocess((v) => (v === null || v === "" ? undefined : v), 
 const mau = z.string().trim().max(40).describe('Màu, vd "Xanh than"; chưa chia màu thì ""');
 const size = z.coerce.string().trim().max(10).describe('Size, vd "140"; chưa chia size thì ""');
 
+/**
+ * Một số trình gọi gửi mảng hoặc true/false dưới dạng chữ JSON ("[{...}]", "true"): lỗi 28/11 ở mk_sx_arrival_save.
+ * Đọc chữ đó ra giá trị thật trước khi kiểm; chữ không đọc được thì để nguyên cho zod báo lỗi.
+ */
+export const docChuJson = (v: unknown): unknown => {
+  if (typeof v !== "string") return v;
+  const t = v.trim();
+  if (!/^[[{]/.test(t) && t !== "true" && t !== "false") return v;
+  try {
+    return JSON.parse(t);
+  } catch {
+    return v;
+  }
+};
+const mang = <T extends z.ZodTypeAny>(x: T) => z.preprocess(docChuJson, x) as unknown as T;
+const boolChu = z.preprocess(docChuJson, z.boolean());
+
 export const nguon = z
   .string()
   .trim()
@@ -29,19 +47,38 @@ export const nguon = z
   .max(500)
   .describe("Bắt buộc. Nguồn của số: msgId Zalo, số phiếu xưởng, ảnh chữ ký kho… vd 'zalo:<nhóm> msg <id>' hoặc 'phiếu xưởng 21/11 lần 2'");
 
-export const dongDat = z.array(z.object({ mau, size, so_luong: soNguyen })).min(1).max(300);
-export const dongCat = z.array(z.object({ mau, size, so_cat: soNguyen })).min(1).max(300);
-export const dongVe = z
-  .array(
-    z.object({
-      mau,
-      size,
-      xuong_giao: soTuyChon.describe("Số xưởng ghi trên phiếu giao"),
-      kho_dem: soTuyChon.describe("Số kho đếm thực nhận; kho chưa đếm thì bỏ trống (không ghi 0)"),
-    })
-  )
-  .min(1)
-  .max(300);
+export const dongDat = mang(z.array(z.object({ mau, size, so_luong: soNguyen })).min(1).max(300));
+export const dongCat = mang(z.array(z.object({ mau, size, so_cat: soNguyen })).min(1).max(300));
+export const dongVe = mang(
+  z
+    .array(
+      z.object({
+        mau,
+        size,
+        xuong_giao: soTuyChon.describe("Số xưởng ghi trên phiếu giao"),
+        kho_dem: soTuyChon.describe("Số kho đếm thực nhận; kho chưa đếm thì bỏ trống (không ghi 0)"),
+      })
+    )
+    .min(1)
+    .max(300)
+);
+/** Dòng mốc số lượng; so để trống = chưa xác minh (KHÔNG phải 0). */
+export const dongMoc = mang(z.array(z.object({ mau: z.string().trim().min(1).max(40), size, so: soTuyChon })).min(1).max(300));
+
+export const mocSaveInput = {
+  phieu_dat_id: z.coerce.number().int().positive().describe("id phiếu đặt (lấy từ mk_sx_orders)"),
+  moc: z
+    .enum(["dat_goc", "cat_du_kien", "duyet_cat", "chap_nhan_mua"])
+    .describe("dat_goc chỉ ghi được 1 lần (trừ khi lần trước là chưa xác minh); chap_nhan_mua phải có người duyệt và lúc duyệt"),
+  loai_so: z.enum(["thuc_te", "du_kien", "gia_dinh", "chua_xac_minh"]).describe("Loại số: thật, dự kiến, giả định hay chưa xác minh"),
+  lines: dongMoc,
+  nguon,
+  lo_id: z.coerce.number().int().positive().optional().describe("id lô cắt nếu mốc gắn với một lô (vd chấp nhận mua của lô)"),
+  nguoi_duyet: z.string().trim().max(60).optional(),
+  duyet_luc: z.string().datetime({ offset: true }).optional().describe("Lúc duyệt, ISO có múi giờ, vd 2026-11-23T15:43:00+07:00"),
+  ly_do: z.string().trim().max(1000).optional(),
+  chung_tu: z.string().trim().max(500).optional(),
+};
 
 export const orderSaveInput = {
   ma_hang: maHang,
@@ -104,7 +141,7 @@ export const arrivalSaveInput = {
     .max(40)
     .optional()
     .describe("Số phiếu nhập Pancake (chỉ để tham chiếu). Chỉ ghi khi kho đã đếm đủ và có người ký"),
-  khong_nhap: z.boolean().optional().describe("true = lần này không nhập Pancake (vd đã nhập trước ở phiếu khác)"),
+  khong_nhap: boolChu.optional().describe("true = lần này không nhập Pancake (vd đã nhập trước ở phiếu khác)"),
   ghi_chu: z.string().max(2000).optional(),
 };
 
@@ -122,10 +159,11 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
       description:
         "Factory progress per cut lot: cut qty, counted by warehouse, still owed (con_no = so_cat − kho_dem), days late " +
         "(ngay_tre), colour × size matrix and the history of moved due dates. cho_kho_dem = delivered by the factory " +
-        "but not yet counted by the warehouse (not counted as received).",
+        "but not yet counted by the warehouse (not counted as received). size_chua_xac_minh = true: warehouse counted " +
+        "the total but not per size, so per-size numbers of that lot are not reliable (report totals / per colour only).",
       inputSchema: {
         ma_hang: z.string().trim().max(30).optional().describe("Mã hàng hoặc đầu mã, vd QD26"),
-        chi_con_no: z.boolean().default(false).describe("true = chỉ lô đang về còn nợ"),
+        chi_con_no: boolChu.default(false).describe("true = chỉ lô đang về còn nợ"),
       },
       annotations: ro,
     },
@@ -154,7 +192,10 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
     "mk_sx_orders",
     {
       title: "Sản xuất: phiếu đặt",
-      description: "Purchase orders to the factory with ordered qty, qty already cut and qty still waiting to be cut.",
+      description:
+        "Purchase orders to the factory with ordered qty, qty already cut and qty still waiting to be cut. " +
+        "so_dat = current ordered qty; dat_goc = ORIGINAL ordered qty (never edited; null + dat_goc_loai 'chua_xac_minh' = unknown); " +
+        "chap_nhan_mua = qty Magickids agreed to buy, with who approved and when; so_pdh = purchase-order number.",
       inputSchema: {
         ma_hang: z.string().trim().max(30).optional(),
         trang_thai: z.enum(["cho_cat", "da_cat", "huy"]).optional(),
@@ -299,6 +340,36 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
         p_pancake: v.pancake ?? null,
         p_khong_nhap: v.khong_nhap ?? null,
         p_ghi_chu: v.ghi_chu ?? null,
+      });
+    }
+  );
+
+  server.registerTool(
+    "mk_sx_moc_save",
+    {
+      title: "Sản xuất: ghi mốc số lượng",
+      description:
+        "Record one quantity milestone for a factory order (append-only, never edits old rows): dat_goc = original order " +
+        "(only once), cat_du_kien = planned cut, duyet_cat = cut qty agreed before cutting, chap_nhan_mua = qty Magickids " +
+        "accepts to buy (needs nguoi_duyet and duyet_luc). A newer record for the same order/lot/milestone supersedes the " +
+        "older one when read; the older one is kept. Leave 'so' empty for an unknown number (not 0).",
+      inputSchema: mocSaveInput,
+      annotations: add,
+    },
+    async (v) => {
+      if (v.moc === "chap_nhan_mua" && (!v.nguoi_duyet || !v.duyet_luc)) return loi("Số chấp nhận mua phải có nguoi_duyet và duyet_luc");
+      return call("mk_sx_moc_save", {
+        p_agent: agent,
+        p_phieu_dat_id: v.phieu_dat_id,
+        p_moc: v.moc,
+        p_loai_so: v.loai_so,
+        p_lines: v.lines,
+        p_nguon: v.nguon,
+        p_lo_id: v.lo_id ?? null,
+        p_nguoi_duyet: v.nguoi_duyet ?? null,
+        p_duyet_luc: v.duyet_luc ?? null,
+        p_ly_do: v.ly_do ?? null,
+        p_chung_tu: v.chung_tu ?? null,
       });
     }
   );

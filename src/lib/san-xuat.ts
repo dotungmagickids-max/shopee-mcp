@@ -31,6 +31,10 @@ export interface LoCat {
   xuong?: string | null;
   ngay_vai_ve?: string | null;
   thong_tin_sx?: string | null;
+  /** Tên xưởng gọi khi khác tên lô chuẩn L<n> (M3, 30/11). */
+  ten_xuong?: string | null;
+  /** Kho đếm đủ tổng nhưng không có size: số theo size của lô chưa đủ dữ liệu (M1, 30/11). */
+  size_chua_xac_minh?: boolean | null;
   dong: { mau: string; size: string; so_cat: number }[];
   doi_hen?: DoiHen[];
 }
@@ -58,7 +62,23 @@ export interface PhieuDat {
   ngay_du_kien_cat?: string | null;
   trang_thai: "cho_cat" | "da_cat" | "huy";
   ghi_chu?: string | null;
+  /** Số phiếu đặt hàng (PĐH-…) (M1, 30/11). */
+  so_pdh?: string | null;
   dong: { mau: string; size: string; so_luong: number }[];
+  /** Mốc số lượng hiện hành của phiếu (bảng chỉ thêm sx_so_luong_moc). Không có khi database chưa có bảng. */
+  moc?: MocSoLuong[];
+}
+
+/** Một dòng mốc số lượng: số null = chưa xác minh (không phải 0). */
+export interface MocSoLuong {
+  moc: "dat_goc" | "cat_du_kien" | "duyet_cat" | "chap_nhan_mua";
+  lo_id: number | null;
+  mau: string;
+  size: string;
+  so: number | null;
+  loai_so: "thuc_te" | "du_kien" | "gia_dinh" | "chua_xac_minh";
+  nguoi_duyet: string | null;
+  duyet_luc: string | null;
 }
 
 export interface O {
