@@ -12,15 +12,20 @@ process.env.TIKTOK_APP_KEY = "app-key";
 process.env.TIKTOK_APP_SECRET = "app-secret";
 process.env.TIKTOK_CONTENT_CLIENT_KEY = "ck-test";
 process.env.TIKTOK_CONTENT_CLIENT_SECRET = "cs-test";
+process.env.TIKTOK_ADS_APP_ID = "ads-app";
+process.env.TIKTOK_ADS_SECRET = "ads-secret";
+delete process.env.TIKTOK_ADS_AUTH_URL;
 delete process.env.TOKEN_ENC_KEY;
 
 const { signRequest, isReadOnly, rawCall } = await import("../src/lib/tiktok/client");
 const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl } = await import("../src/lib/tiktok/content");
+const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts } = await import("../src/lib/tiktok/ads");
 
 const MB = 1024 * 1024;
 type Row = Record<string, unknown>;
 let users: Row[];
 let jobs: Row[];
+let adsAccounts: Row[];
 let calls: { url: URL; method: string; headers: Headers; body: unknown }[];
 let video: Buffer;
 let videoType: string;
@@ -36,7 +41,7 @@ function match(rows: Row[], q: URLSearchParams) {
 
 async function fakeSupabase(url: URL, init: RequestInit) {
   const table = url.pathname.replace("/rest/v1/", "");
-  const rows = ({ tiktok_content_users: users, tiktok_content_jobs: jobs } as Record<string, Row[]>)[table] ?? [];
+  const rows = ({ tiktok_content_users: users, tiktok_content_jobs: jobs, tiktok_ads_accounts: adsAccounts } as Record<string, Row[]>)[table] ?? [];
   const method = init.method ?? "GET";
   const one = new Headers(init.headers).get("accept")?.includes("vnd.pgrst.object");
   if (method === "GET") {
@@ -46,7 +51,12 @@ async function fakeSupabase(url: URL, init: RequestInit) {
   const body = JSON.parse(String(init.body ?? "{}"));
   if (method === "POST") {
     for (const item of Array.isArray(body) ? body : [body]) {
-      const i = table === "tiktok_content_users" ? rows.findIndex((r) => r.open_id === item.open_id) : -1;
+      const i =
+        table === "tiktok_content_users"
+          ? rows.findIndex((r) => r.open_id === item.open_id)
+          : table === "tiktok_ads_accounts"
+            ? rows.findIndex((r) => r.advertiser_id === item.advertiser_id)
+            : -1;
       if (i >= 0) Object.assign(rows[i], item);
       else rows.push(item);
     }
@@ -88,6 +98,26 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
     const total = Number(headers.get("content-range")!.split("/")[1]);
     return new Response(null, { status: uploaded >= total ? 201 : 206 });
   }
+  if (url.host === "business-api.tiktok.com") {
+    const ok = (data: unknown) => json({ code: 0, message: "OK", request_id: "r", data });
+    switch (url.pathname) {
+      case "/open_api/v1.3/oauth2/access_token/":
+        return ok({ access_token: "ads-token", advertiser_ids: ["111"], scope: [4] });
+      case "/open_api/v1.3/oauth2/advertiser/get/":
+        return ok({ list: [{ advertiser_id: "111", advertiser_name: "MK Ads" }] });
+      case "/open_api/v1.3/report/integrated/get/":
+        return ok({
+          list: [{ dimensions: { campaign_id: "c1", stat_time_day: "2026-11-29 00:00:00" }, metrics: { campaign_name: "Camp 1", spend: "100000", impressions: "5000", clicks: "50", ctr: "1.00", cpc: "2000", conversion: "4", cost_per_conversion: "25000" } }],
+          page_info: { page: 1, page_size: 1000, total_number: 1, total_page: 1 },
+        });
+      case "/open_api/v1.3/gmv_max/report/get/":
+        return ok({
+          list: [{ dimensions: { campaign_id: "g1" }, metrics: { cost: "200000", orders: "5", cost_per_order: "40000", gross_revenue: "1100000", roi: "5.50" } }],
+          page_info: { page: 1, page_size: 1000, total_number: 1, total_page: 1 },
+        });
+    }
+    return json({ code: 40001, message: "no permission" });
+  }
   if (url.host === "open-api.tiktokglobalshop.com") return json({ code: 0, message: "Success", data: { orders: [] } });
   return new Response("not found", { status: 404 });
 }) as typeof fetch;
@@ -95,6 +125,7 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
 beforeEach(() => {
   users = [{ open_id: "oid-1", display_name: "Kênh Test", access_token: "at-1", refresh_token: "rt-1", access_expire_at: Date.now() + 3_600_000, refresh_expire_at: Date.now() + 86_400_000, scopes: "video.upload", updated_at: "2026-01-01" }];
   jobs = [];
+  adsAccounts = [];
   calls = [];
   video = Buffer.alloc(1000, 7);
   videoType = "video/mp4";
@@ -251,5 +282,66 @@ describe("Content Posting: đẩy video vào nháp", () => {
   it("chưa có kênh nào ủy quyền thì báo vào /admin/tiktok", async () => {
     users = [];
     await assert.rejects(uploadDraft({ videoUrl: "https://cdn.test/v.mp4" }), /admin\/tiktok/);
+  });
+});
+
+describe("Marketing API (app Magickids Ads, chỉ đọc)", () => {
+  it("link ủy quyền tài khoản quảng cáo có app_id, redirect_uri, state", () => {
+    const u = new URL(adsAuthUrl("https://app.test/api/tiktok/ads/callback", "st-1"));
+    assert.equal(u.origin + u.pathname, "https://business-api.tiktok.com/portal/auth");
+    assert.equal(u.searchParams.get("app_id"), "ads-app");
+    assert.equal(u.searchParams.get("redirect_uri"), "https://app.test/api/tiktok/ads/callback");
+    assert.equal(u.searchParams.get("state"), "st-1");
+  });
+
+  it("đổi auth_code lấy token dài hạn (JSON body), lấy tên tài khoản, lưu token", async () => {
+    const r = await exchangeAdsCode("code-9");
+    assert.deepEqual(r.accounts, [{ advertiser_id: "111", advertiser_name: "MK Ads" }]);
+    const tok = calls.find((c) => c.url.pathname === "/open_api/v1.3/oauth2/access_token/")!;
+    assert.equal(tok.method, "POST");
+    assert.deepEqual(tok.body, { app_id: "ads-app", secret: "ads-secret", auth_code: "code-9" });
+    const adv = calls.find((c) => c.url.pathname === "/open_api/v1.3/oauth2/advertiser/get/")!;
+    assert.equal(adv.headers.get("access-token"), "ads-token");
+    assert.equal(adsAccounts.length, 1);
+    assert.equal(adsAccounts[0].access_token, "ads-token");
+    assert.equal((await listAdsAccounts())[0].advertiser_name, "MK Ads");
+  });
+
+  it("báo cáo thường: tham số mảng mã hóa JSON, Access-Token, spend_real = spend × 1,10", async () => {
+    adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+    const r = await basicReport({ start: "2026-11-01", end: "2026-11-29", byDay: true });
+    const c = calls.find((x) => x.url.pathname === "/open_api/v1.3/report/integrated/get/")!;
+    assert.equal(c.method, "GET");
+    assert.equal(c.headers.get("access-token"), "ads-token");
+    assert.equal(c.url.searchParams.get("advertiser_id"), "111");
+    assert.equal(c.url.searchParams.get("report_type"), "BASIC");
+    assert.equal(c.url.searchParams.get("data_level"), "AUCTION_CAMPAIGN");
+    assert.deepEqual(JSON.parse(c.url.searchParams.get("dimensions")!), ["campaign_id", "stat_time_day"]);
+    assert.ok(JSON.parse(c.url.searchParams.get("metrics")!).includes("spend"));
+    assert.equal(r.rows[0].day, "2026-11-29");
+    assert.equal(r.rows[0].spend, 100000);
+    assert.equal(r.rows[0].spend_real, 110000);
+    assert.equal(r.total_spend_real, 110000);
+  });
+
+  it("theo ngày quá 30 ngày thì báo lỗi, không gọi TikTok", async () => {
+    adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+    await assert.rejects(basicReport({ start: "2026-10-01", end: "2026-11-29", byDay: true }), /30 ngày/);
+    assert.equal(calls.some((x) => x.url.host === "business-api.tiktok.com"), false);
+  });
+
+  it("GMV Max: store_ids, cost_real và roi_real tính trên chi phí thật", async () => {
+    adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+    const r = await gmvMaxReport({ storeId: "7500", start: "2026-11-01", end: "2026-11-29" });
+    const c = calls.find((x) => x.url.pathname === "/open_api/v1.3/gmv_max/report/get/")!;
+    assert.deepEqual(JSON.parse(c.url.searchParams.get("store_ids")!), ["7500"]);
+    assert.deepEqual(JSON.parse(c.url.searchParams.get("dimensions")!), ["campaign_id"]);
+    assert.equal(r.total_cost_real, 220000);
+    assert.equal(r.roi_real, 5);
+    assert.equal(r.rows[0].roi_real, 5);
+  });
+
+  it("chưa ủy quyền tài khoản nào thì chỉ vào /admin/tiktok", async () => {
+    await assert.rejects(basicReport({ start: "2026-11-01", end: "2026-11-02" }), /admin\/tiktok/);
   });
 });

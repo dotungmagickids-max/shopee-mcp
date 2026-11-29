@@ -1,4 +1,5 @@
 import { listAccounts, tiktokConfigured, type TikTokAccount } from "@/lib/tiktok/client";
+import { adsConfigured, listAdsAccounts } from "@/lib/tiktok/ads";
 import { contentConfigured, listContentUsers, type ContentUser } from "@/lib/tiktok/content";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,15 @@ export default async function TikTokPage({ searchParams }: { searchParams: Promi
       channels = await listContentUsers();
     } catch (err) {
       channelError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  let adsAccounts: { advertiser_id: string; advertiser_name: string | null; updated_at: string }[] = [];
+  let adsError: string | undefined;
+  if (adsConfigured()) {
+    try {
+      adsAccounts = await listAdsAccounts();
+    } catch (err) {
+      adsError = err instanceof Error ? err.message : String(err);
     }
   }
   return (
@@ -96,6 +106,34 @@ export default async function TikTokPage({ searchParams }: { searchParams: Promi
             </ul>
           ) : (
             <p>Chưa có kênh nào.</p>
+          )}
+        </>
+      )}
+    </div>
+    <div className="card">
+      <h2>Quảng cáo TikTok: báo cáo (chỉ đọc)</h2>
+      {!adsConfigured() ? (
+        <p className="error">Chưa cấu hình TIKTOK_ADS_APP_ID / TIKTOK_ADS_SECRET.</p>
+      ) : (
+        <>
+          <p>
+            App "Magickids Ads" (TikTok API for Business). Bấm nút, đăng nhập tài khoản TikTok for Business có quyền với tài khoản
+            quảng cáo và đồng ý. Token không hết hạn; gỡ ủy quyền trong TikTok Ads Manager thì bấm lại.
+          </p>
+          {adsError ? <p className="error">{adsError}</p> : null}
+          <form method="post" action="/api/tiktok/ads/start">
+            <button type="submit">Ủy quyền tài khoản quảng cáo</button>
+          </form>
+          {adsAccounts.length ? (
+            <ul>
+              {adsAccounts.map((a) => (
+                <li key={a.advertiser_id}>
+                  {a.advertiser_name ?? a.advertiser_id} ({a.advertiser_id}), cập nhật {new Date(a.updated_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Chưa có tài khoản quảng cáo nào.</p>
           )}
         </>
       )}

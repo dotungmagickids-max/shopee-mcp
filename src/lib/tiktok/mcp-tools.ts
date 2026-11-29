@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ApiKeyContext } from "../api-keys";
 import { db } from "../supabase";
 import { isReadOnly, listAccounts, tiktokCall, tiktokConfigured, type HttpMethod } from "./client";
+import { adsConfigured, basicReport, gmvMaxReport, listAdsAccounts } from "./ads";
 import { contentConfigured, draftStatus, listContentUsers, uploadDraft } from "./content";
 
 const text = (v: unknown): CallToolResult => ({
@@ -181,6 +182,83 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (a) => contentRun(() => draftStatus(a.publish_id, a.channel))()
+  );
+
+  const adsRun = (endpoint: string, fn: () => Promise<unknown>) => async (): Promise<CallToolResult> => {
+    if (!adsConfigured()) return fail("App Magickids Ads chưa cấu hình trên máy chủ (TIKTOK_ADS_APP_ID / TIKTOK_ADS_SECRET).");
+    const started = Date.now();
+    let ok = false;
+    let errorMessage: string | null = null;
+    try {
+      const r = await fn();
+      ok = true;
+      return text(r);
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : String(err);
+      return fail(errorMessage);
+    } finally {
+      await db()
+        .from("audit_log")
+        .insert({ api_key_id: ctx.id, shop_id: null, endpoint: `tiktok_ads:${endpoint}`, access: "read", ok, error: errorMessage?.slice(0, 2000) ?? null, duration_ms: Date.now() - started })
+        .then(undefined, () => undefined);
+    }
+  };
+  const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD, ad account time zone");
+
+  server.registerTool(
+    "tiktok_ads_accounts",
+    {
+      title: "TikTok Ads: authorized ad accounts",
+      description: "Lists TikTok ad accounts (advertisers) authorized for the Magickids Ads app (Marketing API, read-only).",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => adsRun("accounts", () => listAdsAccounts())()
+  );
+
+  server.registerTool(
+    "tiktok_ads_report",
+    {
+      title: "TikTok Ads: campaign report (non-GMV-Max)",
+      description:
+        "Basic auction ads report by campaign (Marketing API /report/integrated/get/): spend, impressions, clicks, CTR, CPC, " +
+        "conversions. spend_real = spend × 1.10 (Magickids real cost). Max 365 days, or 30 days with by_day. " +
+        "GMV Max campaigns are NOT included: use tiktok_ads_gmv_max.",
+      inputSchema: {
+        start_date: dateArg,
+        end_date: dateArg,
+        by_day: z.boolean().default(false),
+        account: z.string().optional().describe("Advertiser id or name; omit if only one"),
+        page: z.number().int().min(1).default(1),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) => adsRun("report", () => basicReport({ start: a.start_date, end: a.end_date, byDay: a.by_day, account: a.account, page: a.page }))()
+  );
+
+  server.registerTool(
+    "tiktok_ads_gmv_max",
+    {
+      title: "TikTok Ads: GMV Max report",
+      description:
+        "Product GMV Max report (/gmv_max/report/get/) by campaign or by product (SPU item_group_id): cost, orders, gross revenue, ROI, " +
+        "plus cost_real = cost × 1.10 and roi_real = GMV / cost_real. store_id = TikTok Shop id (see tiktok_shops). " +
+        "Max 365 days, or 30 days with by_day.",
+      inputSchema: {
+        store_id: z.string().describe("TikTok Shop id"),
+        start_date: dateArg,
+        end_date: dateArg,
+        by: z.enum(["campaign", "product"]).default("campaign"),
+        by_day: z.boolean().default(false),
+        account: z.string().optional().describe("Advertiser id or name; omit if only one"),
+        page: z.number().int().min(1).default(1),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) =>
+      adsRun("gmv_max", () =>
+        gmvMaxReport({ storeId: a.store_id, start: a.start_date, end: a.end_date, by: a.by, byDay: a.by_day, account: a.account, page: a.page })
+      )()
   );
 
   if (ctx.access !== "read_write") return;
