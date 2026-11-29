@@ -3,10 +3,10 @@ import { fbReportJob, fbSetupJob, fbWatchJob } from "@/lib/facebook/jobs";
 import { careJob, careWeeklyJob } from "@/lib/autopilot/care";
 import { tasksJob } from "@/lib/tasks";
 import { dongBoCskh } from "@/lib/cskh/data";
-import { lookupOrder } from "@/lib/kho";
-import { lechList } from "@/lib/kho-store";
+import { lookupOrder, productCatalog } from "@/lib/kho";
+import { cached, lechList, nhapList } from "@/lib/kho-store";
 import { homNayVN } from "@/lib/san-xuat";
-import { gomMaQuet, tamTinh } from "@/lib/so-kho";
+import { gomMaQuet, nhapTuDong, tamTinh } from "@/lib/so-kho";
 import { chamNgay } from "@/lib/cskh/cham-data";
 import { backfillJob, capsJob, collectJob, dailyJob, launchJob, lifecycleJob, morningReportJob, refreshJob, resetJob } from "@/lib/autopilot/jobs";
 
@@ -35,7 +35,7 @@ const PARTS = ["ads", "orders", "escrow", "costs", "roas", "steps"] as const;
  *   POST /api/jobs/backfill?date=YYYY-MM-DD             chạy tay để nạp bù lịch sử
  *   POST /api/jobs/cskh[?date=YYYY-MM-DD]               đồng bộ chat Pancake (chỉ đọc) cho trang /cskh; chạy lại được
  *   POST /api/jobs/cskh-cham[?date=…&model=…&max=…&lai=1]  AI chấm các cuộc chat của ngày (mặc định hôm qua); chạy lại được, chấm tiếp phần còn lại
- *   POST /api/jobs/so-kho-tam-tinh[?date=YYYY-MM-DD]   23:30 và 05:30: tạm tính xuất kho từ video đóng hàng "Đủ" (&thieu=1: tính cả "Thiếu"; mặc định hôm nay và hôm qua); chạy lại được
+ *   POST /api/jobs/so-kho-tam-tinh[?date=YYYY-MM-DD]   23:30 và 05:30: tạm tính xuất kho từ video đóng hàng "Đủ" (&thieu=1: tính cả "Thiếu"; mặc định hôm nay và hôm qua) + cộng nhập xưởng, nhập hoàn; chạy lại được
  * Header bắt buộc: Authorization: Bearer <JOB_SECRET>
  */
 export async function POST(request: Request, ctx: { params: Promise<{ job: string }> }) {
@@ -65,11 +65,16 @@ export async function POST(request: Request, ctx: { params: Promise<{ job: strin
       const d = sp.get("date") ?? "";
       const ngays = /^\d{4}-\d{2}-\d{2}$/.test(d) ? [d] : [homNayVN(new Date(Date.now() - 86400_000)), homNayVN()];
       const { entries } = await lechList();
-      result = await tamTinh(ngays, async (ma) => {
+      const xuat = await tamTinh(ngays, async (ma) => {
         const o = await lookupOrder(ma);
         if (!("order" in o) || o.order.cancelled) return null;
         return gomMaQuet(o.items.map((it) => ({ sku: it.display_id || it.barcode, so_luong: it.quantity })));
       }, entries, 250, sp.get("thieu") === "1");
+      // Cộng hàng nhập (xưởng về, nhập hoàn) vào sổ kho; chỉ ghi mã có trong danh mục Pancake.
+      const cat = await cached("danhmuc2", 6 * 3600_000, productCatalog, (v) => v.codes.length > 0);
+      const valid = new Set<string>([...cat.codes, ...cat.pairs.map((p) => p[1])]);
+      const nhap = await nhapTuDong((sku) => valid.has(sku), (await nhapList()).entries);
+      result = { xuat, nhap };
     } else if (job === "cskh") result = await dongBoCskh(/^\d{4}-\d{2}-\d{2}$/.test(sp.get("date") ?? "") ? sp.get("date")! : undefined);
     else return Response.json({ error: "unknown job" }, { status: 404 });
     return Response.json({ ok: true, result });
