@@ -13,6 +13,8 @@ export function datSauHangVe(fn: () => Promise<void>): void {
   sauHangVe = fn;
 }
 import { loiDongTrung, loiHangVe } from "./san-xuat";
+import { soCatTheoO, type KetQuaPhuongAn } from "./phuong-an-cat";
+import { db } from "./supabase";
 
 /**
  * Sổ hàng xưởng (mục Sản xuất): công cụ cho phòng Thu Hà ghi phiếu đặt, lô cắt, ngày hẹn, lần hàng về.
@@ -215,6 +217,21 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
       call("mk_sx_orders", { p_agent: agent, p_ma_hang: ma_hang || null, p_trang_thai: trang_thai ?? null })
   );
 
+  server.registerTool(
+    "mk_sx_pa_list",
+    {
+      title: "Sản xuất: phương án cắt",
+      description:
+        "Cutting plans (Sprint 2), newest first, with every version. Each has the tables (colour, size ratio, layers), the " +
+        "server's check result (ket_qua: per colour/size ordered vs cut, deviation, thresholds) and status: vuot_nguong " +
+        "(outside thresholds, needs Magickids), dat_so_hoc (within thresholds on paper), da_giac (marker confirmed it can " +
+        "be laid out), da_duyet (approved for production), bo (dropped). A plan the computer finds is NOT guaranteed cuttable.",
+      inputSchema: { phieu_dat_id: z.coerce.number().int().positive().optional().describe("id phiếu đặt; trống = mọi phiếu") },
+      annotations: ro,
+    },
+    async ({ phieu_dat_id }) => call("mk_sx_pa_list", { p_agent: agent, p_phieu_dat_id: phieu_dat_id ?? null })
+  );
+
   if (ctx.access !== "read_write") return;
 
   server.registerTool(
@@ -383,5 +400,67 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
         p_chung_tu: v.chung_tu ?? null,
       });
     }
+  );
+
+  server.registerTool(
+    "mk_sx_pa_duyet",
+    {
+      title: "Sản xuất: Magickids duyệt phương án cắt",
+      description:
+        "Record MAGICKIDS approval of a cutting plan (any plan, including one outside thresholds). Only use when the owner " +
+        "approved it directly; nguon must say where (message id, time). The plan must already be confirmed by the marker " +
+        "(da_giac). Writes the planned cut per colour × size as milestone duyet_cat; a previously approved plan of the same " +
+        "order is marked replaced.",
+      inputSchema: {
+        id: z.coerce.number().int().positive().describe("id phương án (từ mk_sx_pa_list)"),
+        nguoi_duyet: z.string().trim().min(2).max(60),
+        nguon,
+      },
+      annotations: add,
+    },
+    async (v) => {
+      const r = await db().from("sx_phuong_an").select("ket_qua").eq("id", v.id).maybeSingle();
+      if (r.error) return loi(r.error.message);
+      if (!r.data) return loi("Không có phương án này");
+      return call("mk_sx_pa_duyet", {
+        p_agent: agent,
+        p_id: v.id,
+        p_nguoi: v.nguoi_duyet,
+        p_vai_tro: "magickids",
+        p_nguon: v.nguon,
+        p_lines: soCatTheoO(r.data.ket_qua as KetQuaPhuongAn),
+      });
+    }
+  );
+
+  server.registerTool(
+    "mk_sx_ky_thuat_save",
+    {
+      title: "Sản xuất: hồ sơ kỹ thuật theo mã",
+      description:
+        "Add or edit the technical file of a product code: name, Drive folder link (store the link, never copy files), " +
+        "main/contrast fabric per garment colour, notes. Fields left out are kept.",
+      inputSchema: {
+        ma_hang: maHang,
+        nguon,
+        ten: z.string().trim().max(200).optional(),
+        thu_muc_drive: z.string().trim().max(500).optional().describe("Đường dẫn thư mục kỹ thuật của mã trên Drive"),
+        vai_theo_mau: mang(
+          z.array(z.object({ mau_ao: z.string().trim().min(1).max(40), vai_chinh: z.string().trim().max(80), vai_phoi: z.string().trim().max(80).optional(), phoi_o: z.string().trim().max(80).optional() })).max(30)
+        ).optional(),
+        ghi_chu: z.string().max(2000).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_ky_thuat_save", {
+        p_agent: agent,
+        p_ma_hang: v.ma_hang,
+        p_nguon: v.nguon,
+        p_ten: v.ten ?? null,
+        p_thu_muc_drive: v.thu_muc_drive ?? null,
+        p_vai_theo_mau: v.vai_theo_mau ?? null,
+        p_ghi_chu: v.ghi_chu ?? null,
+      })
   );
 }
