@@ -40,13 +40,14 @@ header .gear{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4);
 #nav button.on{background:var(--accent);color:#fff;font-weight:700}
 #nav button{display:flex;align-items:center;gap:10px}
 #nav i[data-ic]{display:inline-flex;width:18px;height:18px;flex:none}#nav i[data-ic] svg{width:18px;height:18px}
-#nav .gh{width:100%;font-weight:500}
-#nav .gh .chev{margin-left:auto;width:16px;height:16px;color:var(--mut);transition:transform .15s}#nav .gh .chev svg{width:16px;height:16px}
-#nav .ng.mo .gh .chev{transform:rotate(180deg)}
-#nav .ng.act>.gh{color:var(--accent);font-weight:700}
-#nav .gi{display:none;flex-direction:column;gap:2px;margin:2px 0 4px}
-#nav .ng.mo .gi{display:flex}
-#nav .gi button{padding:7px 10px 7px 38px;font-size:14px;white-space:nowrap}
+#nav .nvh{width:100%;font-weight:500}
+#nav .sl{display:none}
+#nav .nvh .chev{margin-left:auto;width:16px;height:16px;color:var(--mut);transition:transform .15s}#nav .nvh .chev svg{width:16px;height:16px}
+#nav .nvg.mo .nvh .chev{transform:rotate(180deg)}
+#nav .nvg.act>.nvh{color:var(--accent);font-weight:700}
+#nav .nvi{display:none;flex-direction:column;gap:2px;margin:2px 0 4px}
+#nav .nvg.mo .nvi{display:flex}
+#nav .nvi button{padding:7px 10px 7px 38px;font-size:14px;white-space:nowrap}
 .view{flex:1;margin:12px;overflow:auto}
 .view h2{margin:0 0 10px;font-size:20px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-bottom:14px}
@@ -193,15 +194,26 @@ table.t td.z{color:#b6bcc6}
   header h1{font-size:16px}
   header .modes,header .chips{display:none}
   header .gear{margin-left:auto}
-  .shell{flex-direction:column}
-  #nav{width:auto;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:6px}
-  #nav .grp,#nav button[data-v=rec],#nav .gh,#nav i[data-ic]{display:none}
-  #nav .ng,#nav .gi,#nav .ng.mo .gi{display:contents}
-  #nav .gi button{padding:9px 10px;font-size:15px}
-  #nav button{white-space:nowrap;flex:none}
-  #nav button[data-g=sx]::before{content:"SX · "}
+  .shell{flex-direction:column;padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+  /* Điện thoại (anh Tùng 30/11/2026): thanh biểu tượng cố định ở đáy như app; mục con của nhóm đang dùng là hàng nút ngay phía trên */
+  #nav{position:fixed;left:0;right:0;bottom:0;z-index:6;width:auto;height:calc(58px + env(safe-area-inset-bottom));flex-direction:row;gap:0;overflow:visible;border-right:0;border-top:1px solid var(--line);padding:3px 2px env(safe-area-inset-bottom);box-shadow:0 -2px 8px rgba(0,0,0,.06)}
+  #nav .grp,#nav button[data-v=rec],#nav .chev,#nav .ll{display:none}
+  #nav .sl{display:inline}
+  #nav>button,#nav .nvh{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;padding:4px 1px;font-size:11px;font-weight:500;white-space:nowrap;border-radius:8px}
+  #nav .nvg{display:flex;flex:1 1 0;min-width:0}
+  #nav i[data-ic],#nav i[data-ic] svg{width:22px;height:22px}
+  #nav>button.on{background:none;color:var(--accent);font-weight:700}
+  #nav .nvg.act>.nvh{color:var(--accent);font-weight:700}
+  #nav .nvi,#nav .nvg.mo .nvi{display:none}
+  #nav .nvg.act .nvi{display:flex;position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));flex-direction:row;gap:6px;overflow-x:auto;margin:0;padding:6px 8px;background:#fff;border-top:1px solid var(--line)}
+  #nav .nvg.act .nvi:has(>button:only-child){display:none}
+  #nav .nvi button{flex:none;padding:7px 12px;font-size:14px;white-space:nowrap;border:1px solid var(--line);border-radius:999px;background:#fff}
+  #nav .nvi button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  #nav .nvh i.chev{display:none}
+  #skFrame{height:calc(100vh - 250px)!important;min-height:360px!important}
+  #skBody{overflow-x:auto}
   .view{margin:8px;padding:10px;min-height:0}
-  .banner{font-size:15px;padding:8px 12px}
+  .banner{font-size:13px;padding:6px 10px}
   .cards{grid-template-columns:repeat(2,1fr)}
   #gate .box{padding:18px}
   #gate button.primary{font-size:20px;padding:14px 20px}
@@ -258,23 +270,23 @@ table.t td.z{color:#b6bcc6}
 <div class="shell">
 <nav id="nav">
   <button data-v="home"><i data-ic="pie"></i>Tổng quan</button>
-  <button data-v="tien"><i data-ic="trend"></i>Tiến độ đóng hàng</button>
-  <div class="ng"><button class="gh" type="button"><i data-ic="box"></i>Đóng hàng<i data-ic="chev" class="chev"></i></button><div class="gi">
+  <button data-v="tien"><i data-ic="trend"></i><span class="ll">Tiến độ đóng hàng</span><span class="sl">Tiến độ</span></button>
+  <div class="nvg"><button class="nvh" type="button"><i data-ic="box"></i>Đóng hàng<i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="xuat">Đơn cần đóng</button>
     <button data-v="rec" data-m="DH" class="on">Quay mới</button>
     <button data-v="list" data-m="DH">Danh sách video</button>
     <button data-v="soat">Soát đơn</button>
   </div></div>
-  <div class="ng"><button class="gh" type="button"><i data-ic="back"></i>Hàng hoàn<i data-ic="chev" class="chev"></i></button><div class="gi">
+  <div class="nvg"><button class="nvh" type="button"><i data-ic="back"></i>Hàng hoàn<i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="rec" data-m="HH">Quay mới</button>
     <button data-v="list" data-m="HH">Danh sách video</button>
     <button data-v="hoan">Soát hàng hoàn</button>
     <button data-v="nhap">Nhập hàng hoàn</button>
   </div></div>
-  <div class="ng"><button class="gh" type="button"><i data-ic="truck"></i>Viettel Post<i data-ic="chev" class="chev"></i></button><div class="gi">
+  <div class="nvg"><button class="nvh" type="button"><i data-ic="truck"></i><span class="ll">Viettel Post</span><span class="sl">Viettel</span><i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="giao">Giao có vấn đề</button>
   </div></div>
-  <div class="ng"><button class="gh" type="button"><i data-ic="book"></i>Sổ kho<i data-ic="chev" class="chev"></i></button><div class="gi">
+  <div class="nvg"><button class="nvh" type="button"><i data-ic="book"></i>Sổ kho<i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="skxuat">Xuất kho</button>
     <button data-v="sknhap">Nhập kho</button>
     <button data-v="skkiem">Kiểm kho</button>
@@ -291,7 +303,9 @@ table.t td.z{color:#b6bcc6}
     book:'<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
     chev:'<path d="m6 9 6 6 6-6"/>'};
   for(const i of document.querySelectorAll('#nav i[data-ic]'))i.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(P[i.dataset.ic]||'')+'</svg>';
-  for(const h of document.querySelectorAll('#nav .gh'))h.onclick=()=>{const g=h.parentElement,mo=!g.classList.contains('mo');for(const x of document.querySelectorAll('#nav .ng'))x.classList.remove('mo');g.classList.toggle('mo',mo);};
+  const dt=matchMedia('(max-width:700px)');
+  for(const h of document.querySelectorAll('#nav .nvh'))h.onclick=()=>{const g=h.parentElement,mo=!g.classList.contains('mo');
+    if(dt.matches){if(!g.classList.contains('act')){const b=[...g.querySelectorAll('button[data-v]')].find(x=>getComputedStyle(x).display!=='none');if(b)b.click();}return;}   /* điện thoại: bấm biểu tượng nhóm là vào mục đầu của nhóm */for(const x of document.querySelectorAll('#nav .nvg'))x.classList.remove('mo');g.classList.toggle('mo',mo);};
 })();
 </script>
 <main id="vRec">
@@ -2128,7 +2142,7 @@ function go(view,mode){
 function navMark(){
   for(const b of document.querySelectorAll('#nav button[data-v]'))
     b.classList.toggle('on',b.dataset.v===S.view&&(S.view==='home'||S.view==='tien'||S.view==='soat'||S.view==='xuat'||S.view==='hoan'||S.view==='nhap'||S.view==='giao'||/^sk/.test(S.view)||b.dataset.g==='sx'||b.dataset.m===(S.view==='rec'?S.mode:S.listMode)));
-  for(const g of document.querySelectorAll('#nav .ng')){const co=!!g.querySelector('button.on');g.classList.toggle('act',co);if(co)for(const x of document.querySelectorAll('#nav .ng'))x.classList.toggle('mo',x===g);}   /* nhóm đang dùng tự mở, nhóm khác thu lại */
+  for(const g of document.querySelectorAll('#nav .nvg')){const co=!!g.querySelector('button.on');g.classList.toggle('act',co);if(co)for(const x of document.querySelectorAll('#nav .nvg'))x.classList.toggle('mo',x===g);}   /* nhóm đang dùng tự mở, nhóm khác thu lại */
 }
 function renderHome(){
   const el=$('vHome');el.textContent='';
