@@ -1,5 +1,6 @@
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
+import { cleanPhien, docTon, ghiPhien, ghiSo } from "@/lib/so-kho";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, videoList, videoUpsert } from "@/lib/kho-store";
@@ -36,6 +37,8 @@ export function OPTIONS() {
  *   GET /api/kho/don?kiemke=YYYY-MM-DD                   → { entries[] } các lượt đếm của đợt tổng kiểm kho bắt đầu ngày đó
  *   GET /api/kho/don?tonpancake=1                        → { at, stock[[mã phân loại, tồn thực, tên, mã hàng, đơn đang chờ hàng]], images[[mã hàng, ảnh]] } tồn Pancake (lưu 10 phút, &moi=1 lấy mới)
  *   GET /api/kho/don?huy=1                               → { at, rows[], marks{}, errors[] } đơn chuyển sang Đã hủy trên Pancake 5 ngày gần nhất (trang kho so với video đã đóng) và ghi chú lấy lại hàng
+ *   GET /api/kho/don?sokho=1[&sku=<mã>]                  → { at, rows[{ sku, ton, cach_ly, kiem, tem, moc_nguon, moc_luc }] } tồn theo sổ kho
+ *                                                          (có sku: { sku, ma, ton, cach_ly, dong[] } kèm mọi dòng sổ của mã). ton null = chưa xác định
  *   GET /api/kho/don?giaovtp=1                           → { at, ngay, rows[], marks{} } đơn Viettel Post giao có vấn đề (theo báo cáo mail) và kết quả xử lý đã ghi
  *   GET /api/kho/don?sanxuat=1                           → { at, homNay, tomTat, los[], ngay[], phieu[] } sổ hàng xưởng, chỉ đọc, đã bỏ giá
  */
@@ -57,6 +60,7 @@ export async function GET(request: Request) {
     if (sp.get("nhaphoan")) return json(await nhapList());
     if (sp.get("laylech")) return json(await lechList());
     if (sp.get("giaovtp")) return json(await giaoProblems());
+    if (sp.get("sokho")) return json(await docTon(sp.get("sku") || undefined));
     if (sp.get("huy")) return json(await cancelledRecent());
     if (sp.get("tonpancake")) return json(await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi));
     const dot = sp.get("kiemke");
@@ -86,6 +90,11 @@ export async function GET(request: Request) {
  *                     đơn khâu hoàn theo mail báo cáo vận hành Viettel Post; không gửi tên, SĐT, địa chỉ khách
  *   action "giaovtp"  { ngay, rows: [{ ma, status, reason }] } → { saved, matched, notFound[] }
  *                     đơn khâu giao có vấn đề theo cùng báo cáo mail; cũng không gửi tên, SĐT, địa chỉ, tiền thu hộ
+ *   action "phiendong" { ma_don, phien (số nguyên tăng dần mỗi lần đóng lại), luc, ma_quet: [{ sku, so_luong }], soat?, video?, may?, nguoi? }
+ *                     → { ket_qua: "moi" | "dong_lai" | "trung" | "cho_xac_nhan", phien, so_dong }
+ *                     ghi phiên đóng và dòng sổ xuất trong một giao dịch (hàm kho_ghi_phien, migration 0046)
+ *   action "soghi"    { rows: [{ id, luc, sku, so_luong, loai: "nhap_hoan" | "lay_lai_huy" | "cach_ly", nguon?, chung_tu?, video?, may?, nguoi?, ghi_chu? }] }
+ *                     → { saved, skipped, errors[] } dòng sổ máy kho được ghi; id trùng thì bỏ qua
  *   action "giaomark" { ma, du_lieu: { state?: "phat-lai" | "cho-hoan" | "sua-thong-tin" | "chua-lien-lac" | "", note? } } → { ok }
  *                     kết quả xử lý một đơn giao có vấn đề; chỉ ghi sổ mình, không bấm gì trên Viettel Post hay Pancake
  *   action "huymark"  { ma, du_lieu: { state?: "lay-lai" | "da-di" | "", note? } } → { ok }
@@ -122,6 +131,15 @@ export async function POST(request: Request) {
       if (!/^[A-Z0-9_-]{4,40}$/.test(ma)) return json({ error: "ma không hợp lệ" }, 400);
       await huyMarkSet(ma, body?.du_lieu);
       return json({ ok: true });
+    }
+    if (body?.action === "phiendong") {
+      const p = cleanPhien(body);
+      if (typeof p === "string") return json({ error: p }, 400);
+      return json(await ghiPhien(p));
+    }
+    if (body?.action === "soghi") {
+      if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
+      return json(await ghiSo(body.rows));
     }
     if (body?.action === "giaomark") {
       const ma = String(body?.ma ?? "").trim().toUpperCase();

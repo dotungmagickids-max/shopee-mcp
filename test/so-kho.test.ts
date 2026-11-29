@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { chenhPhien, cleanPhien, cleanSoDong, gomMaQuet, tinhTon } from "../src/lib/so-kho";
+
+const NOW = Date.parse("2026-11-30T05:00:00Z");
+
+describe("sổ kho: phiên đóng", () => {
+  it("gộp mã quét: chuẩn hóa, cộng trùng, bỏ số sai, sắp theo mã", () => {
+    assert.deepEqual(gomMaQuet([{ sku: " qd26001den170 ", so_luong: 1 }, { sku: "ADT25002TRANG150", quantity: 2 }, { sku: "QD26001DEN170", so_luong: 1 }, { sku: "x", so_luong: 1 }, { sku: "QD26001BE170", so_luong: 0 }, null]), [
+      { sku: "ADT25002TRANG150", so_luong: 2 },
+      { sku: "QD26001DEN170", so_luong: 2 },
+    ]);
+    assert.deepEqual(gomMaQuet("x"), []);
+  });
+
+  it("đóng lại đơn có đổi mã: chỉ ra phần chênh", () => {
+    const cu = gomMaQuet([{ sku: "QD26001DEN170", so_luong: 2 }, { sku: "BD26011GHI150", so_luong: 1 }]);
+    const moi = gomMaQuet([{ sku: "QD26001DEN170", so_luong: 1 }, { sku: "QD26001BE170", so_luong: 1 }, { sku: "BD26011GHI150", so_luong: 1 }]);
+    assert.deepEqual(chenhPhien(cu, moi), [
+      { sku: "QD26001BE170", so_luong: 1 },
+      { sku: "QD26001DEN170", so_luong: -1 },
+    ]);
+    // Đóng lại y hệt: không chênh, tồn không bị trừ lần hai.
+    assert.deepEqual(chenhPhien(moi, moi), []);
+    // Phiên đầu: chênh = toàn bộ mã quét.
+    assert.deepEqual(chenhPhien([], cu), cu);
+  });
+
+  it("kiểm phiên máy kho gửi", () => {
+    const p = cleanPhien({ ma_don: "2611245ex74jj", phien: 2, luc: "2026-11-30T04:00:00Z", ma_quet: [{ sku: "QD26001DEN170", so_luong: 1 }], may: "may-ukkg", ten: "x" }, NOW);
+    assert.ok(typeof p !== "string");
+    assert.equal(p.ma_don, "2611245EX74JJ");
+    assert.equal(p.phien, 2);
+    assert.equal(p.luc, "2026-11-30T04:00:00.000Z");
+    assert.deepEqual(Object.keys(p).sort(), ["luc", "ma_don", "ma_quet", "may", "nguoi", "phien", "soat", "video"]);
+    assert.equal(cleanPhien({ ma_don: "1", phien: 1, luc: NOW, ma_quet: [] }, NOW), "ma_don không hợp lệ");
+    assert.equal(cleanPhien({ ma_don: "501055", phien: 0, luc: NOW, ma_quet: [] }, NOW), "phien phải là số nguyên từ 1");
+    assert.equal(cleanPhien({ ma_don: "501055", phien: 1, luc: NOW + 3600_000, ma_quet: [] }, NOW), "luc không hợp lệ");
+    assert.equal(cleanPhien({ ma_don: "501055", phien: 1, luc: NOW }, NOW), "thiếu ma_quet");
+  });
+});
+
+describe("sổ kho: dòng máy kho ghi", () => {
+  const base = { id: "hoan:PKE1572654397:QD26001DEN160", luc: "2026-11-30T03:00:00Z", sku: "QD26001DEN160", so_luong: 1, loai: "nhap_hoan" };
+  it("nhận nhập hoàn, lấy lại, cách ly; chặn xuất, kiểm kê, điều chỉnh", () => {
+    const r = cleanSoDong(base, NOW);
+    assert.ok(typeof r !== "string");
+    assert.equal(r.nguon, "quet");
+    assert.equal(typeof cleanSoDong({ ...base, loai: "cach_ly", so_luong: 1 }, NOW), "object");
+    for (const loai of ["xuat_dong", "kiem_ke", "dieu_chinh", "nhap_xuong"]) assert.match(String(cleanSoDong({ ...base, loai }, NOW)), /không được ghi/);
+    assert.equal(cleanSoDong({ ...base, so_luong: -1 }, NOW), "nhập hoàn, lấy lại phải là số dương");
+    assert.equal(cleanSoDong({ ...base, id: "x" }, NOW), "id không hợp lệ");
+    assert.equal(cleanSoDong({ ...base, nguon: "dieu_chinh_tay" }, NOW), "nguon không hợp lệ");
+  });
+});
+
+describe("sổ kho: tính tồn", () => {
+  const moc = { so_moc: 10, moc_luc: "2026-11-29T15:00:00Z" };
+  it("mốc + dòng sau mốc; dòng trước mốc không tính; cách ly tách riêng", () => {
+    const dong = [
+      { luc: "2026-11-29T14:00:00Z", so_luong: -3, loai: "xuat_dong" }, // trước lúc kiểm: đã nằm trong số kiểm
+      { luc: "2026-11-30T02:00:00Z", so_luong: -2, loai: "xuat_dong" },
+      { luc: "2026-11-30T03:00:00Z", so_luong: 1, loai: "nhap_hoan" },
+      { luc: "2026-11-30T03:00:00Z", so_luong: 1, loai: "cach_ly" },
+    ];
+    assert.deepEqual(tinhTon(moc, dong), { ton: 9, cach_ly: 1 });
+  });
+  it("mã chưa có mốc: chưa xác định (null), không phải 0", () => {
+    assert.deepEqual(tinhTon(undefined, [{ luc: "2026-11-30T02:00:00Z", so_luong: -1, loai: "xuat_dong" }]), { ton: null, cach_ly: 0 });
+    assert.deepEqual(tinhTon({ so_moc: null, moc_luc: null }, []), { ton: null, cach_ly: 0 });
+  });
+  it("tồn âm giữ nguyên", () => {
+    assert.equal(tinhTon({ so_moc: 0, moc_luc: "2026-11-29T15:00:00Z" }, [{ luc: "2026-11-30T02:00:00Z", so_luong: -2, loai: "xuat_dong" }]).ton, -2);
+  });
+  it("tạm tính rồi đảo khi có quét thật: tồn ra đúng", () => {
+    const dong = [
+      { luc: "2026-11-30T02:00:00Z", so_luong: -1, loai: "xuat_dong" }, // tạm tính theo video
+      { luc: "2026-11-30T04:00:00Z", so_luong: 1, loai: "xuat_dong" }, // đảo tạm tính
+      { luc: "2026-11-30T04:00:00Z", so_luong: -1, loai: "xuat_dong" }, // quét thật
+    ];
+    assert.equal(tinhTon(moc, dong).ton, 9);
+  });
+});
