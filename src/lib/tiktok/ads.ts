@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "../supabase";
 import { decryptToken, encryptToken } from "../token-crypto";
 
@@ -58,14 +59,73 @@ function query(params: Record<string, unknown>): string {
   return q.toString();
 }
 
-async function call(path: string, opts: { token?: string; params?: Record<string, unknown>; body?: unknown }) {
-  const isPost = opts.body !== undefined;
-  const url = `${API}${path}${opts.params ? `?${query(opts.params)}` : ""}`;
+export interface RelayRequest {
+  path: string;
+  query: string;
+  token?: string;
+  body?: unknown;
+}
+
+/** Gọi thẳng TikTok; trả mã HTTP và nội dung thô. */
+export async function rawAdsFetch(r: RelayRequest): Promise<{ status: number; text: string }> {
+  if (!/^\/[a-z0-9_/]+\/$/.test(r.path)) throw new Error("Đường dẫn TikTok Ads không hợp lệ.");
+  const isPost = r.body !== undefined;
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (opts.token) headers["access-token"] = opts.token;
-  const res = await fetch(url, { method: isPost ? "POST" : "GET", headers, ...(isPost ? { body: JSON.stringify(opts.body) } : {}) });
-  const body = (await res.json().catch(() => ({}))) as { code?: number; message?: string; data?: Record<string, unknown> };
-  if (!res.ok || body.code !== 0) throw new AdsApiError(path, res.status, body as Record<string, unknown>);
+  if (r.token) headers["access-token"] = r.token;
+  const res = await fetch(`${API}${r.path}${r.query ? `?${r.query}` : ""}`, {
+    method: isPost ? "POST" : "GET",
+    headers,
+    ...(isPost ? { body: JSON.stringify(r.body) } : {}),
+  });
+  return { status: res.status, text: await res.text() };
+}
+
+/**
+ * Máy chủ chạy ở Mumbai (vercel.json regions = bom1), mà TikTok chặn Ấn Độ: API báo cáo trả 403.
+ * Khi đó chuyển lệnh qua /api/tiktok/ads/relay (chạy ở Singapore), ký HMAC bằng TIKTOK_ADS_SECRET.
+ */
+export function relaySignature(payload: string, ts: string): string {
+  return createHmac("sha256", cfg().secret).update(`${ts}.${payload}`).digest("hex");
+}
+
+export function verifyRelay(payload: string, ts: string, sig: string): boolean {
+  if (!/^\d+$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 60_000) return false;
+  const want = Buffer.from(relaySignature(payload, ts));
+  const got = Buffer.from(sig);
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+function relayBase(): string | null {
+  const forced = process.env.TIKTOK_ADS_RELAY_URL?.trim();
+  if (forced) return forced.replace(/\/$/, "");
+  if (!(process.env.VERCEL_REGION ?? "").startsWith("bom")) return null;
+  const base = process.env.APP_URL?.trim() || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  return base ? `${base.replace(/\/$/, "")}/api/tiktok/ads/relay` : null;
+}
+
+async function viaRelay(url: string, r: RelayRequest): Promise<{ status: number; text: string }> {
+  const payload = JSON.stringify(r);
+  const ts = String(Date.now());
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-relay-ts": ts, "x-relay-sig": relaySignature(payload, ts) },
+    body: payload,
+  });
+  if (!res.ok) throw new Error(`Trạm chuyển tiếp TikTok Ads lỗi (HTTP ${res.status}): ${(await res.text()).slice(0, 200)}`);
+  return (await res.json()) as { status: number; text: string };
+}
+
+async function call(path: string, opts: { token?: string; params?: Record<string, unknown>; body?: unknown }) {
+  const req: RelayRequest = { path, query: opts.params ? query(opts.params) : "", token: opts.token, body: opts.body };
+  const relay = relayBase();
+  const { status, text } = relay ? await viaRelay(relay, req) : await rawAdsFetch(req);
+  let body: { code?: number; message?: string; data?: Record<string, unknown> } = {};
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = { message: text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) };
+  }
+  if (status < 200 || status >= 300 || body.code !== 0) throw new AdsApiError(path, status, body as Record<string, unknown>);
   return body.data ?? {};
 }
 

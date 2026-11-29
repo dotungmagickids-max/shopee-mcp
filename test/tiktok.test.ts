@@ -19,7 +19,8 @@ delete process.env.TOKEN_ENC_KEY;
 
 const { signRequest, isReadOnly, rawCall } = await import("../src/lib/tiktok/client");
 const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl } = await import("../src/lib/tiktok/content");
-const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts } = await import("../src/lib/tiktok/ads");
+const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts, relaySignature, verifyRelay } = await import("../src/lib/tiktok/ads");
+const relayRoute = await import("../src/app/api/tiktok/ads/relay/route");
 
 const MB = 1024 * 1024;
 type Row = Record<string, unknown>;
@@ -118,6 +119,10 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
     }
     return json({ code: 40001, message: "no permission" });
   }
+  if (url.host === "app.test" && url.pathname === "/api/tiktok/ads/relay") {
+    return relayRoute.POST(new Request(url, { method: "POST", headers: init.headers, body: init.body as string }));
+  }
+  if (url.host === "blocked.test") return new Response("<html><body>Access Denied</body></html>", { status: 403 });
   if (url.host === "open-api.tiktokglobalshop.com") return json({ code: 0, message: "Success", data: { orders: [] } });
   return new Response("not found", { status: 404 });
 }) as typeof fetch;
@@ -343,5 +348,46 @@ describe("Marketing API (app Magickids Ads, chỉ đọc)", () => {
 
   it("chưa ủy quyền tài khoản nào thì chỉ vào /admin/tiktok", async () => {
     await assert.rejects(basicReport({ start: "2026-11-01", end: "2026-11-02" }), /admin\/tiktok/);
+  });
+});
+
+describe("Trạm chuyển tiếp TikTok Ads (máy chủ ở Mumbai bị TikTok chặn)", () => {
+  it("chữ ký HMAC đúng thì nhận, sai hoặc quá 60 giây thì từ chối", () => {
+    const ts = String(Date.now());
+    assert.equal(verifyRelay("abc", ts, relaySignature("abc", ts)), true);
+    assert.equal(verifyRelay("abd", ts, relaySignature("abc", ts)), false);
+    const old = String(Date.now() - 120_000);
+    assert.equal(verifyRelay("abc", old, relaySignature("abc", old)), false);
+  });
+
+  it("chạy ở bom1 thì báo cáo đi qua /api/tiktok/ads/relay, kết quả như gọi thẳng", async () => {
+    process.env.VERCEL_REGION = "bom1";
+    process.env.APP_URL = "https://app.test";
+    try {
+      adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+      const r = await basicReport({ start: "2026-11-23", end: "2026-11-29" });
+      assert.equal(r.total_spend_real, 110000);
+      assert.ok(calls.some((c) => c.url.host === "app.test" && c.url.pathname === "/api/tiktok/ads/relay"));
+      const tk = calls.find((c) => c.url.pathname === "/open_api/v1.3/report/integrated/get/")!;
+      assert.equal(tk.headers.get("access-token"), "ads-token");
+    } finally {
+      delete process.env.VERCEL_REGION;
+      delete process.env.APP_URL;
+    }
+  });
+
+  it("trạm từ chối lệnh không ký", async () => {
+    const res = await relayRoute.POST(new Request("https://app.test/api/tiktok/ads/relay", { method: "POST", body: "{}" }));
+    assert.equal(res.status, 401);
+  });
+
+  it("TikTok trả trang HTML 403 thì báo lỗi có nội dung đọc được", async () => {
+    process.env.TIKTOK_ADS_RELAY_URL = "https://blocked.test/relay";
+    try {
+      adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+      await assert.rejects(basicReport({ start: "2026-11-23", end: "2026-11-29" }), /403/);
+    } finally {
+      delete process.env.TIKTOK_ADS_RELAY_URL;
+    }
   });
 });
