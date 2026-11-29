@@ -1,0 +1,205 @@
+import { normSku } from "./autopilot/pancake";
+import { allRows, db } from "./supabase";
+
+/**
+ * Sổ kho Magickids (bàn giao 29/11/2026; bảng ở migration 0045, hàm ghi phiên ở 0046).
+ * Tồn thực của một mã = số mốc (kho_ma.so_moc) + tổng kho_so.so_luong có luc sau kho_ma.moc_luc, không tính dòng cách ly.
+ * Cách ly là hàng lỗi vẫn nằm trong kho: nằm trong tồn thực, trừ ra khi tính khả dụng.
+ * Không có thông tin khách, không có tiền.
+ */
+
+export const SO_LOAI = ["xuat_dong", "nhap_xuong", "nhap_hoan", "lay_lai_huy", "kiem_ke", "dieu_chinh", "cach_ly"] as const;
+export const SO_NGUON = ["quet", "kiem_dem", "tam_tinh_video", "xac_nhan_tay", "dieu_chinh_tay"] as const;
+/** Máy kho chỉ được ghi các loại này qua "soghi" (xuất đi qua phiên đóng; kiểm kê, điều chỉnh cần người phụ trách). */
+export const MAY_DUOC_GHI = ["nhap_hoan", "lay_lai_huy", "cach_ly"] as const;
+
+export interface MaQuet {
+  sku: string;
+  so_luong: number;
+}
+
+const ID = /^[\w.:+@-]{3,200}$/;
+const MA = /^[A-Z0-9_-]{4,60}$/;
+const str = (x: unknown, n: number) => (x == null || x === "" ? null : String(x).trim().slice(0, n) || null);
+
+/** Gộp danh sách mã quét: chuẩn hóa mã, cộng dòng trùng, bỏ số lượng không hợp lệ, sắp theo mã (để so sánh hai phiên). */
+export function gomMaQuet(v: unknown): MaQuet[] {
+  const m = new Map<string, number>();
+  for (const x of Array.isArray(v) ? v.slice(0, 300) : []) {
+    const sku = normSku(String((x as any)?.sku ?? ""));
+    const q = Math.round(Number((x as any)?.so_luong ?? (x as any)?.quantity));
+    if (!MA.test(sku) || !Number.isFinite(q) || q <= 0 || q > 999) continue;
+    m.set(sku, (m.get(sku) ?? 0) + q);
+  }
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([sku, so_luong]) => ({ sku, so_luong }));
+}
+
+/** Phần chênh khi đóng lại đơn: số cái theo từng mã của phiên mới trừ phiên cũ (khác 0). Giống hàm kho_ghi_phien. */
+export function chenhPhien(cu: MaQuet[], moi: MaQuet[]): MaQuet[] {
+  const m = new Map<string, number>();
+  for (const x of moi) m.set(x.sku, (m.get(x.sku) ?? 0) + x.so_luong);
+  for (const x of cu) m.set(x.sku, (m.get(x.sku) ?? 0) - x.so_luong);
+  return [...m.entries()].filter(([, d]) => d !== 0).sort((a, b) => a[0].localeCompare(b[0])).map(([sku, so_luong]) => ({ sku, so_luong }));
+}
+
+export interface PhienDong {
+  ma_don: string;
+  phien: number;
+  luc: string;
+  ma_quet: MaQuet[];
+  soat: string | null;
+  video: string | null;
+  may: string | null;
+  nguoi: string | null;
+}
+
+/** Kiểm phiên đóng máy kho gửi lên. Trả chuỗi lỗi nếu không hợp lệ. */
+export function cleanPhien(v: any, now = Date.now()): PhienDong | string {
+  const ma_don = normSku(String(v?.ma_don ?? ""));
+  if (!MA.test(ma_don)) return "ma_don không hợp lệ";
+  const phien = Number(v?.phien);
+  if (!Number.isInteger(phien) || phien < 1 || phien > 1000) return "phien phải là số nguyên từ 1";
+  const t = typeof v?.luc === "number" ? v.luc : Date.parse(String(v?.luc ?? ""));
+  if (!Number.isFinite(t) || t < Date.parse("2026-11-01T00:00:00Z") || t > now + 10 * 60_000) return "luc không hợp lệ";
+  if (!Array.isArray(v?.ma_quet)) return "thiếu ma_quet";
+  return {
+    ma_don,
+    phien,
+    luc: new Date(t).toISOString(),
+    ma_quet: gomMaQuet(v.ma_quet),
+    soat: str(v?.soat, 120),
+    video: str(v?.video, 160),
+    may: str(v?.may, 40),
+    nguoi: str(v?.nguoi, 60),
+  };
+}
+
+export interface SoDong {
+  id: string;
+  luc: string;
+  sku: string;
+  so_luong: number;
+  loai: (typeof SO_LOAI)[number];
+  nguon: (typeof SO_NGUON)[number];
+  chung_tu: string | null;
+  video: string | null;
+  may: string | null;
+  nguoi: string | null;
+  ghi_chu: string | null;
+}
+
+/**
+ * Kiểm một dòng sổ máy kho gửi lên (nhập hoàn, lấy lại đơn hủy, cách ly). id là khóa nghiệp vụ do máy dựng,
+ * ví dụ "hoan:<mã kiện>:<mã>" hay "laylai:<mã đơn>:<mã>", để gửi lại không thành dòng mới.
+ */
+export function cleanSoDong(v: any, now = Date.now()): SoDong | string {
+  const id = String(v?.id ?? "").trim();
+  if (!ID.test(id)) return "id không hợp lệ";
+  const loai = String(v?.loai ?? "");
+  if (!(MAY_DUOC_GHI as readonly string[]).includes(loai)) return "loai máy kho không được ghi: " + loai.slice(0, 30);
+  const nguon = String(v?.nguon ?? "quet");
+  if (!(["quet", "xac_nhan_tay"] as string[]).includes(nguon)) return "nguon không hợp lệ";
+  const sku = normSku(String(v?.sku ?? ""));
+  if (!MA.test(sku)) return "sku không hợp lệ";
+  const q = Math.round(Number(v?.so_luong));
+  if (!Number.isFinite(q) || q === 0 || Math.abs(q) > 999) return "so_luong không hợp lệ";
+  if ((loai === "nhap_hoan" || loai === "lay_lai_huy") && q < 0) return "nhập hoàn, lấy lại phải là số dương";
+  const t = typeof v?.luc === "number" ? v.luc : Date.parse(String(v?.luc ?? ""));
+  if (!Number.isFinite(t) || t < Date.parse("2026-11-01T00:00:00Z") || t > now + 10 * 60_000) return "luc không hợp lệ";
+  return {
+    id,
+    luc: new Date(t).toISOString(),
+    sku,
+    so_luong: q,
+    loai: loai as SoDong["loai"],
+    nguon: nguon as SoDong["nguon"],
+    chung_tu: str(v?.chung_tu, 80),
+    video: str(v?.video, 160),
+    may: str(v?.may, 40),
+    nguoi: str(v?.nguoi, 60),
+    ghi_chu: str(v?.ghi_chu, 300),
+  };
+}
+
+export interface Moc {
+  so_moc: number | null;
+  moc_luc: string | null;
+}
+
+/**
+ * Tồn của một mã từ mốc và các dòng sổ. Mã chưa có mốc thì tồn là null ("chưa xác định"), không hiện 0.
+ * Dòng có luc trước hoặc bằng mốc không tính (biến động trước lúc kiểm đã nằm trong số kiểm).
+ * Tồn âm giữ nguyên, không đưa về 0.
+ */
+export function tinhTon(moc: Moc | undefined, dong: Array<{ luc: string; so_luong: number; loai: string }>): { ton: number | null; cach_ly: number } {
+  if (!moc || moc.so_moc == null || !moc.moc_luc) return { ton: null, cach_ly: 0 };
+  const from = Date.parse(moc.moc_luc);
+  let ton = moc.so_moc;
+  let cach_ly = 0;
+  for (const d of dong) {
+    if (Date.parse(d.luc) <= from) continue;
+    if (d.loai === "cach_ly") cach_ly += d.so_luong;
+    else ton += d.so_luong;
+  }
+  return { ton, cach_ly };
+}
+
+const fail = (what: string, error: { message: string } | null) => {
+  if (error) throw new Error(`${what}: ${error.message}`);
+};
+
+/** Ghi phiên đóng và dòng sổ xuất trong một giao dịch (hàm kho_ghi_phien). */
+export async function ghiPhien(p: PhienDong): Promise<{ ket_qua: string; phien: number; so_dong: number }> {
+  const { data, error } = await db().rpc("kho_ghi_phien", {
+    p_ma_don: p.ma_don,
+    p_phien: p.phien,
+    p_luc: p.luc,
+    p_ma_quet: p.ma_quet,
+    p_soat: p.soat,
+    p_video: p.video,
+    p_may: p.may,
+    p_nguoi: p.nguoi,
+  });
+  fail("kho_ghi_phien", error);
+  return data as { ket_qua: string; phien: number; so_dong: number };
+}
+
+/** Ghi các dòng sổ máy kho gửi (bỏ qua dòng đã có cùng id). */
+export async function ghiSo(rows: unknown): Promise<{ saved: number; skipped: number; errors: string[] }> {
+  const list = Array.isArray(rows) ? rows.slice(0, 500) : [];
+  const good = new Map<string, SoDong>();
+  const errors: string[] = [];
+  for (const v of list) {
+    const r = cleanSoDong(v);
+    if (typeof r === "string") errors.push(r);
+    else good.set(r.id, r);
+  }
+  if (good.size) fail("kho_so", (await db().from("kho_so").upsert([...good.values()], { onConflict: "id", ignoreDuplicates: true })).error);
+  return { saved: good.size, skipped: list.length - good.size, errors: errors.slice(0, 20) };
+}
+
+/** Tồn theo sổ kho. Có sku: kèm toàn bộ dòng sổ của mã đó (để xem số tồn được tạo nên từ đâu). */
+export async function docTon(sku?: string): Promise<any> {
+  if (sku) {
+    const s = normSku(sku);
+    const [ma, dong] = await Promise.all([
+      db().from("kho_ma").select("*").eq("sku", s).maybeSingle(),
+      allRows<any>(() => db().from("kho_so").select("id, luc, so_luong, loai, nguon, chung_tu, video, may, nguoi, ghi_chu").eq("sku", s).order("luc").order("id")),
+    ]);
+    fail("kho_ma", ma.error);
+    return { sku: s, ma: ma.data ?? null, ...tinhTon(ma.data ?? undefined, dong), dong };
+  }
+  const [mas, dong] = await Promise.all([
+    allRows<any>(() => db().from("kho_ma").select("sku, so_moc, moc_luc, moc_nguon, kiem, dot_kiem, tem").order("sku")),
+    allRows<any>(() => db().from("kho_so").select("sku, luc, so_luong, loai").order("luc").order("id")),
+  ]);
+  const by = new Map<string, any[]>();
+  for (const d of dong) (by.get(d.sku) ?? by.set(d.sku, []).get(d.sku)!).push(d);
+  const skus = new Set([...mas.map((m) => m.sku), ...by.keys()]);
+  const maBy = new Map(mas.map((m) => [m.sku, m]));
+  const rows = [...skus].sort().map((s) => {
+    const m = maBy.get(s);
+    return { sku: s, kiem: m?.kiem ?? "chua_kiem", tem: m?.tem ?? "chua_tem", moc_nguon: m?.moc_nguon ?? null, moc_luc: m?.moc_luc ?? null, ...tinhTon(m, by.get(s) ?? []) };
+  });
+  return { at: Date.now(), rows };
+}
