@@ -324,3 +324,134 @@ export async function gmvMaxReport(opts: {
     note: `cost_real = cost × ${TIKTOK_COST_FACTOR}; roi_real = GMV / cost_real. GMV là doanh thu TikTok ghi nhận, chưa trừ hủy/hoàn.`,
   };
 }
+
+// ---------------------------------------------------------------------------
+// GMV Max: gắn video với sản phẩm (shop-level customized posts). Quyền "Ads management → GMV Max".
+// ---------------------------------------------------------------------------
+
+interface GmvStore {
+  store_id: string;
+  store_name?: string;
+  is_gmv_max_available?: boolean;
+  store_authorized_bc_id?: string;
+}
+
+export interface GmvIdentity {
+  identity_id: string;
+  identity_type: string;
+  identity_authorized_bc_id?: string;
+  identity_authorized_shop_id?: string;
+  store_id?: string;
+  display_name?: string;
+  product_gmv_max_available?: boolean;
+}
+
+/** Chọn shop dùng được cho GMV Max (theo store_id, hoặc shop đầu tiên dùng được) kèm Business Center được ủy quyền. */
+async function gmvStore(token: string, advertiserId: string, storeId?: string): Promise<{ store_id: string; bc_id: string }> {
+  const data = (await call("/gmv_max/store/list/", { token, params: { advertiser_id: advertiserId } })) as { store_list?: GmvStore[] };
+  const list = data.store_list ?? [];
+  const hit = storeId ? list.find((s) => String(s.store_id) === storeId) : list.find((s) => s.is_gmv_max_available);
+  if (!hit) throw new AdsConfigError(storeId ? `Tài khoản quảng cáo không có quyền với shop ${storeId}.` : "Tài khoản quảng cáo chưa có shop nào dùng được cho GMV Max.");
+  if (!hit.store_authorized_bc_id) throw new AdsConfigError(`Shop ${hit.store_id} chưa gắn Business Center (store_authorized_bc_id trống).`);
+  return { store_id: String(hit.store_id), bc_id: String(hit.store_authorized_bc_id) };
+}
+
+/** Bỏ trường hiển thị, chỉ giữ trường TikTok cần khi gửi lại identity. */
+function identityRef(i: GmvIdentity): Record<string, string> {
+  const out: Record<string, string> = { identity_id: i.identity_id, identity_type: i.identity_type };
+  if (i.identity_authorized_bc_id) out.identity_authorized_bc_id = i.identity_authorized_bc_id;
+  if (i.identity_authorized_shop_id) out.identity_authorized_shop_id = i.identity_authorized_shop_id;
+  if (i.store_id) out.store_id = i.store_id;
+  return out;
+}
+
+interface GmvVideo {
+  item_id: string;
+  text?: string;
+  spu_id_list?: string[];
+  can_change_anchor?: boolean;
+  identity_info: GmvIdentity & { display_name?: string };
+  video_info?: { duration?: number; video_cover_url?: string; preview_url?: string };
+}
+
+async function fetchGmvVideos(opts: { token: string; advertiserId: string; store: { store_id: string; bc_id: string }; spuId?: string; keyword?: string; page?: number }) {
+  const ids = (await call("/gmv_max/identity/get/", {
+    token: opts.token,
+    params: { advertiser_id: opts.advertiserId, store_id: opts.store.store_id, store_authorized_bc_id: opts.store.bc_id },
+  })) as { identity_list?: GmvIdentity[] };
+  const identities = (ids.identity_list ?? []).filter((i) => i.product_gmv_max_available !== false && i.identity_type !== "AUTH_CODE");
+  const data = (await call("/gmv_max/video/get/", {
+    token: opts.token,
+    params: {
+      advertiser_id: opts.advertiserId,
+      store_id: opts.store.store_id,
+      store_authorized_bc_id: opts.store.bc_id,
+      need_auth_code_video: true,
+      ...(identities.length ? { identity_list: identities.slice(0, 20).map(identityRef) } : {}),
+      ...(opts.spuId ? { spu_id_list: [opts.spuId], custom_posts_eligible: true } : {}),
+      ...(opts.keyword ? { keyword: opts.keyword } : {}),
+      page: opts.page ?? 1,
+      page_size: 50,
+    },
+  })) as { item_list?: GmvVideo[]; page_info?: Record<string, number> };
+  return { identities, items: data.item_list ?? [], page_info: data.page_info };
+}
+
+/**
+ * Video dùng được cho GMV Max của shop. Có spu_id thì chỉ lấy video gắn được với sản phẩm đó (customized post).
+ * keyword: chữ trong caption, hoặc mã video (≥ 19 số).
+ */
+export async function gmvMaxVideos(opts: { storeId?: string; spuId?: string; keyword?: string; account?: string; page?: number }) {
+  const acc = await resolveAccount(opts.account);
+  const store = await gmvStore(acc.token, acc.id, opts.storeId);
+  const r = await fetchGmvVideos({ token: acc.token, advertiserId: acc.id, store, spuId: opts.spuId, keyword: opts.keyword, page: opts.page });
+  return {
+    account: `${acc.name} (${acc.id})`,
+    store_id: store.store_id,
+    identities: r.identities.map((i) => `${i.display_name ?? i.identity_id} (${i.identity_type})`),
+    videos: r.items.map((v) => ({
+      item_id: v.item_id,
+      caption: v.text?.slice(0, 120),
+      channel: v.identity_info?.display_name,
+      linked_spu: v.spu_id_list ?? [],
+      can_link: v.can_change_anchor ?? null,
+      duration_s: v.video_info?.duration,
+      cover_url: v.video_info?.video_cover_url,
+    })),
+    page_info: r.page_info,
+    note: opts.spuId
+      ? "Chỉ gồm video gắn được với sản phẩm này. can_link=false thì không gắn được."
+      : "Thêm spu_id để chỉ xem video gắn được với một sản phẩm.",
+  };
+}
+
+/** Gắn một video với một sản phẩm (SPU) ở cấp shop; nếu sản phẩm đang trong chiến dịch GMV Max (tự chọn video) thì video tự vào. */
+export async function gmvMaxLinkVideo(opts: { itemId: string; spuId: string; storeId?: string; account?: string }) {
+  if (!/^\d{10,}$/.test(opts.itemId)) throw new Error("item_id là mã video TikTok (dãy số).");
+  if (!/^\d{5,}$/.test(opts.spuId)) throw new Error("spu_id là mã sản phẩm TikTok Shop (dãy số).");
+  const acc = await resolveAccount(opts.account);
+  const store = await gmvStore(acc.token, acc.id, opts.storeId);
+  const r = await fetchGmvVideos({ token: acc.token, advertiserId: acc.id, store, spuId: opts.spuId, keyword: opts.itemId });
+  const video = r.items.find((v) => v.item_id === opts.itemId);
+  if (!video) throw new Error(`Không thấy video ${opts.itemId} trong danh sách gắn được với sản phẩm ${opts.spuId}. Kiểm video đã đăng công khai trên kênh đã nối tài khoản quảng cáo.`);
+  if (video.can_change_anchor === false) throw new Error(`Video ${opts.itemId} không cho đổi liên kết sản phẩm (can_change_anchor = false).`);
+  const data = (await call("/gmv_max/creation/custom_anchor_video_list/create/", {
+    token: acc.token,
+    body: {
+      advertiser_id: acc.id,
+      store_id: store.store_id,
+      store_authorized_bc_id: store.bc_id,
+      custom_anchor_video_list: [{ item_id: opts.itemId, identity_info: identityRef(video.identity_info), spu_id_list: [opts.spuId] }],
+    },
+  })) as { failure_list?: { reason?: string; error_message?: string }[] };
+  const fail = data.failure_list?.[0];
+  if (fail) throw new Error(`TikTok không gắn được: ${fail.reason ?? ""} ${fail.error_message ?? ""}`.trim());
+  return {
+    account: `${acc.name} (${acc.id})`,
+    store_id: store.store_id,
+    item_id: opts.itemId,
+    spu_id: opts.spuId,
+    caption: video.text?.slice(0, 120),
+    result: "Đã gắn. Video sẽ tự vào chiến dịch Product GMV Max nào đang chạy sản phẩm này ở chế độ tự chọn video.",
+  };
+}

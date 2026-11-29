@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ApiKeyContext } from "../api-keys";
 import { db } from "../supabase";
 import { isReadOnly, listAccounts, tiktokCall, tiktokConfigured, type HttpMethod } from "./client";
-import { adsConfigured, basicReport, gmvMaxReport, listAdsAccounts } from "./ads";
+import { adsConfigured, basicReport, gmvMaxLinkVideo, gmvMaxReport, gmvMaxVideos, listAdsAccounts } from "./ads";
 import { contentConfigured, draftStatus, listContentUsers, uploadDraft } from "./content";
 
 const text = (v: unknown): CallToolResult => ({
@@ -184,7 +184,7 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
     async (a) => contentRun(() => draftStatus(a.publish_id, a.channel))()
   );
 
-  const adsRun = (endpoint: string, fn: () => Promise<unknown>) => async (): Promise<CallToolResult> => {
+  const adsRun = (endpoint: string, fn: () => Promise<unknown>, access: "read" | "write" = "read") => async (): Promise<CallToolResult> => {
     if (!adsConfigured()) return fail("App Magickids Ads chưa cấu hình trên máy chủ (TIKTOK_ADS_APP_ID / TIKTOK_ADS_SECRET).");
     const started = Date.now();
     let ok = false;
@@ -199,7 +199,7 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
     } finally {
       await db()
         .from("audit_log")
-        .insert({ api_key_id: ctx.id, shop_id: null, endpoint: `tiktok_ads:${endpoint}`, access: "read", ok, error: errorMessage?.slice(0, 2000) ?? null, duration_ms: Date.now() - started })
+        .insert({ api_key_id: ctx.id, shop_id: null, endpoint: `tiktok_ads:${endpoint}`, access, ok, error: errorMessage?.slice(0, 2000) ?? null, duration_ms: Date.now() - started })
         .then(undefined, () => undefined);
     }
   };
@@ -273,7 +273,46 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
       )()
   );
 
+  server.registerTool(
+    "tiktok_ads_gmv_videos",
+    {
+      title: "TikTok Ads: videos usable in GMV Max",
+      description:
+        "Lists TikTok posts usable in Product GMV Max for the shop (Marketing API /gmv_max/video/get/). With spu_id, only videos that " +
+        "can be linked to that product (customized post); can_link=false means it cannot. keyword = caption text or post id. " +
+        "spu_id = TikTok Shop product id (see tiktok_products).",
+      inputSchema: {
+        spu_id: z.string().optional().describe("TikTok Shop product (SPU) id"),
+        keyword: z.string().optional().describe("Caption text or TikTok post id (19+ digits)"),
+        store_id: z.string().optional().describe("TikTok Shop id; omit to use the first GMV Max store of the ad account"),
+        account: z.string().optional().describe("Advertiser id or name; omit if only one"),
+        page: z.number().int().min(1).default(1),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (a) => adsRun("gmv_videos", () => gmvMaxVideos({ spuId: a.spu_id, keyword: a.keyword, storeId: a.store_id, account: a.account, page: a.page }))()
+  );
+
   if (ctx.access !== "read_write") return;
+
+  server.registerTool(
+    "tiktok_ads_gmv_link",
+    {
+      title: "TikTok Ads: link a video to a product for GMV Max",
+      description:
+        "Links one TikTok post to one TikTok Shop product at shop level (customized post, /gmv_max/creation/custom_anchor_video_list/create/). " +
+        "If that product is in an active Product GMV Max campaign with auto-selected creatives, the video joins it and can get ad spend. " +
+        "Changes the live ad account: ALWAYS show the owner the video (caption) and product and get approval first.",
+      inputSchema: {
+        item_id: z.string().describe("TikTok post id from tiktok_ads_gmv_videos"),
+        spu_id: z.string().describe("TikTok Shop product (SPU) id"),
+        store_id: z.string().optional(),
+        account: z.string().optional().describe("Advertiser id or name; omit if only one"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) => adsRun("gmv_link", () => gmvMaxLinkVideo({ itemId: a.item_id, spuId: a.spu_id, storeId: a.store_id, account: a.account }), "write")()
+  );
 
   server.registerTool(
     "tiktok_video_draft",

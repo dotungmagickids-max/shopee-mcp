@@ -46,6 +46,14 @@ Mở `/admin/tiktok` (đăng nhập quản trị).
 | `tiktok_ads_report` | Báo cáo quảng cáo thường theo chiến dịch (chi, hiển thị, bấm, chuyển đổi); `spend_real = spend × 1,10`. Không gồm GMV Max |
 | `tiktok_ads_gmv_max` | Báo cáo GMV Max theo chiến dịch hoặc sản phẩm (SPU): chi, đơn, GMV, ROI; `cost_real = cost × 1,10`, `roi_real = GMV / cost_real` |
 
+| `tiktok_ads_gmv_videos` | Video trên kênh dùng được cho GMV Max; có `spu_id` thì chỉ video gắn được với sản phẩm đó (`can_link`) |
+
+Ghi (khóa đọc-ghi, **hỏi chủ shop trước**): `tiktok_ads_gmv_link` gắn 1 video với 1 sản phẩm ở cấp shop (shop-level
+customized post). Sản phẩm đang trong chiến dịch Product GMV Max (chế độ tự chọn video) thì video tự vào chiến dịch.
+Quy trình đăng video để chạy GMV Max: `tiktok_video_draft` → chủ kênh bấm đăng → `tiktok_ads_gmv_videos` (spu_id) →
+`tiktok_ads_gmv_link`. Cần quyền app Magickids Ads: Ads management → GMV Max (duyệt 30/11/2026); ủy quyền lại tài
+khoản quảng cáo sau khi thêm quyền.
+
 Báo cáo: tối đa 365 ngày, hoặc 30 ngày khi chia theo ngày. GMV là doanh thu TikTok ghi nhận, chưa trừ hủy/hoàn.
 
 Ghi (chỉ khóa đọc-ghi, **hỏi chủ shop trước khi gọi**):

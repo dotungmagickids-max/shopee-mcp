@@ -19,7 +19,7 @@ delete process.env.TOKEN_ENC_KEY;
 
 const { signRequest, isReadOnly, rawCall } = await import("../src/lib/tiktok/client");
 const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl } = await import("../src/lib/tiktok/content");
-const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts, relaySignature, verifyRelay } = await import("../src/lib/tiktok/ads");
+const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts, relaySignature, verifyRelay, gmvMaxVideos, gmvMaxLinkVideo } = await import("../src/lib/tiktok/ads");
 const relayRoute = await import("../src/app/api/tiktok/ads/relay/route");
 
 const MB = 1024 * 1024;
@@ -122,6 +122,20 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
           ],
           page_info: { page: 1, page_size: 1000, total_number: 2, total_page: 1 },
         });
+      case "/open_api/v1.3/gmv_max/store/list/":
+        return ok({ store_list: [{ store_id: "7500", is_gmv_max_available: true, store_authorized_bc_id: "bc9" }] });
+      case "/open_api/v1.3/gmv_max/identity/get/":
+        return ok({ identity_list: [{ identity_id: "id1", identity_type: "TTS_TT", store_id: "7500", display_name: "Kênh MK", product_gmv_max_available: true }] });
+      case "/open_api/v1.3/gmv_max/video/get/":
+        return ok({
+          item_list: [
+            { item_id: "7400000000000000001", text: "Áo polo ADT25002", can_change_anchor: true, identity_info: { identity_id: "id1", identity_type: "TTS_TT", store_id: "7500", display_name: "Kênh MK", profile_image: "x" }, video_info: { duration: 14 } },
+            { item_id: "7400000000000000002", text: "Video khóa", can_change_anchor: false, identity_info: { identity_id: "id1", identity_type: "TTS_TT", store_id: "7500" } },
+          ],
+          page_info: { page: 1, page_size: 50, total_number: 2, total_page: 1 },
+        });
+      case "/open_api/v1.3/gmv_max/creation/custom_anchor_video_list/create/":
+        return ok({ failure_list: [] });
     }
     return json({ code: 40001, message: "no permission" });
   }
@@ -405,5 +419,45 @@ describe("Trạm chuyển tiếp TikTok Ads (máy chủ ở Mumbai bị TikTok c
     } finally {
       delete process.env.TIKTOK_ADS_RELAY_URL;
     }
+  });
+});
+
+describe("GMV Max: gắn video với sản phẩm", () => {
+  beforeEach(() => {
+    adsAccounts = [{ advertiser_id: "111", advertiser_name: "MK Ads", access_token: "ads-token", updated_at: "x" }];
+  });
+
+  it("liệt kê video: lấy shop + BC, identity, rồi video gắn được với SPU", async () => {
+    const r = await gmvMaxVideos({ spuId: "1729000000000000001" });
+    assert.equal(r.store_id, "7500");
+    assert.equal(r.videos.length, 2);
+    assert.equal(r.videos[0].can_link, true);
+    const v = calls.find((c) => c.url.pathname === "/open_api/v1.3/gmv_max/video/get/")!;
+    assert.equal(v.url.searchParams.get("store_authorized_bc_id"), "bc9");
+    assert.equal(v.url.searchParams.get("custom_posts_eligible"), "true");
+    assert.deepEqual(JSON.parse(v.url.searchParams.get("spu_id_list")!), ["1729000000000000001"]);
+    assert.deepEqual(JSON.parse(v.url.searchParams.get("identity_list")!), [{ identity_id: "id1", identity_type: "TTS_TT", store_id: "7500" }]);
+  });
+
+  it("gắn video: POST đúng body, identity bỏ trường hiển thị", async () => {
+    const r = await gmvMaxLinkVideo({ itemId: "7400000000000000001", spuId: "1729000000000000001" });
+    assert.match(r.result, /Đã gắn/);
+    const c = calls.find((x) => x.url.pathname === "/open_api/v1.3/gmv_max/creation/custom_anchor_video_list/create/")!;
+    assert.equal(c.method, "POST");
+    assert.deepEqual(c.body, {
+      advertiser_id: "111",
+      store_id: "7500",
+      store_authorized_bc_id: "bc9",
+      custom_anchor_video_list: [{ item_id: "7400000000000000001", identity_info: { identity_id: "id1", identity_type: "TTS_TT", store_id: "7500" }, spu_id_list: ["1729000000000000001"] }],
+    });
+  });
+
+  it("video không cho đổi liên kết thì báo lỗi, không gửi lệnh gắn", async () => {
+    await assert.rejects(gmvMaxLinkVideo({ itemId: "7400000000000000002", spuId: "1729000000000000001" }), /can_change_anchor/);
+    assert.equal(calls.some((x) => x.url.pathname.endsWith("/custom_anchor_video_list/create/")), false);
+  });
+
+  it("video không có trong danh sách thì báo lỗi", async () => {
+    await assert.rejects(gmvMaxLinkVideo({ itemId: "7499999999999999999", spuId: "1729000000000000001" }), /Không thấy video/);
   });
 });
