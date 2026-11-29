@@ -330,3 +330,122 @@ export async function tamTinh(
   for (let j = 0; j < rows.length; j += 500) fail("kho_so", (await db().from("kho_so").upsert(rows.slice(j, j + 500), { onConflict: "id", ignoreDuplicates: true })).error);
   return { ngay: ngays, donDu: keys.length, daCo: daCo.size, ghi: lam.length - khongTra.length, dong: rows.length, khongTra: khongTra.slice(0, 50), conLai: todo.length - lam.length };
 }
+
+/* ---------- Cộng hàng nhập vào sổ kho (anh Tùng bảo làm 30/11/2026) ----------
+ * Nhập xưởng: phiếu hàng về trong phần mềm Xưởng (sx_hang_ve) có ngày về từ 30/11, cộng theo số kho đếm; id 'xuong:<phiếu>:<mã>'.
+ * Nhập hoàn: lượt "Nhập kho" ở mục Nhập hàng hoàn (sổ nhap-hoan) sau mốc; lượt hủy là số âm; id 'hoan:<lượt>'.
+ *   Lượt "Không nhập" (hỏng, mất) không cộng vào tồn.
+ * Mã chưa có mốc (tồn 29/11 bằng 0 nên không nằm trong ảnh chụp) được thêm mốc 0 lúc 21:41 29/11, để có số tồn.
+ * Mã không có trong danh mục Pancake thì không ghi, báo ra để sửa (thường do tên màu khác).
+ */
+
+/** Giờ mốc đầu kỳ sổ kho: 21:41 ngày 29/11/2026 (giờ VN). */
+export const MOC_DAU_KY = "2026-11-29T14:41:00.000Z";
+/** Phiếu hàng về xưởng tính từ ngày này (ngày về trước đó đã nằm trong mốc). */
+export const NGAY_NHAP_XUONG_TU = "2026-11-30";
+
+const boDau = (v: string) =>
+  String(v ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[đĐ]/g, "D")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+
+/** Mã phân loại từ mã hàng + màu + size của phiếu xưởng, ví dụ QD26001 + "Xanh than" + 150 → QD26001XANHTHAN150. */
+export const skuXuong = (maHang: string, mau: string, size: string | number) => normSku(boDau(maHang) + boDau(mau) + boDau(String(size)));
+
+export function dongNhapXuong(
+  phieu: { id: number | string; ngay: string; ghi_luc?: string | null; dong: Array<{ mau: string; size: string | number; kho_dem: number | null }> },
+  maHang: string,
+): SoDong[] {
+  const luc = phieu.ghi_luc && Date.parse(phieu.ghi_luc) > Date.parse(`${phieu.ngay}T00:00:00+07:00`) ? new Date(phieu.ghi_luc).toISOString() : new Date(`${phieu.ngay}T12:00:00+07:00`).toISOString();
+  const m = new Map<string, number>();
+  for (const d of phieu.dong ?? []) {
+    const q = Math.round(Number(d.kho_dem));
+    if (!Number.isFinite(q) || q <= 0) continue;
+    const sku = skuXuong(maHang, d.mau, d.size);
+    m.set(sku, (m.get(sku) ?? 0) + q);
+  }
+  return [...m.entries()].map(([sku, q]) => ({
+    id: `xuong:${phieu.id}:${sku}`,
+    luc,
+    sku,
+    so_luong: q,
+    loai: "nhap_xuong" as const,
+    nguon: "kiem_dem" as const,
+    chung_tu: `hang-ve:${phieu.id}`,
+    video: null,
+    may: null,
+    nguoi: null,
+    ghi_chu: `phiếu hàng về xưởng #${phieu.id} ngày ${phieu.ngay}`,
+  }));
+}
+
+export function dongNhapHoan(entries: Array<{ id: string; sku: string; qty: number; kind: string; at: number; code?: string; may?: string }>, moc = MOC_DAU_KY): SoDong[] {
+  const from = Date.parse(moc);
+  const out: SoDong[] = [];
+  for (const e of entries ?? []) {
+    if (!e || e.kind !== "nhap" || !(Number(e.at) > from)) continue;
+    const q = Math.round(Number(e.qty));
+    const sku = normSku(String(e.sku ?? ""));
+    if (!q || !sku || !e.id) continue;
+    out.push({
+      id: `hoan:${e.id}`,
+      luc: new Date(Number(e.at)).toISOString(),
+      sku,
+      so_luong: q,
+      loai: "nhap_hoan",
+      nguon: "quet",
+      chung_tu: e.code ? String(e.code).slice(0, 80) : null,
+      video: null,
+      may: e.may ? String(e.may).slice(0, 40) : null,
+      nguoi: null,
+      ghi_chu: q < 0 ? "hủy lượt nhập hàng hoàn" : "nhập hàng hoàn",
+    });
+  }
+  return out;
+}
+
+/** Thêm mốc 0 (lúc mốc đầu kỳ) cho các mã chưa có trong kho_ma. */
+async function themMoc0(skus: string[]): Promise<number> {
+  const uniq = [...new Set(skus)].filter((s) => !s.startsWith("TEST"));
+  if (!uniq.length) return 0;
+  const co = new Set<string>();
+  for (let i = 0; i < uniq.length; i += 300) {
+    const r = await db().from("kho_ma").select("sku").in("sku", uniq.slice(i, i + 300));
+    fail("kho_ma", r.error);
+    for (const x of r.data ?? []) co.add(x.sku);
+  }
+  const moi = uniq.filter((s) => !co.has(s)).map((sku) => ({ sku, so_moc: 0, moc_luc: MOC_DAU_KY, moc_nguon: "anh_chup_pancake", kiem: "chua_kiem" }));
+  if (moi.length) fail("kho_ma", (await db().from("kho_ma").upsert(moi, { onConflict: "sku", ignoreDuplicates: true })).error);
+  return moi.length;
+}
+
+/** Ghi nhập xưởng và nhập hoàn vào sổ kho. validSku: mã có trong danh mục Pancake. Chạy lại không cộng hai lần. */
+export async function nhapTuDong(
+  validSku: (sku: string) => boolean,
+  nhapHoan: Array<{ id: string; sku: string; qty: number; kind: string; at: number; code?: string; may?: string }>,
+): Promise<{ xuong: { phieu: number; dong: number }; hoan: { dong: number }; moc0: number; khongKhop: string[] }> {
+  const phieu = await allRows<any>(() =>
+    db().from("sx_hang_ve").select("id, lo_id, ngay, ghi_luc, dong:sx_hang_ve_dong(mau, size, kho_dem)").gte("ngay", NGAY_NHAP_XUONG_TU).order("id"),
+  );
+  const loIds = [...new Set(phieu.map((p) => p.lo_id).filter((x) => x != null))];
+  const maBy = new Map<number, string>();
+  for (let i = 0; i < loIds.length; i += 200) {
+    const r = await db().from("sx_lo_cat").select("id, ma_hang").in("id", loIds.slice(i, i + 200));
+    fail("sx_lo_cat", r.error);
+    for (const x of r.data ?? []) maBy.set(x.id, x.ma_hang);
+  }
+  const xuong: SoDong[] = [];
+  for (const p of phieu) {
+    const ma = maBy.get(p.lo_id);
+    if (ma) xuong.push(...dongNhapXuong(p, ma));
+  }
+  const hoan = dongNhapHoan(nhapHoan);
+  const khongKhop = new Set<string>();
+  const ghi = [...xuong, ...hoan].filter((r) => (validSku(r.sku) ? true : (khongKhop.add(r.sku), false)));
+  const moc0 = await themMoc0(ghi.map((r) => r.sku));
+  for (let j = 0; j < ghi.length; j += 500) fail("kho_so", (await db().from("kho_so").upsert(ghi.slice(j, j + 500), { onConflict: "id", ignoreDuplicates: true })).error);
+  return { xuong: { phieu: phieu.length, dong: xuong.filter((r) => !khongKhop.has(r.sku)).length }, hoan: { dong: hoan.filter((r) => !khongKhop.has(r.sku)).length }, moc0, khongKhop: [...khongKhop].slice(0, 50) };
+}

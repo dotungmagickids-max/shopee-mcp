@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { apLayLech, chenhPhien, cleanPhien, cleanSoDong, dongTamTinh, gomMaQuet, ngayVN, soatDu, soatTamTinh, tinhTon } from "../src/lib/so-kho";
+import { apLayLech, dongNhapHoan, dongNhapXuong, skuXuong, chenhPhien, cleanPhien, cleanSoDong, dongTamTinh, gomMaQuet, ngayVN, soatDu, soatTamTinh, tinhTon } from "../src/lib/so-kho";
 
 const NOW = Date.parse("2026-11-30T05:00:00Z");
 
@@ -110,5 +110,31 @@ describe("sổ kho: tạm tính ban đêm", () => {
   });
   it("ngày giờ Việt Nam ra khoảng giờ UTC", () => {
     assert.deepEqual(ngayVN("2026-11-30"), { from: "2026-11-29T17:00:00.000Z", to: "2026-11-30T17:00:00.000Z" });
+  });
+});
+
+describe("sổ kho: cộng hàng nhập", () => {
+  it("mã phân loại từ phiếu xưởng", () => {
+    assert.equal(skuXuong("QD26001", "Xanh than", "150"), "QD26001XANHTHAN150");
+    assert.equal(skuXuong("ADT26001", "Đỏ", 160), "ADT26001DO160");
+    assert.equal(skuXuong("ADT25005", "Ghi sáng", 130), "ADT25005GHISANG130");
+  });
+  it("nhập xưởng: cộng theo số kho đếm, bỏ ô 0, id theo phiếu và mã", () => {
+    const r = dongNhapXuong({ id: 51, ngay: "2026-11-30", ghi_luc: "2026-11-30T09:00:00Z", dong: [{ mau: "Đỏ", size: "160", kho_dem: 14 }, { mau: "Đỏ", size: "170", kho_dem: 0 }, { mau: "Đỏ", size: "160", kho_dem: 1 }] }, "ADT26001");
+    assert.equal(r.length, 1);
+    assert.equal(r[0].id, "xuong:51:ADT26001DO160");
+    assert.equal(r[0].so_luong, 15);
+    assert.equal(r[0].loai, "nhap_xuong");
+    assert.equal(r[0].luc, "2026-11-30T09:00:00.000Z");
+  });
+  it("nhập hoàn: chỉ lượt Nhập kho sau mốc; lượt hủy là số âm; Không nhập bỏ qua", () => {
+    const at = Date.parse("2026-11-30T03:00:00Z");
+    const r = dongNhapHoan([
+      { id: "m1", sku: "qd26001den170", qty: 2, kind: "nhap", at },
+      { id: "m2", sku: "QD26001DEN170", qty: -2, kind: "nhap", at: at + 1 },
+      { id: "m3", sku: "QD26001DEN170", qty: 1, kind: "bo", at },
+      { id: "m4", sku: "QD26001DEN170", qty: 1, kind: "nhap", at: Date.parse("2026-11-29T10:00:00Z") },
+    ]);
+    assert.deepEqual(r.map((x) => [x.id, x.sku, x.so_luong]), [["hoan:m1", "QD26001DEN170", 2], ["hoan:m2", "QD26001DEN170", -2]]);
   });
 });
