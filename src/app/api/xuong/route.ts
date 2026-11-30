@@ -12,6 +12,7 @@ import { soKhoSauHangVe } from "@/lib/so-kho-nhap";
 import { docBan, docCauHinh, kiemPhuongAn, soCatTheoO } from "@/lib/phuong-an-data";
 import type { KetQuaPhuongAn } from "@/lib/phuong-an-cat";
 import { CHUA_BAT_PHIEU, chuaCoBang, docPhieu, soTiep, trungSo, type PhieuDaLuu, type PhieuGui } from "@/lib/xuong-phieu";
+import { docKyThuat } from "@/lib/ky-thuat";
 import { LOAI_PHIEU_GHI, docCayNhap, docDem, docDongKho, docNpl, type LoaiPhieu } from "@/lib/kho-npl";
 
 export const runtime = "nodejs";
@@ -102,6 +103,7 @@ export async function POST(request: Request) {
   if (ten && body && typeof body === "object" && !Array.isArray(body)) (body as { nguoi?: string }).nguoi = ten;
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
+  if (action === "kt_luu") return luuKyThuat(body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
   if (typeof action === "string" && action.startsWith("vai_")) return ghiVai(action, body);
   if (action === "lich_luu" || action === "ct_xac_nhan") return ghiLenh(action, body);
@@ -247,6 +249,26 @@ async function docPhuongAn(): Promise<Response> {
   } catch (err) {
     console.error("[xuong] đọc phương án lỗi:", err);
     return json({ error: "Máy chủ chưa đọc được phương án cắt, thử lại sau ít phút" }, 502);
+  }
+}
+
+/** { action: "kt_luu", ma_hang, ten?, thu_muc_drive?, vai_theo_mau?: [{ mau_ao, vai_chinh, vai_phoi, phoi_o, g_chinh, g_phoi }], ghi_chu?, nguoi } */
+async function luuKyThuat(body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  const k = docKyThuat(b);
+  if (!k.ok) return json({ error: k.error }, 400);
+  try {
+    const { data, error } = await db().rpc("mk_sx_ky_thuat_save", {
+      p_agent: "trang_xuong", p_ma_hang: k.v.ma_hang, p_nguon: `Trang xưởng: ${nguoi}`, p_ten: k.v.ten,
+      p_thu_muc_drive: k.v.thu_muc_drive, p_vai_theo_mau: k.v.vai_theo_mau, p_ghi_chu: k.v.ghi_chu,
+    });
+    if (error) return loiPa("lưu hồ sơ kỹ thuật", error);
+    return json({ ok: true, data });
+  } catch (err) {
+    console.error("[xuong] lưu hồ sơ kỹ thuật lỗi:", err);
+    return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
   }
 }
 

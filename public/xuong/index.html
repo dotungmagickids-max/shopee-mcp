@@ -235,6 +235,10 @@ tbody tr:hover td{background:#fcfcfd}
 .cay-chon label{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff;font-size:13px;font-weight:400}
 .dem-nhanh{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:end}
 @media(max-width:600px){.kho-dong{grid-template-columns:1fr 1fr}.kho-dong.hai{grid-template-columns:1fr 1fr}}
+.kt-dong{display:grid;grid-template-columns:1fr 1.3fr .8fr 1.3fr 1fr .8fr auto;gap:6px;align-items:end;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed var(--line)}
+.kt-dong input,.kt-dong select{width:100%}
+.kt-dong button{padding:6px 10px;min-height:0}
+@media(max-width:900px){.kt-dong{grid-template-columns:1fr 1fr}}
 .cho-lam{background:#f9fafb;border:1px dashed #d0d5dd;border-radius:12px;padding:14px;color:#475467;font-size:14px}
 .xem-them{width:100%;background:#fff;border:1px dashed #d0d5dd;font-size:13px;padding:8px}
 /* Gantt */
@@ -578,6 +582,7 @@ async function goi(method,body,query){
     if(query==='vai'||(body&&/^vai_/.test(body.action||'')))return mockVai(method,body);
     if(query==='tq'||query==='lenh'||(body&&/^(lich_luu|ct_xac_nhan)$/.test(body.action||'')))return mockLenh(method,body,query);
     if(query==='htall')return mockHTAll();
+    if(body&&body.action==='kt_luu'){if(!MOCK.pa)mockPA('GET');const k=JSON.parse(JSON.stringify(body));delete k.action;delete k.nguoi;const i=MOCK.pa.kyThuat.findIndex(x=>x.ma_hang===k.ma_hang);if(i>=0)MOCK.pa.kyThuat[i]=k;else MOCK.pa.kyThuat.push(k);return {status:200,body:{ok:true}};}
     if(query==='kho'||(body&&/^(kho_|kk_)/.test(body.action||'')))return mockKho(method,body);
     if(query==='ht'||(body&&/^(gc_|qc_|cp_|s4_)/.test(body.action||'')))return mockGC(method,body);
     if(body&&(body.action==='cat'||body.action==='giao'||body.action==='giao_sua'))return mockNhap(body);
@@ -2181,18 +2186,48 @@ function canHT(body){taiHT();if(HT.err){body.append(mk('div','msg err',HT.err));
 function mockHTAll(){const ht=[];const luu=GC.lo;for(const L of MOCK.los){GC.lo=L.id;ht.push(mockGC('GET').body.hanhTrinh[0]);}GC.lo=luu;return {status:200,body:{hanhTrinh:ht,dongCat:[]}};}
 const tenLoHT=h=>h.ma_hang+' · '+tenLo(h.lo);
 /* Hồ sơ kỹ thuật: đầu vào của phương án cắt */
+const KT={f:null,msg:null};
 function veKT(body){
-  taiPA();
+  taiPA();taiVai();
   if(PA.err){body.append(mk('div','msg err',PA.err));return;}
   if(!PA.data){body.append(mk('div','m','Đang đọc hồ sơ kỹ thuật…'));return;}
-  body.append(mk('div','note','Hồ sơ kỹ thuật là đầu vào của phương án cắt: rập, nhảy size, vải chính và phối theo màu, định mức. Sắp tới thêm lộ trình khâu riêng của từng mã (in, giặt trước hay sau cắt).'));
+  body.append(mk('div','note','Hồ sơ kỹ thuật là đầu vào của phương án cắt: rập, tài liệu, vải chính và phối theo màu áo, định mức g/áo. Định mức dùng để tính nhu cầu vải.'));
+  const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
+  if(KT.msg)body.append(mk('div','msg '+KT.msg.k,KT.msg.t));
   const ma=[...new Set(PA.data.phieu.map(p=>p.ma))].sort();
+  const vai=((VA.data&&VA.data.vai)||[]).map(v=>[v.ma_vai,v.ma_vai+(v.mau_ncc?' · '+v.mau_ncc:'')]);
+  const sel=(ds,gt)=>{const x=document.createElement('select');x.append(new Option('—',''));for(const [v,t] of ds)x.append(new Option(t,v));if(gt&&!ds.some(d=>d[0]===gt))x.append(new Option(gt,gt));x.value=gt||'';return x;};
+  const nhan=(t,el)=>{const w=mk('div');w.append(mk('label','',t),el);return w;};
+  const moForm=(m,kt)=>{KT.f={ma_hang:m,ten:kt&&kt.ten||'',thu_muc_drive:kt&&kt.thu_muc_drive||'',ghi_chu:kt&&kt.ghi_chu||'',
+    vai_theo_mau:(kt&&kt.vai_theo_mau&&kt.vai_theo_mau.length?kt.vai_theo_mau:[{}]).map(v=>({mau_ao:v.mau_ao||'',vai_chinh:v.vai_chinh||'',vai_phoi:v.vai_phoi||'',phoi_o:v.phoi_o||'',g_chinh:v.g_chinh==null?'':String(v.g_chinh),g_phoi:v.g_phoi==null?'':String(v.g_phoi)}))};KT.msg=null;ve();};
+  const form=()=>{
+    const f=KT.f,box=mk('div','form');
+    const tr=(k,t,ph)=>{const i=mk('input');i.value=f[k]||'';if(ph)i.placeholder=ph;i.oninput=()=>{f[k]=i.value;};return nhan(t,i);};
+    box.append(mk('b','','Hồ sơ kỹ thuật '+f.ma_hang),tr('ten','Tên sản phẩm','Ví dụ: Áo polo dài tay phối màu'),tr('thu_muc_drive','Link thư mục rập, tài liệu (Drive)','https://drive.google.com/…'));
+    box.append(mk('div','sec','Vải theo màu áo'));
+    f.vai_theo_mau.forEach((r,i)=>{const h=mk('div','kt-dong');
+      const inp=(k,t,so)=>{const x=mk('input');x.value=r[k]||'';if(so)x.inputMode='decimal';x.oninput=()=>{r[k]=x.value;};return nhan(t,x);};
+      const s1=sel(vai,r.vai_chinh);s1.onchange=()=>{r.vai_chinh=s1.value;};const s2=sel(vai,r.vai_phoi);s2.onchange=()=>{r.vai_phoi=s2.value;};
+      const bx=mk('button','','×');bx.type='button';bx.title='Bỏ dòng';bx.onclick=()=>{f.vai_theo_mau.splice(i,1);if(!f.vai_theo_mau.length)f.vai_theo_mau.push({});ve();};
+      h.append(inp('mau_ao','Màu áo'),nhan('Vải chính',s1),inp('g_chinh','Định mức chính (g/áo)',1),nhan('Vải phối',s2),inp('phoi_o','Phối ở đâu'),inp('g_phoi','Định mức phối (g/áo)',1),bx);box.append(h);});
+    const bt=mk('button','','+ Thêm màu áo');bt.type='button';bt.onclick=()=>{f.vai_theo_mau.push({});ve();};box.append(bt);
+    const gc=mk('textarea');gc.value=f.ghi_chu||'';gc.oninput=()=>{f.ghi_chu=gc.value;};box.append(nhan('Ghi chú (nhảy size, in/thêu, lưu ý may…)',gc));
+    box.append(mk('div','m','Chưa có mã vải trong danh sách thì thêm ở 2. Vải, NPL. Lộ trình khâu riêng của mã (in, giặt trước hay sau cắt) sẽ thêm ở bước sau.'));
+    const w=mk('div','loc'),bL=mk('button','primary','Lưu hồ sơ');bL.type='button';
+    bL.onclick=async()=>{if(!S.ten){KT.msg={k:'err',t:'Ghi tên người thao tác trước.'};ve();return;}
+      try{const k=await goi('POST',Object.assign({action:'kt_luu',nguoi:S.ten},f));
+        if(k.status!==200||!k.body||!k.body.ok){KT.msg={k:'err',t:'Chưa lưu được: '+(k.body&&k.body.error||'máy chủ báo lỗi '+k.status)};ve();return;}
+        KT.msg={k:'ok',t:'Đã lưu hồ sơ '+f.ma_hang+'.'};KT.f=null;await taiPA(true);}
+      catch(e){KT.msg={k:'err',t:'Chưa lưu được ('+loiMang(e)+').'};ve();}};
+    const bH=mk('button','','Thôi');bH.type='button';bH.onclick=()=>{KT.f=null;ve();};w.append(bL,bH);box.append(w);return box;
+  };
   for(const m of ma){const kt=PA.data.kyThuat.find(k=>k.ma_hang===m),c=mk('div','card'),d=mk('div','d'),top=mk('div','top');
     top.append(mk('span','code',m+(kt&&kt.ten?' · '+kt.ten:'')),mk('span',kt?'ok':'amber',kt?'Có hồ sơ':'Chưa có hồ sơ'));d.append(top);
-    if(kt){d.append(mk('div','m','Rập, tài liệu: '+(kt.thu_muc_drive||'chưa có link')));
-      for(const v of (kt.vai_theo_mau||[]))d.append(mk('div','','Áo '+v.mau_ao+': vải chính '+v.vai_chinh+(v.vai_phoi?', phối '+v.vai_phoi+(v.phoi_o?' ('+v.phoi_o+')':''):'')+(v.g_chinh?' · định mức '+v.g_chinh+(v.g_phoi?' + '+v.g_phoi:'')+' g/áo':'')));
+    if(kt){if(kt.thu_muc_drive){const l=mk('div','m');if(/^https:\/\//i.test(kt.thu_muc_drive)){const a=document.createElement('a');a.href=kt.thu_muc_drive;a.target='_blank';a.rel='noopener';a.textContent='Mở thư mục rập, tài liệu';l.append(a);}else l.textContent='Rập, tài liệu: '+kt.thu_muc_drive;d.append(l);}
+      for(const v of (kt.vai_theo_mau||[]))d.append(mk('div','','Áo '+v.mau_ao+': vải chính '+(v.vai_chinh||'—')+(v.vai_phoi?', phối '+v.vai_phoi+(v.phoi_o?' ('+v.phoi_o+')':''):'')+(v.g_chinh?' · định mức '+v.g_chinh+(v.g_phoi?' + '+v.g_phoi:'')+' g/áo':'')));
       if(kt.ghi_chu)d.append(mk('div','m',kt.ghi_chu));}
-    d.append(mk('div','m','Lộ trình khâu: chưa khai (mặc định Cắt → In, thêu nếu có → May → QC → Giao).'));
+    const w=mk('div','loc'),b=mk('button',kt?'':'primary',kt?'Sửa hồ sơ':'+ Lập hồ sơ');b.type='button';b.onclick=()=>moForm(m,kt);w.append(b);d.append(w);
+    if(KT.f&&KT.f.ma_hang===m)d.append(form());
     c.append(d);body.append(c);}
 }
 /* 8. Chốt lô: chuỗi khâu từng lô, hao hụt cắt → kho đếm */
