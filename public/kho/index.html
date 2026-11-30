@@ -3856,6 +3856,16 @@ function renderSoat(){
 }
 /* ---------- Tiến độ đóng hàng: màn tổng quát, chỉ xem, làm cho vừa điện thoại. Dùng chung số với Soát đơn ---------- */
 const kenh3=(code,src)=>{let k=chuaKenh(code,src);if(!KENH_ORDER.includes(k))k=chuaKenh(code,'');return KENH_ORDER.includes(k)?k:'Khác, chưa rõ';};
+/* Số hàng hoàn cho màn Tiến độ: tình trạng kiện + sổ nhập hàng hoàn; tải lại tối đa 2 phút một lần */
+const TH={marks:null,entries:null,at:0,err:'',busy:false};
+async function tienHoanTai(){
+  if(TH.busy||(TH.at&&Date.now()-TH.at<120000)||!canStore())return;
+  TH.busy=true;
+  try{const [m,e]=await Promise.all([hoanMarksLoad(),nhapLoad()]);TH.marks=m||{};TH.entries=e||[];TH.err='';}
+  catch(x){TH.err=x.message||x.name;}
+  finally{TH.at=Date.now();TH.busy=false;}
+  if(S.view==='tien')renderTien();
+}
 function renderTien(){
   const el=$('tienBody');if(!el)return;
   const day=SOAT.day;$('tDay').value=day;el.textContent='';
@@ -3906,7 +3916,24 @@ function renderTien(){
   line('Lấy hàng lệch (kho lấy mã khác đơn)',LECH.err?'?':lech,lech>0||!!LECH.err);
   line('Đơn đóng thiếu hàng',thieu,thieu>0);
   line('Đơn có quét sai mã',sai,sai>0);
-  /* 4. đơn chưa đóng theo lý do */
+  /* 4. hàng hoàn trong ngày (anh Tùng 30/11/2026): kiện về, tình trạng, nhập kho, còn chờ nhập */
+  tienHoanTai();
+  el.append(mk('h3','tsec','Hàng hoàn trong ngày'));
+  if(!TH.marks){el.append(mk('div','hint',TH.err?'Chưa tải được hàng hoàn ('+TH.err+').':canStore()?'Đang tải hàng hoàn…':'Máy này chưa mở thư mục video hoặc chưa đăng nhập nên chưa xem được hàng hoàn.'));}
+  else{
+    const ve=Object.values(TH.marks).filter(m=>m&&m.state&&m.at&&dayStr(new Date(m.at))===day);
+    const huyLai=ve.filter(m=>/^Đơn hủy/.test(m.note||'')).length;
+    line('Kiện hoàn ghi về / cập nhật trong ngày',ve.length);
+    if(huyLai)line('Trong đó gói đơn hủy lấy lại',huyLai);
+    for(const [val,label] of HOAN_STATES.filter(z=>['dung','thieu','loi','sai','khongvideo'].includes(z[0]))){const n=ve.filter(m=>m.state===val).length;if(n)line('· '+(val==='khongvideo'?'Đã về, chưa chọn tình trạng':label),n,val!=='dung');}
+    const en=(TH.entries||[]).filter(e=>dayStr(new Date(e.at))===day),nh=en.filter(e=>e.kind==='nhap'),bo=en.filter(e=>e.kind==='bo');
+    const cai=xs=>xs.reduce((s,e)=>s+(+e.qty||0),0);
+    line('Đã nhập kho trong ngày',cai(nh)+' cái · '+new Set(nh.map(e=>e.sku)).size+' mã · '+nh.length+' lượt');
+    if(bo.length)line('Không nhập (hỏng, mất) trong ngày',cai(bo)+' cái',true);
+    const rows=nhapRows(TH.marks,TH.entries||[]),thieu=rows.filter(r=>r.thieu>0);
+    line('Còn chờ nhập kho (mọi kiện đã về)',thieu.reduce((s,r)=>s+r.thieu,0)+' cái · '+thieu.length+' mã',thieu.length>0);
+  }
+  /* 5. đơn chưa đóng theo lý do */
   if(open.length){
     el.append(mk('h3','tsec','Đơn chưa đóng theo lý do'));
     for(const [why,xs] of chuaGroups(open)){
