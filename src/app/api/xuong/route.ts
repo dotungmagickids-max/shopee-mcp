@@ -46,6 +46,7 @@ export async function GET(request: Request) {
   if (sp.get("vai")) return docVai();
   if (sp.get("ht")) return docHanhTrinh(Number(sp.get("lo")) || null);
   if (sp.get("kho")) return docKho();
+  if (sp.get("ghichu")) return docGhiChu();
   if (sp.get("tq")) return docTongQuan();
   if (sp.get("lenh")) return docLenh(Number(sp.get("id")) || 0);
   if (sp.get("anh")) return docAnh(docMaAnh(sp.get("anh")));
@@ -104,6 +105,7 @@ export async function POST(request: Request) {
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
   if (action === "kt_luu") return luuKyThuat(body);
+  if (action === "ghichu_them" || action === "ghichu_xoa" || action === "lo_chot") return ghiChuDon(action, body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
   if (typeof action === "string" && action.startsWith("vai_")) return ghiVai(action, body);
   if (action === "lich_luu" || action === "ct_xac_nhan") return ghiLenh(action, body);
@@ -212,7 +214,7 @@ async function xoaPhieu(body: unknown): Promise<Response> {
 // ---------- Phương án cắt (Sprint 2; bảng sx_phuong_an, migration 0064 ở repo sao lưu) ----------
 
 const loiPa = (viec: string, error: { code?: string | null; message?: string | null }): Response => {
-  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh|sx_lich|sx_chung_tu|mk_sx_tong_quan|mk_sx_lenh|mk_sx_canh_bao|sx_npl|sx_cay_vai|sx_kho_|sx_kiem_ke|sx_ton_|mk_sx_kho_|mk_sx_kiem_ke_|mk_sx_cay_vai|mk_sx_npl/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
+  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh|sx_lich|sx_chung_tu|mk_sx_tong_quan|mk_sx_lenh|mk_sx_canh_bao|sx_npl|sx_cay_vai|sx_kho_|sx_kiem_ke|sx_ton_|mk_sx_kho_|mk_sx_kiem_ke_|mk_sx_cay_vai|mk_sx_npl|sx_ghi_chu|mk_sx_ghi_chu|mk_sx_lo_chot/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
     return json({ error: "Máy chủ chưa bật phần phương án cắt", chuaBat: true }, 501);
   }
   if (error.code === "P0001") return json({ error: error.message }, 400);
@@ -253,6 +255,54 @@ async function docPhuongAn(): Promise<Response> {
 }
 
 /** { action: "kt_luu", ma_hang, ten?, thu_muc_drive?, vai_theo_mau?: [{ mau_ao, vai_chinh, vai_phoi, phoi_o, g_chinh, g_phoi }], ghi_chu?, nguoi } */
+// ---------- Chốt xong lô, ghi chú đơn hàng (migration 0073 ở repo sao lưu) ----------
+
+async function docGhiChu(): Promise<Response> {
+  try {
+    const { data, error } = await db().rpc("mk_sx_ghi_chu_list", { p_agent: "trang_xuong" });
+    if (error) return loiPa("đọc ghi chú", error);
+    return json({ ghiChu: data ?? [] });
+  } catch (err) {
+    console.error("[xuong] đọc ghi chú lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được ghi chú, thử lại sau ít phút" }, 502);
+  }
+}
+
+/**
+ *   { action: "ghichu_them", phieu_dat_id?, lo_id?, noi_dung, nguoi } · { action: "ghichu_xoa", id, nguoi }
+ *   { action: "lo_chot", lo_id, dong: true | false, ly_do, nguoi }   → chốt xong lô (không giao thêm) / mở lại
+ */
+async function ghiChuDon(action: string, body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  const id = (v: unknown) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  const chu = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const goiHam = async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await db().rpc(fn, { p_agent: "trang_xuong", ...args });
+    return error ? loiPa(fn, error) : json({ ok: true, data });
+  };
+  try {
+    if (action === "ghichu_them") {
+      const nd = chu(b.noi_dung, 1000);
+      if (!nd) return json({ error: "Ghi chú trống" }, 400);
+      if (!id(b.phieu_dat_id) && !id(b.lo_id)) return json({ error: "Thiếu đơn hoặc lô" }, 400);
+      return goiHam("mk_sx_ghi_chu_them", { p_phieu_dat_id: id(b.phieu_dat_id), p_lo_id: id(b.lo_id), p_noi_dung: nd, p_nguoi: nguoi });
+    }
+    if (action === "ghichu_xoa") {
+      if (!id(b.id)) return json({ error: "Thiếu ghi chú cần xóa" }, 400);
+      return goiHam("mk_sx_ghi_chu_xoa", { p_id: id(b.id), p_nguoi: nguoi });
+    }
+    const lyDo = chu(b.ly_do, 300);
+    if (!id(b.lo_id) || typeof b.dong !== "boolean") return json({ error: "Thiếu lô hoặc thao tác" }, 400);
+    if (!lyDo || lyDo.length < 3) return json({ error: "Ghi lý do (ví dụ: hàng lỗi, hao hụt, không giao được)" }, 400);
+    return goiHam("mk_sx_lo_chot", { p_lo_id: id(b.lo_id), p_dong: b.dong, p_ly_do: lyDo, p_nguoi: nguoi });
+  } catch (err) {
+    console.error("[xuong] ghi chú / chốt lô lỗi:", err);
+    return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
+  }
+}
+
 async function luuKyThuat(body: unknown): Promise<Response> {
   const b = (body ?? {}) as Record<string, unknown>;
   const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
