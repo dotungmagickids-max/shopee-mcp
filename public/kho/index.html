@@ -1716,6 +1716,7 @@ async function api(params,timeout){
     if(params.sochieu)return {tu:{khoa:params.tu,at:Date.parse('2026-11-29T14:41:00Z')},den:{khoa:params.den,at:Date.now()},so_ma:480,khong_so:230,chups:[{khoa:'2026-12-01T05:30',at:Date.now()-3600e3},{khoa:'2026-11-30T23:30',at:Date.now()-7*3600e3}],
       rows:[{sku:'QD26001DEN170',kiem:'da_chuan_hoa',so_doi:-2,xuat:-2,nhap:0,khac:0,pk_doi:-5,chenh:3,so_nay:18,pk_nay:15},{sku:'ADT26001DO160',kiem:'chua_kiem',so_doi:15,xuat:0,nhap:15,khac:0,pk_doi:0,chenh:15,so_nay:15,pk_nay:0},{sku:'ADT24005DEN160',kiem:'chua_kiem',so_doi:-1,xuat:-1,nhap:0,khac:0,pk_doi:0,chenh:-1,so_nay:38,pk_nay:39}],
       lech_nay:params.den==='nay'?[{sku:'QD26001DEN170',so:18,pk:15,chenh:3}]:null};
+    if(params.hoanpk)return {theoSku:{QD26001BE160:1}};
     if(params.veds)return {phieu:MOCKVE.phieu,lo:MOCKVE.lo};
     if(params.nhapquet)return {rows:MOCKCK.so};
     if(params.kiemke)return {entries:(MOCKCK.kiem[params.kiemke]||[]).slice()};
@@ -4816,7 +4817,7 @@ async function ckOpen(){
   $('ckInfo').textContent='Đang tải sổ kho và số đã đếm…';
   try{
     const [k,c,s,t]=await Promise.all([api({kiemke:$('ckDot').value},20000),api({chotcho:1},20000),CK.so?null:api({sokho:1},30000),CK.ton?null:api({tonpancake:1},90000)]);
-    CK.entries=k.entries||[];CK.cho=c.rows||[];
+    CK.entries=k.entries||[];CK.cho=c.rows||[];try{const hp=await api({hoanpk:1},20000);CK.hoanPk=hp&&hp.theoSku||{};}catch(e){}
     if(s&&s.rows)CK.so=new Map(s.rows.map(r=>[r.sku,r]));
     if(t&&t.stock)CK.ton=new Map(t.stock.map(x=>[norm(x[0]),{qty:+x[1]||0,ma:norm(x[3])||maCua(norm(x[0]))}]));
     CK.dem=new Map();for(const e of CK.entries)CK.dem.set(e.sku,(CK.dem.get(e.sku)||0)+e.qty);
@@ -4829,7 +4830,8 @@ function ckPhanLoai(ma){
   const set=new Set();if(CK.ton)for(const [sku,v] of CK.ton)if(v.ma===ma)set.add(sku);if(CK.so)for(const sku of CK.so.keys())if(maCua(sku)===ma)set.add(sku);for(const sku of CK.dem.keys())if(maCua(sku)===ma)set.add(sku);
   return [...set].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
 }
-const ckHienTai=sku=>{const s=CK.so&&CK.so.get(sku);if(s&&s.kiem==='da_chuan_hoa'&&s.ton!=null)return s.ton;const t=CK.ton&&CK.ton.get(sku);return t?t.qty:(s&&s.ton!=null?s.ton:0);};
+/* số hiện tại: mã đã kiểm theo sổ; chưa kiểm theo Pancake + hàng hoàn kho đã nhập mà chưa lên Pancake (anh Tùng 30/11/2026) */
+const ckHienTai=sku=>{const s=CK.so&&CK.so.get(sku);if(s&&s.kiem==='da_chuan_hoa'&&s.ton!=null)return s.ton;const t=CK.ton&&CK.ton.get(sku),h=(CK.hoanPk&&CK.hoanPk[sku])||0;return (t?t.qty:(s&&s.ton!=null?s.ton:0))+h;};
 function ckVe(){
   const box=$('ckMau');box.textContent='';
   if(CK.ma){
