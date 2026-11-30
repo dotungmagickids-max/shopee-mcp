@@ -13,6 +13,7 @@ import { docBan, docCauHinh, kiemPhuongAn, soCatTheoO } from "@/lib/phuong-an-da
 import type { KetQuaPhuongAn } from "@/lib/phuong-an-cat";
 import { CHUA_BAT_PHIEU, chuaCoBang, docPhieu, soTiep, trungSo, type PhieuDaLuu, type PhieuGui } from "@/lib/xuong-phieu";
 import { docKyThuat } from "@/lib/ky-thuat";
+import { docOptitex } from "@/lib/optitex";
 import { LOAI_PHIEU_GHI, docCayNhap, docDem, docDongKho, docNpl, type LoaiPhieu } from "@/lib/kho-npl";
 
 export const runtime = "nodejs";
@@ -47,6 +48,8 @@ export async function GET(request: Request) {
   if (sp.get("ht")) return docHanhTrinh(Number(sp.get("lo")) || null);
   if (sp.get("kho")) return docKho();
   if (sp.get("ghichu")) return docGhiChu();
+  if (sp.get("tep")) return docTep(sp.get("ma"));
+  if (sp.get("tep_tai")) return taiTep(Number(sp.get("tep_tai")) || 0);
   if (sp.get("tq")) return docTongQuan();
   if (sp.get("lenh")) return docLenh(Number(sp.get("id")) || 0);
   if (sp.get("anh")) return docAnh(docMaAnh(sp.get("anh")));
@@ -105,6 +108,7 @@ export async function POST(request: Request) {
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
   if (action === "kt_luu") return luuKyThuat(body);
+  if (action === "tep_luu" || action === "tep_huy") return ghiTep(action, body);
   if (action === "ghichu_them" || action === "ghichu_xoa" || action === "lo_chot") return ghiChuDon(action, body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
   if (typeof action === "string" && action.startsWith("vai_")) return ghiVai(action, body);
@@ -214,7 +218,7 @@ async function xoaPhieu(body: unknown): Promise<Response> {
 // ---------- Phương án cắt (Sprint 2; bảng sx_phuong_an, migration 0064 ở repo sao lưu) ----------
 
 const loiPa = (viec: string, error: { code?: string | null; message?: string | null }): Response => {
-  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh|sx_lich|sx_chung_tu|mk_sx_tong_quan|mk_sx_lenh|mk_sx_canh_bao|sx_npl|sx_cay_vai|sx_kho_|sx_kiem_ke|sx_ton_|mk_sx_kho_|mk_sx_kiem_ke_|mk_sx_cay_vai|mk_sx_npl|sx_ghi_chu|mk_sx_ghi_chu|mk_sx_lo_chot/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
+  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh|sx_lich|sx_chung_tu|mk_sx_tong_quan|mk_sx_lenh|mk_sx_canh_bao|sx_npl|sx_cay_vai|sx_kho_|sx_kiem_ke|sx_ton_|mk_sx_kho_|mk_sx_kiem_ke_|mk_sx_cay_vai|mk_sx_npl|sx_ghi_chu|mk_sx_ghi_chu|mk_sx_lo_chot|sx_tep_ky_thuat|mk_sx_tep_/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
     return json({ error: "Máy chủ chưa bật phần phương án cắt", chuaBat: true }, 501);
   }
   if (error.code === "P0001") return json({ error: error.message }, 400);
@@ -299,6 +303,73 @@ async function ghiChuDon(action: string, body: unknown): Promise<Response> {
     return goiHam("mk_sx_lo_chot", { p_lo_id: id(b.lo_id), p_dong: b.dong, p_ly_do: lyDo, p_nguoi: nguoi });
   } catch (err) {
     console.error("[xuong] ghi chú / chốt lô lỗi:", err);
+    return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
+  }
+}
+
+// ---------- Tệp kỹ thuật theo mã: rập .PDS, sơ đồ cắt .MRK, tài liệu (migration 0075 ở repo sao lưu) ----------
+
+const DUOI_TEP = /\.(pds|mrk|dxf|plt|pdf|jpe?g|png|webp|xlsx?|docx?)$/i;
+const TEP_TOI_DA = 3_000_000;
+
+async function docTep(ma: string | null): Promise<Response> {
+  try {
+    const m = ma && /^[A-Za-z]{2,4}[0-9]{5}$/.test(ma.trim()) ? ma.trim().toUpperCase() : null;
+    const { data, error } = await db().rpc("mk_sx_tep_list", { p_agent: "trang_xuong", p_ma_hang: m });
+    if (error) return loiPa("đọc tệp kỹ thuật", error);
+    return json({ tep: data ?? [] });
+  } catch (err) {
+    console.error("[xuong] đọc tệp lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được tệp, thử lại sau ít phút" }, 502);
+  }
+}
+
+/** Nội dung một tệp (base64) để trang tự tạo file tải về (trang gửi mã truy cập bằng header nên không dùng link thường). */
+async function taiTep(id: number): Promise<Response> {
+  if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Thiếu tệp" }, 400);
+  try {
+    const { data, error } = await db().rpc("mk_sx_tep_doc", { p_agent: "trang_xuong", p_id: id });
+    if (error) return loiPa("đọc tệp", error);
+    return json(data ?? {});
+  } catch (err) {
+    console.error("[xuong] tải tệp lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được tệp, thử lại sau ít phút" }, 502);
+  }
+}
+
+/**
+ *   { action: "tep_luu", ma_hang, ten_file, noi_dung_b64, nguoi } → lưu tệp (tối đa 3 MB); .PDS/.MRK tự đọc số Optitex
+ *   { action: "tep_huy", id, nguoi }
+ */
+async function ghiTep(action: string, body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  try {
+    if (action === "tep_huy") {
+      const id = Number(b.id);
+      if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Thiếu tệp cần xóa" }, 400);
+      const { error } = await db().rpc("mk_sx_tep_huy", { p_agent: "trang_xuong", p_id: id, p_nguoi: nguoi });
+      return error ? loiPa("xóa tệp", error) : json({ ok: true });
+    }
+    const ma = typeof b.ma_hang === "string" ? b.ma_hang.replace(/\s/g, "").toUpperCase() : "";
+    if (!/^[A-Z]{2,4}[0-9]{5}$/.test(ma)) return json({ error: "Mã hàng không hợp lệ" }, 400);
+    const ten = typeof b.ten_file === "string" ? b.ten_file.replace(/[\/\u0000-\u001f]/g, "_").trim().slice(0, 200) : "";
+    if (!ten || !DUOI_TEP.test(ten)) return json({ error: "Chỉ nhận file rập .PDS, sơ đồ .MRK, .DXF, .PLT, PDF, ảnh, Excel, Word" }, 400);
+    if (typeof b.noi_dung_b64 !== "string" || !b.noi_dung_b64) return json({ error: "File trống" }, 400);
+    const buf = Buffer.from(b.noi_dung_b64, "base64");
+    if (!buf.length) return json({ error: "File trống" }, 400);
+    if (buf.length > TEP_TOI_DA) return json({ error: "File quá 3 MB" }, 400);
+    const loai = /\.pds$/i.test(ten) ? "rap" : /\.mrk$/i.test(ten) ? "so_do" : "tai_lieu";
+    const thongTin = loai === "tai_lieu" ? null : docOptitex(new Uint8Array(buf), ten);
+    const { data, error } = await db().rpc("mk_sx_tep_luu", {
+      p_agent: "trang_xuong", p_ma_hang: ma, p_loai: loai, p_ten_file: ten, p_kieu: typeof b.kieu === "string" ? b.kieu.slice(0, 100) : null,
+      p_noi_dung_b64: buf.toString("base64"), p_sha256: createHash("sha256").update(buf).digest("hex"), p_thong_tin: thongTin, p_nguoi: nguoi,
+    });
+    if (error) return loiPa("lưu tệp", error);
+    return json({ ok: true, data });
+  } catch (err) {
+    console.error("[xuong] lưu tệp lỗi:", err);
     return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
   }
 }

@@ -246,6 +246,12 @@ tbody tr:hover td{background:#fcfcfd}
 .gc-dong.he-thong span:nth-child(2){color:#05603a;font-weight:600}
 .gc-dong button{padding:2px 8px;min-height:0;font-size:12px}
 .gc-dem{font-size:12px;color:#475467;background:#f2f4f7;border-radius:999px;padding:0 7px;margin-left:auto;margin-right:6px}
+.khoi-tep{margin-top:10px;border-top:1px solid var(--line);padding-top:4px}
+.tep-dong{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px dashed #eaecf0}
+.tep-dong>div:first-child{min-width:0}.tep-dong .loc{flex:none;margin:0}
+.tep-tom{font-size:12.5px;color:#344054;margin-top:3px}
+.nut-tai{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:8px 14px;border:1px dashed var(--accent);border-radius:10px;color:var(--accent);font-weight:600;font-size:13.5px;cursor:pointer;background:#f6fef9}
+@media(max-width:600px){.tep-dong{flex-direction:column}}
 .cho-lam{background:#f9fafb;border:1px dashed #d0d5dd;border-radius:12px;padding:14px;color:#475467;font-size:14px}
 .xem-them{width:100%;background:#fff;border:1px dashed #d0d5dd;font-size:13px;padding:8px}
 /* Gantt */
@@ -589,6 +595,7 @@ async function goi(method,body,query){
     if(query==='vai'||(body&&/^vai_/.test(body.action||'')))return mockVai(method,body);
     if(query==='tq'||query==='lenh'||(body&&/^(lich_luu|ct_xac_nhan)$/.test(body.action||'')))return mockLenh(method,body,query);
     if(query==='htall')return mockHTAll();
+    if(query==='tep'||String(query||'').startsWith('tep_tai=')||(body&&/^tep_/.test(body.action||'')))return mockTep(method,body,query);
     if(query==='ghichu'||(body&&/^(ghichu_|lo_chot)/.test(body.action||'')))return mockGhiChu(method,body);
     if(body&&body.action==='kt_luu'){if(!MOCK.pa)mockPA('GET');const k=JSON.parse(JSON.stringify(body));delete k.action;delete k.nguoi;const i=MOCK.pa.kyThuat.findIndex(x=>x.ma_hang===k.ma_hang);if(i>=0)MOCK.pa.kyThuat[i]=k;else MOCK.pa.kyThuat.push(k);return {status:200,body:{ok:true}};}
     if(query==='kho'||(body&&/^(kho_|kk_)/.test(body.action||'')))return mockKho(method,body);
@@ -599,7 +606,7 @@ async function goi(method,body,query){
   }
   const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),25000);
   try{
-    const r=await fetch(API+(query?'?'+(query==='htall'?'ht':query)+'=1'+(query==='ht'&&GC.lo?'&lo='+GC.lo:'')+(query==='lenh'&&LN.id?'&id='+LN.id:''):''),{method,cache:'no-store',signal:ctl.signal,
+    const r=await fetch(API+(query?'?'+(query.includes('=')?query:(query==='htall'?'ht':query)+'=1')+(query==='ht'&&GC.lo?'&lo='+GC.lo:'')+(query==='lenh'&&LN.id?'&id='+LN.id:''):''),{method,cache:'no-store',signal:ctl.signal,
       headers:Object.assign({'x-mk-key':S.key},body?{'content-type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});
     let j=null;try{j=await r.json();}catch(e){}
     return {status:r.status,body:j||{}};
@@ -2239,10 +2246,79 @@ function mockHTAll(){const ht=[];const luu=GC.lo;for(const L of MOCK.los){GC.lo=
 const tenLoHT=h=>h.ma_hang+' · '+tenLo(h.lo);
 /* Hồ sơ kỹ thuật: đầu vào của phương án cắt */
 const KT={f:null,msg:null};
+/* ---------- tệp kỹ thuật theo mã: rập .PDS, sơ đồ cắt .MRK, tài liệu ---------- */
+const TP={data:null,busy:false,dang:null,msg:null};
+const TEN_LOAI_TEP={rap:'Rập',so_do:'Sơ đồ cắt',tai_lieu:'Tài liệu'};
+async function taiTepDs(buoc){
+  if(TP.busy||(TP.data&&!buoc))return;TP.busy=true;
+  try{const r=await goi('GET',null,'tep');TP.data=r.status===200?(r.body.tep||[]):(TP.data||[]);}catch(e){TP.data=TP.data||[];}
+  TP.busy=false;if(S.tab==='kt')ve();
+}
+const bo_dau=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toUpperCase().replace(/\s+/g,'');
+function tomTatTep(t){
+  const i=t.thong_tin;if(!i)return '';
+  if(i.loai==='rap')return 'Cỡ '+i.co.map(c=>c.ten+(c.dien_tich_m2!=null?' ('+String(c.dien_tich_m2).replace('.',',')+' m²)':'')).join(', ')+(i.co_goc?' · cỡ gốc '+i.co_goc:'')+' · '+i.chi_tiet.length+' chi tiết: '+i.chi_tiet.map(c=>c.ten+(c.vai?' ['+c.vai+']':'')).join(', ');
+  if(i.loai==='so_do')return (i.mau_tu_ten?'Màu '+i.mau_tu_ten+' · ':'')+'khổ '+num(i.kho_cm)+' cm · dài '+String(Math.round(i.dai_cm)/100).replace('.',',')+' m · tỉ lệ '+Object.entries(i.ty_le).map(([k,v])=>k+':'+v).join(' ')+' = '+i.so_ao_mot_lop+' sp/lớp'+(i.hieu_suat_pct!=null?' · hiệu suất '+String(i.hieu_suat_pct).replace('.',',')+'%':'');
+  return '';
+}
+async function taiLenTep(ma,files){
+  if(!S.ten){TP.msg={k:'err',t:'Ghi tên người thao tác trước.'};ve();return;}
+  TP.dang=ma;TP.msg=null;ve();let ok=0;const loi=[];
+  for(const fl of files){
+    if(fl.size>3000000){loi.push(fl.name+': quá 3 MB');continue;}
+    const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(fl);});
+    try{const k=await goi('POST',{action:'tep_luu',nguoi:S.ten,ma_hang:ma,ten_file:fl.name,kieu:fl.type||null,noi_dung_b64:b64});
+      if(k.status===200&&k.body&&k.body.ok){ok++;if(k.body.data&&k.body.data.da_co)loi.push(fl.name+': đã có từ trước');}else loi.push(fl.name+': '+(k.body&&k.body.error||'lỗi '+k.status));}
+    catch(e){loi.push(fl.name+': '+loiMang(e));}
+  }
+  TP.dang=null;TP.msg={k:loi.length?'err':'ok',t:'Đã tải lên '+ok+' tệp.'+(loi.length?' '+loi.join('; '):'')};await taiTepDs(true);
+}
+async function taiVeTep(t){
+  try{const k=await goi('GET',null,'tep_tai='+t.id);if(k.status!==200||!k.body.noi_dung_b64){alert('Chưa tải được: '+(k.body&&k.body.error||k.status));return;}
+    const bin=atob(k.body.noi_dung_b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+    const url=URL.createObjectURL(new Blob([u],{type:k.body.kieu||'application/octet-stream'})),a=document.createElement('a');a.href=url;a.download=k.body.ten_file||'tep';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
+  catch(e){alert('Chưa tải được ('+loiMang(e)+').');}
+}
+/* sơ đồ cắt → một bàn trong phương án cắt mới của phiếu đặt cùng mã */
+function soDoThanhBan(ma,t){
+  const i=t.thong_tin,ds=PA.data.phieu.filter(p=>p.ma===ma);
+  if(!ds.length){alert('Mã '+ma+' chưa có phiếu đặt nào.');return;}
+  const p=ds.find(x=>x.trangThai==='cho_cat')||ds.slice().sort((a,b)=>b.id-a.id)[0];
+  const maus=[...new Set(p.dat.map(d=>d.mau))],mau=maus.find(m=>bo_dau(m)===bo_dau(i.mau_tu_ten))||maus.find(m=>bo_dau(m).startsWith(bo_dau(i.mau_tu_ten||'?')))||i.mau_tu_ten||maus[0]||'';
+  const daCo=PA.data.phuongAn.filter(x=>x.phieu_dat_id===p.id);
+  PA.phieu=p.id;PA.kq=null;PA.msg={k:'ok',t:'Đã điền bàn từ sơ đồ '+t.ten_file+': tỉ lệ, dài sơ đồ '+String(Math.round(i.dai_cm)/100).replace('.',',')+' m. Nhập số lớp rồi bấm Kiểm.'};
+  PA.sua={ten:'PA'+(new Set(daCo.map(x=>x.ten)).size+1),ban:[{mau,ten:'A',tyLe:Object.assign({},i.ty_le),soLop:'',daiChinh:String(Math.round(i.dai_cm)/100),daiPhoi:''}],ghiChu:'Bàn A từ sơ đồ '+t.ten_file+(i.kho_cm?' (khổ '+i.kho_cm+' cm, hiệu suất '+i.hieu_suat_pct+'%)':'')};
+  doiTab('pa');scrollTo(0,document.body.scrollHeight);
+}
+function khoiTep(ma){
+  const w=mk('div','khoi-tep'),ds=(TP.data||[]).filter(t=>t.ma_hang===ma);
+  w.append(mk('div','sec','Tệp rập, sơ đồ cắt ('+ds.length+')'));
+  for(const t of ds){const r=mk('div','tep-dong'),tt=mk('div');
+    tt.append(mk('b','',TEN_LOAI_TEP[t.loai]+' · '+t.ten_file),mk('div','m',Math.max(1,Math.round(t.kich_thuoc/1024))+' KB · '+t.nguoi+' · '+day(String(t.ghi_luc).slice(0,10),true)));
+    const tom=tomTatTep(t);if(tom)tt.append(mk('div','tep-tom',tom));
+    const nut=mk('div','loc'),bT=mk('button','','Tải về');bT.type='button';bT.onclick=()=>taiVeTep(t);nut.append(bT);
+    if(t.loai==='so_do'&&t.thong_tin&&t.thong_tin.so_ao_mot_lop){const bB=mk('button','primary','Dùng làm bàn cắt');bB.type='button';bB.onclick=()=>soDoThanhBan(ma,t);nut.append(bB);}
+    const bX=mk('button','','Xóa');bX.type='button';bX.onclick=async()=>{if(!confirm('Xóa tệp '+t.ten_file+'?'))return;const k=await goi('POST',{action:'tep_huy',id:t.id,nguoi:S.ten||'khong_ro'});if(k.status!==200)alert(k.body&&k.body.error||'Chưa xóa được');await taiTepDs(true);};nut.append(bX);
+    r.append(tt,nut);w.append(r);}
+  const lb=mk('label','nut-tai'),inp=mk('input');inp.type='file';inp.multiple=true;inp.accept='.pds,.mrk,.dxf,.plt,.pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx,.doc,.docx';inp.hidden=true;
+  inp.onchange=()=>{if(inp.files&&inp.files.length)taiLenTep(ma,[...inp.files]);};
+  lb.append(inp,document.createTextNode(TP.dang===ma?'Đang tải lên…':'⬆ Tải file rập (.PDS), sơ đồ (.MRK), PDF, ảnh lên'));w.append(lb);
+  return w;
+}
+function mockTep(method,b,query){
+  MOCK.tep=MOCK.tep||{ds:[],id:1};const T=MOCK.tep;
+  if(method==='GET'&&String(query).startsWith('tep_tai=')){const t=T.ds.find(x=>x.id===Number(String(query).split('=')[1]));return t?{status:200,body:{ten_file:t.ten_file,kieu:t.kieu,noi_dung_b64:t.b64}}:{status:400,body:{error:'Không có tệp'}};}
+  if(method==='GET')return {status:200,body:{tep:T.ds.filter(t=>!t.huy).map(t=>Object.assign({},t,{b64:undefined}))}};
+  if(b.action==='tep_huy'){const t=T.ds.find(x=>x.id===b.id);if(t)t.huy=true;return {status:200,body:{ok:true}};}
+  const loai=/\.pds$/i.test(b.ten_file)?'rap':/\.mrk$/i.test(b.ten_file)?'so_do':'tai_lieu';
+  T.ds.unshift({id:T.id++,ma_hang:b.ma_hang,loai,ten_file:b.ten_file,kieu:b.kieu,kich_thuoc:Math.round(b.noi_dung_b64.length*0.75),nguoi:b.nguoi,ghi_luc:new Date().toISOString(),thong_tin:null,b64:b.noi_dung_b64});
+  return {status:200,body:{ok:true,data:{da_co:false}}};
+}
 function veKT(body){
-  taiPA();taiVai();
+  taiPA();taiVai();taiTepDs();
   if(PA.err){body.append(mk('div','msg err',PA.err));return;}
   if(!PA.data){body.append(mk('div','m','Đang đọc hồ sơ kỹ thuật…'));return;}
+  if(TP.msg)body.append(mk('div','msg '+TP.msg.k,TP.msg.t));
   body.append(mk('div','note','Hồ sơ kỹ thuật là đầu vào của phương án cắt: rập, tài liệu, vải chính và phối theo màu áo, định mức g/áo. Định mức dùng để tính nhu cầu vải.'));
   const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
   if(KT.msg)body.append(mk('div','msg '+KT.msg.k,KT.msg.t));
@@ -2280,6 +2356,7 @@ function veKT(body){
       if(kt.ghi_chu)d.append(mk('div','m',kt.ghi_chu));}
     const w=mk('div','loc'),b=mk('button',kt?'':'primary',kt?'Sửa hồ sơ':'+ Lập hồ sơ');b.type='button';b.onclick=()=>moForm(m,kt);w.append(b);d.append(w);
     if(KT.f&&KT.f.ma_hang===m)d.append(form());
+    d.append(khoiTep(m));
     c.append(d);body.append(c);}
 }
 /* 8. Chốt lô: chuỗi khâu từng lô, hao hụt cắt → kho đếm */
