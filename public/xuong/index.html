@@ -1679,7 +1679,8 @@ function veGC(d,body){
     const tenDi=buoc==='in'?'in, thêu':'may (gia công)';
     body.append(dauNX('xuat','Xuất đi '+tenDi,'Phiếu giao: số điền sẵn từ đầu ra khâu trước, sửa theo số thực giao. Đã giao '+num(dsGC.reduce((a,g)=>a+g.dong.reduce((b,x)=>b+x.so_giao,0),0))+' cái, '+dsGC.length+' lần.'));
     const h1=mk('div','loc');n(buoc==='in'?'+ Phiếu giao in, thêu':'+ Phiếu giao may',()=>({loai:'giao',cong_doan:cdBuoc[0],don_vi:'',ngay_giao:homNay(),hen_tra:'',dong:cat.map(x=>({mau:x.mau,size:x.size,so:buoc==='gc'&&Object.keys(inDat).length?tuMap(inDat,x):String(x.so_cat)}))}),h1);
-    {const L=d.los.find(x=>x.id===GC.lo);body.append(nutPhieu(buoc==='in'?'Làm phiếu đặt in, thêu gửi xưởng in (in, PDF)':'Làm phiếu giao may gửi tổ may (in, PDF)',buoc==='in'?'in':'may',buoc,L));}
+    {const L0=d.los.find(x=>x.id===GC.lo)||{},sz=[...new Set(cat.map(x=>x.size||''))].sort((a,b)=>Number(a)-Number(b)),ms=[...new Set(cat.map(x=>x.mau))];
+     const L={ma:L0.ma||h.ma_hang,lo:L0.lo||h.lo,maTran:cat.length?{sizes:sz,hang:ms.map(m=>({mau:m,o:sz.map(z=>{const r=cat.find(x=>x.mau===m&&(x.size||'')===z);return r?r.so_cat:null;})}))}:null};body.append(nutPhieu(buoc==='in'?'Làm phiếu đặt in, thêu gửi xưởng in (in, PDF)':'Làm phiếu giao may gửi tổ may (in, PDF)',buoc==='in'?'in':'may',buoc,L));}
     body.append(h1);formO('giao');
     /* NHẬP: hàng về từ đơn vị in, thêu hoặc may */
     body.append(dauNX('nhap','Nhập hàng '+(buoc==='in'?'in, thêu':'may')+' về','Ghi từng lần về theo phiếu giao: số nhận (gồm cả lỗi) và số lỗi.'));
