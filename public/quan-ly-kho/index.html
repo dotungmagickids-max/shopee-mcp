@@ -202,6 +202,7 @@ const MOCK={
   get sv(){return LS.get('mkKhoThuSv',{});},
   get(p){
     if(p.danhmuc)return {codes:['1893-10','ADT25002TRANG170','2001-05','QD26036DEN150','9999-01'],pairs:[['1893-10','ADT25002TRANG170'],['2001-05','QD26036DEN150']]};
+    if(p.hoanpk)return {theoSku:{ADT25002XANHTHAN150:2}};
     if(p.tonpancake)return {at:Date.now(),stock:[['ADT25002TRANG170',5,'Áo dài tay phối kẻ ADT25002','ADT25002',0],['ADT25002XANHTHAN150',0,'Áo dài tay phối kẻ ADT25002','ADT25002',4],['QD26036DEN150',12,'QD26036','QD26036',2],['QD26036GHI140',-1,'QD26036','QD26036',0],['BD26011GHI140',3,'Bộ đồ BD26011','BD26011',0],['AK24001DO120',0,'Áo khoác cũ','AK24001',0]],images:[['QD26036','https://content.pancake.vn/2-2610/2026/10/23/31a6afb2a75a66946b2115ad1adb6c2bf055453c.jpg']],cats:[['QD26036',['Quần bé trai','Bé trai','Thu đông','Quần dài bé trai']],['ADT25002',['Áo bé trai','Bé trai','Thu đông']],['BD26011',['Bộ đồ bé gái','Bé gái']]]};
     if(p.hoanmarks)return {marks:{K1:{items:[{code:'1893-10',name:'Trắng 170'},{code:'1893-10'},{code:'QD26036DEN150'}],need:[{sku:'ADT25002TRANG170',name:'Áo dài tay ADT25002 Trắng 170',quantity:2}]},K2:{need:[{sku:'AK24001DO120',name:'Áo khoác cũ đỏ 120',quantity:3}]},K3:{state:'x'}}};
     if(p.hoan)return {at:Date.now(),errors:[],returns:[{key:'K1',items:[{sku:'ADT25002TRANG170',quantity:5}]},{key:'K9',items:[{sku:'BD26011GHI140',quantity:2},{sku:'QD26036DEN150',quantity:1}]},{key:'K8',items:[{sku:'LA99999X1',quantity:1}]}]};
@@ -291,6 +292,9 @@ async function loadStock1(force){
 
 /* ---------- Tồn kho (SỐ TẠM, chỉ đọc): tồn thực Pancake + hàng sắp về theo sổ sản xuất. Sau tổng kiểm sẽ thay bằng số đếm ---------- */
 /* Sổ kho (từ 30/11/2026): tồn = mốc kiểm 29/11 (hoặc ảnh chụp Pancake với mã chưa kiểm) + xuất, nhập sau mốc. Map mã phân loại → { ton, kiem, cach_ly } */
+async function loadHoanPk(){
+  try{const d=await api({hoanpk:1},20000);S.hoanPk=d&&d.theoSku||{};S.hoanPkErr='';}catch(e){S.hoanPkErr=e.message||e.name;}
+}
 async function loadSo(){
   try{const d=await api({sokho:1},30000);if(!Array.isArray(d.rows))throw new Error('máy chủ trả sai dạng');S.so=new Map(d.rows.map(r=>[r.sku,r]));S.soAt=d.at||Date.now();S.soErr='';}
   catch(e){S.soErr=e.message||e.name;}
@@ -361,7 +365,8 @@ function tonRows(stock,sx,hoan,dv){
   /* Tồn dùng (anh Tùng chốt 30/11/2026): mã đã kiểm lấy số sổ kho Magic, mã chưa kiểm lấy tồn Pancake hiện tại */
   for(const r of g.values())for(const v of r.vs.values()){
     const tuSo=v.kiem==='da_chuan_hoa'&&v.so!=null;
-    v.dung=tuSo?v.so:(v.ton||0);v.tuSo=tuSo;
+    const hpk=!tuSo&&S.hoanPk?(S.hoanPk[v.sku]||0):0;   /* anh Tùng 30/11/2026: mã chưa kiểm = Pancake + hàng hoàn kho đã nhập mà chưa lên Pancake */
+    v.dung=tuSo?v.so:(v.ton||0)+hpk;v.tuSo=tuSo;v.hpk=hpk;
     if(v.dung>0)r.dung+=v.dung;
     if(tuSo)r.dungSo++;
   }
@@ -407,7 +412,7 @@ function renderTon(){
   kpi('Sắp về (xưởng còn nợ)',S.sx?fmt(ve.reduce((s,r)=>s+r.ve,0))+' cái · '+ve.length+' mã':'?');
   if(HIEN_CAT)kpi('Đã đặt, chưa cắt',S.sx?fmt(cat.reduce((s,r)=>s+r.cat,0))+' cái · '+cat.length+' mã':'?');
   kpi('Đơn đang chờ hàng (cái)',S.stock?fmt(rows.reduce((s,r)=>s+r.cho,0)):'?');
-  kpi('Tồn dùng (cái): đã kiểm theo sổ, chưa kiểm theo Pancake',S.stock||S.so?fmt(rows.reduce((s,r)=>s+r.dung,0)):'?');
+  kpi('Tồn dùng (cái): đã kiểm theo sổ, chưa kiểm theo Pancake + hàng hoàn chưa lên Pancake',S.stock||S.so?fmt(rows.reduce((s,r)=>s+r.dung,0)):'?');
   kpi('Tồn sổ kho (cái)',S.so?fmt(rows.reduce((s,r)=>s+r.so,0)):'?');
   if(am)kpi('Phân loại tồn âm',fmt(am),'bad');
   renderDm(rows);
@@ -451,7 +456,7 @@ function renderTon(){
     const vs=[...r.vs.values()].filter(v=>v.ton||v.ve||v.cho||v.hoan||v.dv||v.so).sort((a,b)=>a.sku.localeCompare(b.sku,undefined,{numeric:true}));
     for(const v of vs){
       const sr=tb.insertRow();sr.className='sub';
-      cell('','',sr);cell(v.sku+(v.la?' (không có trên Pancake)':''),'code',sr);cell(fmt(v.dung)+(v.tuSo?' (sổ)':''),'num'+(v.dung<0?' warn':v.dung>0?'':' z'),sr);cell(fmt(v.ton),'num'+(v.ton<0?' warn':v.ton>0?'':' z'),sr);cell(!S.so?'?':v.so===undefined?'':v.so===null?'chưa xác định':fmt(v.so)+(v.kiem&&v.kiem!=='da_chuan_hoa'?' (chưa kiểm)':''),'num'+(v.so<0?' warn':''),sr);cell(v.hoan?fmt(v.hoan):'','num',sr);cell(v.dv?fmt(v.dv):'','num',sr);cell(v.cho?fmt(v.cho):'','num'+(v.cho>v.ton?' warn':''),sr);cell(v.ve?fmt(v.ve):'','num',sr);cell('','',sr);cell('','',sr);
+      cell('','',sr);cell(v.sku+(v.la?' (không có trên Pancake)':''),'code',sr);cell(fmt(v.dung)+(v.tuSo?' (sổ)':'')+(v.hpk?' (+'+v.hpk+' hoàn)':''),'num'+(v.dung<0?' warn':v.dung>0?'':' z'),sr);cell(fmt(v.ton),'num'+(v.ton<0?' warn':v.ton>0?'':' z'),sr);cell(!S.so?'?':v.so===undefined?'':v.so===null?'chưa xác định':fmt(v.so)+(v.kiem&&v.kiem!=='da_chuan_hoa'?' (chưa kiểm)':''),'num'+(v.so<0?' warn':''),sr);cell(v.hoan?fmt(v.hoan):'','num',sr);cell(v.dv?fmt(v.dv):'','num',sr);cell(v.cho?fmt(v.cho):'','num'+(v.cho>v.ton?' warn':''),sr);cell(v.ve?fmt(v.ve):'','num',sr);cell('','',sr);cell('','',sr);
     }
     if(r.le.length){const sr=tb.insertRow();sr.className='sub';const c=sr.insertCell();c.colSpan=11;c.className='wrap';c.textContent='Sắp về chưa xếp được vào mã phân loại nào (xưởng chưa chia size, hoặc tên màu khác Pancake): '+r.le.join(' · ');}
     if(!vs.length&&!r.le.length){const sr=tb.insertRow();sr.className='sub';const c=sr.insertCell();c.colSpan=11;c.textContent=S.stock?'Chưa có phân loại nào còn tồn hoặc sắp về.':'Chưa lấy được tồn Pancake nên chưa có chi tiết màu, size.';}
@@ -493,7 +498,7 @@ if(!HIEN_CAT){document.documentElement.classList.add('an-cat');const o=document.
 if(!HIEN_HOAN){document.documentElement.classList.add('an-hoan');const o=document.querySelector('#tLoc option[value="hoan"]');if(o)o.remove();const o0=document.querySelector('#tLoc option[value=""]');if(o0)o0.textContent='Còn hàng hoặc sắp về';}
 async function openTon(force){
   if(force||!S.stock||!S.sx)$('tInfo').textContent='Đang lấy tồn Pancake và sổ sản xuất (lần đầu có thể mất gần một phút)…';
-  await Promise.all([loadStock(force),force||!S.sx?loadSx():null,HIEN_HOAN&&(force||!S.hoan)?loadHoan():null,force||!S.so?loadSo():null]);
+  await Promise.all([loadStock(force),force||!S.sx?loadSx():null,HIEN_HOAN&&(force||!S.hoan)?loadHoan():null,force||!S.so?loadSo():null,loadHoanPk()]);
   if(S.tab==='ton')renderTon();
   if(HIEN_HOAN&&(force||!S.dv))loadDangVe().then(()=>{if(S.tab==='ton')renderTon();});
 }

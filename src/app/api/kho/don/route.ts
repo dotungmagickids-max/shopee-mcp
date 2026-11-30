@@ -4,6 +4,7 @@ import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, dsNhapQuet, duyetChotKiem, ghiNhapQuet, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
 import { maHopLe, soKhoSauNhapHoan } from "@/lib/so-kho-nhap";
 import { chupPancake, dsChup, soChieuDoc } from "@/lib/so-kho-chieu";
+import { danhDauLenPancake, hoanChuaLenPancake } from "@/lib/hoan-pancake";
 import { anhDaDung, chotKiemVe, dsPhieuVe, taoNhieuPhieuVe, taoPhieuVe, xemKiemVe } from "@/lib/kho-xuong-ve";
 import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
 import { createHash } from "node:crypto";
@@ -48,7 +49,8 @@ export function OPTIONS() {
  *   GET /api/kho/don?giaovtp=1                           → { at, ngay, rows[], marks{} } đơn Viettel Post giao có vấn đề (theo báo cáo mail) và kết quả xử lý đã ghi
  *   GET /api/kho/don?sochieu=1&tu=moc|<lần chụp>&den=nay|<lần chụp> → so chiếu sổ kho với Pancake giữa hai thời điểm:
  *                                                          { tu, den, rows[{ sku, kiem, so_doi, xuat, nhap, khac, pk_doi, chenh, so_nay, pk_nay }], so_ma, khong_so, lech_nay[], chups[] }
- *   GET /api/kho/don?veds=1                              → { phieu[], lo[] } phiếu hàng xưởng về 30 ngày (chờ kiểm / đã chốt) và lô đang về
+ *   GET /api/kho/don?hoanpk=1                            → { at, tu, rows[], theoSku{} } lượt nhập hàng hoàn từ 29/11 chưa lên Pancake (POST action "hoanpk" { ids[], phieu } đánh dấu đã lên)
+ *   GET /api/kho/don?veds=1                             → { phieu[], lo[] } phiếu hàng xưởng về 30 ngày (chờ kiểm / đã chốt) và lô đang về
  *   GET /api/kho/don?vexem=<id phiếu>                    → { phieu, dong[{ mau, size, sku, xuong_giao, dem, lech }], ngoai[], luot[] } kết quả quét chưa chốt
  *   GET /api/kho/don?pancakechup=1                      → { chups[{ khoa, at }] } các lần chụp tồn Pancake (45 ngày)
  *   GET /api/kho/don?sanxuat=1                          → { at, homNay, tomTat, los[], ngay[], phieu[] } sổ hàng xưởng, chỉ đọc, đã bỏ giá
@@ -79,6 +81,7 @@ export async function GET(request: Request) {
     if (sp.get("tonpancake")) return json(await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, moi));
     if (sp.get("pancakechup")) return json({ chups: await dsChup() });
     if (sp.get("veds")) return json(await dsPhieuVe());
+    if (sp.get("hoanpk")) return json(await hoanChuaLenPancake());
     const nq = sp.get("nhapquet");
     if (nq != null) return validDay(nq) ? json(await dsNhapQuet(nq)) : json({ error: "nhapquet phải có dạng YYYY-MM-DD" }, 400);
     const vx = Number(sp.get("vexem"));
@@ -174,6 +177,7 @@ export async function POST(request: Request) {
       return json(await dayWrite(body.ngay, body));
     }
     if (body?.action === "video") return json(await videoUpsert(body?.rows, body?.may));
+    if (body?.action === "hoanpk") return json(await danhDauLenPancake(body?.ids, body?.phieu, ten || String(body?.nguoi ?? "")));   // Thu Hà đánh dấu lượt hàng hoàn đã nhập lên Pancake
     if (body?.action === "chuppancake") return json(await chupPancake());   // chụp tồn Pancake (chỉ đọc Pancake, lưu ở sổ mình)
     // Kiểm hàng xưởng về bằng máy quét (anh Tùng chốt 30/11/2026)
     if (body?.action === "vedocanh") {
