@@ -83,11 +83,28 @@ describe("toiUuPhuongAnCat", () => {
     assert.ok(md.giaDinh.some((g) => g.startsWith("Số lớp tối đa")));
   });
 
-  it("phương án ít sơ đồ không nhiều sơ đồ hơn phương án sát đơn; lượt trải không làm tăng lệch", () => {
+  it("phương án ít bàn không nhiều bàn hơn phương án sát đơn; sát đơn không lệch hơn", () => {
     const kq = toiUuPhuongAnCat(MOT_MAU);
-    const sat = kq.phuongAn.find((p) => p.kieu === "sat_don")!, it = kq.phuongAn.find((p) => p.kieu === "it_so_do")!;
-    assert.ok(it.soSoDo <= sat.soSoDo);
+    const sat = kq.phuongAn.find((p) => p.kieu === "sat_don")!, it = kq.phuongAn.find((p) => p.kieu === "it_ban")!;
+    assert.ok(it.soLuotTrai <= sat.soLuotTrai);
     assert.ok(sat.tongLech <= it.tongLech);
+  });
+
+  it("ưu tiên ít bàn: trong ngưỡng, sát số bàn tối thiểu; có giờ cắt và bàn thừa", () => {
+    const kq = toiUuPhuongAnCat({
+      ...MOT_MAU, lopMax: 70, tronMau: true,
+      mau: [MOT_MAU.mau[0], { ten: "Xanh", dat: { S1: 40, S2: 120, S3: 80, S4: 160, S5: 80 } }],
+    });
+    const it = kq.phuongAn.find((p) => p.kieu === "it_ban")!, sat = kq.phuongAn.find((p) => p.kieu === "sat_don")!;
+    assert.ok(it.datNguong, JSON.stringify(it.vuotNguong));
+    assert.ok(kq.banToiThieu > 0 && it.soLuotTrai <= kq.banToiThieu + 1, `${it.soLuotTrai} bàn, tối thiểu ${kq.banToiThieu}`);
+    assert.ok(it.soLuotTrai <= sat.soLuotTrai);
+    assert.equal(it.thuaBan, it.soLuotTrai - kq.banToiThieu);
+    assert.equal(it.gioCat, it.soLuotTrai * 3);
+    assert.equal(it.ngayCat, null);
+    const can = kq.phuongAn.find((p) => p.kieu === "can_bang")!;
+    // cân bằng: thêm 1 bàn chỉ khi bớt được hơn 10 cái lệch
+    assert.ok(can.tongLech + 10 * can.soLuotTrai <= it.tongLech + 10 * it.soLuotTrai);
   });
 
   it("chưa có rập: giới hạn theo số sản phẩm một sơ đồ, ghi giả định, không ra mét vải", () => {

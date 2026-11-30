@@ -7,18 +7,18 @@
  *  2. Với 1 sơ đồ: thử từng tỉ lệ. Với 2 sơ đồ: ghép cặp, giải bình phương tối thiểu để lọc nhanh, giữ các cặp tốt nhất.
  *     Với 3–4 sơ đồ: nối thêm một tỉ lệ vào các bộ tốt nhất của bước trước.
  *  3. Làm tròn số lớp, dò quanh ±1 theo từng mục tiêu; giữ số lớp mỗi lượt trải trong [tối thiểu, tối đa].
- *  4. Trả 3 phương án: sát đơn nhất, ít sơ đồ nhất, cân bằng.
+ *  4. Trả 3 phương án: ít bàn nhất, cân bằng (đề xuất), sát đơn nhất.
  *
- * Công cắt tính theo sản phẩm (không theo bàn), nên lượt trải không tính vào mục tiêu: thứ tự ưu tiên là
- * (1) trong ngưỡng lệch, (2) lệch ít và ít vải, (3) ít sơ đồ (việc giác của phòng kỹ thuật). Một sơ đồ trải được
- * nhiều bàn: số bàn tự chia khi tổng lớp vượt số lớp tối đa.
+ * Mỗi bàn (chia sơ đồ, trải, cắt) mất khoảng 3 giờ thợ, nên thứ tự ưu tiên là (1) trong ngưỡng lệch (bắt buộc),
+ * (2) ít bàn, (3) ít vải, (4) ít sơ đồ. Phương án cân bằng cho đổi một bàn lấy tối đa `trongSoLuot` cái lệch
+ * (mặc định 10). Một sơ đồ trải được nhiều bàn: số bàn tự chia khi tổng lớp vượt số lớp tối đa.
  *
  * Dài sơ đồ ước tính = Σ(diện tích bộ rập size × số bộ) ÷ (khổ dùng được × hiệu suất giác tham chiếu). Đây là số ước,
  * Phương giác thật mới có dài chính xác.
  */
 
 export type UuTien = "duoc_du" | "thuong" | "khong_du";
-export type KieuPhuongAn = "sat_don" | "it_so_do" | "can_bang";
+export type KieuPhuongAn = "it_ban" | "can_bang" | "sat_don";
 export type DoDayVai = "day" | "mong";
 
 export interface DauVaoCat {
@@ -50,9 +50,13 @@ export interface DauVaoCat {
   uuTien?: Record<string, UuTien>;
   /** Hao mỗi lớp ngoài dài sơ đồ (cm). */
   haoLopCm?: number;
-  /** Mỗi lượt trải thêm tương đương bao nhiêu cái lệch (phương án cân bằng); mặc định 0 vì công cắt tính theo sản phẩm. */
+  /** Đổi bàn lấy lệch: bớt 1 bàn được phép lệch thêm tối đa bấy nhiêu cái (phương án cân bằng). Mặc định 10. */
   trongSoLuot?: number;
   trongSoSoDo?: number;
+  /** Giờ thợ cho một bàn (chia sơ đồ, trải, cắt); có phút/lớp thì là phần cố định mỗi bàn. Mặc định 3. */
+  gioMoiBan?: number;
+  phutMoiLop?: number;
+  banMoiNgay?: number;
 }
 
 export interface SoDoCat {
@@ -81,12 +85,18 @@ export interface PhuongAnCat {
   datNguong: boolean;
   soSoDo: number;
   soLuotTrai: number;
+  /** Bàn vượt số bàn tối thiểu lý thuyết. */
+  thuaBan: number;
   tongLech: number;
   metVai: Record<string, number> | null;
+  gioCat: number;
+  ngayCat: number | null;
 }
 
 export interface KetQuaToiUu {
   phuongAn: PhuongAnCat[];
+  /** Số bàn tối thiểu lý thuyết = trần(số lớp cần ÷ số lớp tối đa), số lớp cần = trần(số đặt ÷ số sp tối đa một sơ đồ). */
+  banToiThieu: number;
   giaDinh: string[];
   canhBao: string[];
   soTyLeThu: number;
@@ -109,6 +119,13 @@ interface CauHinh {
   haoM: number;
   wLuot: number;
   wSoDo: number;
+  maxSp: number;
+  /** Diện tích rập từng size (m²) và diện tích tối đa một sơ đồ đầy bàn; null khi chưa có rập. */
+  dienTich: number[] | null;
+  dtSoDoM2: number | null;
+  gioMoiBan: number;
+  phutMoiLop: number;
+  banMoiNgay: number | null;
 }
 
 interface Mau { ten: string; dat: number[] }
@@ -120,9 +137,9 @@ const MUC = 1e6;
 
 function diemTheoKieu(k: KieuPhuongAn, d: DanhGia, c: CauHinh): number {
   if (!d.hopLe) return Infinity;
-  if (k === "sat_don") return d.vuot * MUC + d.lech * 100 + d.met + d.soDo + d.luot * c.wLuot * 1e-3;
-  if (k === "it_so_do") return d.vuot * MUC + d.soDo * 1e4 + d.lech * 10 + d.met * 1e-2 + d.luot * c.wLuot * 1e-3;
-  return d.vuot * MUC + (d.lech + c.wSoDo * d.soDo + c.wLuot * d.luot) * 10 + d.met * 1e-2;
+  if (k === "it_ban") return d.vuot * MUC + d.luot * 1e5 + d.lech * 100 + d.met + d.soDo * 1e-3;
+  if (k === "sat_don") return d.vuot * MUC + d.lech * 1e4 + d.luot * 100 + d.met + d.soDo * 1e-3;
+  return d.vuot * MUC + (d.lech + c.wLuot * d.luot + c.wSoDo * d.soDo) * 100 + d.met + d.soDo * 1e-3;
 }
 
 const choPhepSize = (dat: number, c: CauHinh) => Math.max(Math.round((dat * c.sizePct) / 100), c.sizeToiThieu);
@@ -230,11 +247,43 @@ function lamTron(nhom: Mau[], R: number[][], ids: number[], x: number[][], c: Ca
     if (n <= 0) return 0;
     return !c.tronMau && n < c.lopMin ? (l < c.lopMin / 2 ? 0 : c.lopMin) : n;
   };
-  const u: UngVien = { ids, L: x.map((h) => h.map(chuan)) };
+  const goc = x.map((h) => h.map(chuan));
+  // Nhiều điểm xuất phát: số lớp làm tròn, và các bản ép bớt một bàn ở từng sơ đồ (hoặc mọi sơ đồ) để dò phương án ít bàn.
+  const tongCot = (L: number[][], i: number) => L.reduce((t, h) => t + h[i], 0);
+  const epBot = (L: number[][], ds: number[]) => {
+    const M = L.map((h) => [...h]);
+    for (const i of ds) {
+      if (c.tronMau) {
+        const T = tongCot(M, i), n = Math.ceil(T / c.lopMax);
+        if (n < 1) continue;
+        const cap = (n - 1) * c.lopMax;
+        const k = T > 0 ? cap / T : 0;
+        for (const h of M) h[i] = cap < c.lopMin ? 0 : Math.floor(h[i] * k);
+      } else {
+        for (const h of M) {
+          const n = Math.ceil(h[i] / c.lopMax);
+          if (n >= 1) h[i] = (n - 1) * c.lopMax < c.lopMin ? 0 : (n - 1) * c.lopMax;
+        }
+      }
+    }
+    return M;
+  };
+  const batDau = [goc, ...ids.map((_, i) => epBot(goc, [i]))];
+  if (ids.length > 1) batDau.push(epBot(goc, ids.map((_, i) => i)));
+  let tot: { u: UngVien; d: DanhGia; f: number } | null = null;
+  for (const L of batDau) {
+    const r = doQuanh(nhom, R, { ids, L }, c, kieu);
+    if (!tot || r.f < tot.f - 1e-9) tot = r;
+  }
+  return tot!;
+}
+
+function doQuanh(nhom: Mau[], R: number[][], u: UngVien, c: CauHinh, kieu: KieuPhuongAn): { u: UngVien; d: DanhGia; f: number } {
+  const ids = u.ids;
   let d = danhGia(nhom, R, u, c);
   let f = diemTheoKieu(kieu, d, c);
   const buoc = [1, -1, 5, -5];
-  for (let vong = 0; vong < 40; vong++) {
+  for (let vong = 0; vong < 80; vong++) {
     let tot: { m: number; i: number; v: number; d: DanhGia; f: number } | null = null;
     for (let m = 0; m < u.L.length; m++)
       for (let i = 0; i < ids.length; i++) {
@@ -242,6 +291,10 @@ function lamTron(nhom: Mau[], R: number[][], ids: number[], x: number[][], c: Ca
         const thu = new Set<number>();
         for (const b of buoc) thu.add(cu + b);
         if (cu > 0) thu.add(0);
+        // Bước về đúng bội số lớp tối đa (bớt phần lẻ làm phát sinh thêm một bàn).
+        const T = c.tronMau ? u.L.reduce((t, h) => t + h[i], 0) : cu;
+        const le = T % c.lopMax;
+        if (le > 0 && cu - le >= 0) thu.add(cu - le);
         if (!c.tronMau && cu === 0) thu.add(c.lopMin);
         for (const v of thu) {
           if (v < 0 || (!c.tronMau && v > 0 && v < c.lopMin)) continue;
@@ -282,7 +335,7 @@ function lietKeTyLe(c: CauHinh, maxSp: number): number[][] {
 }
 
 function giaiNhom(nhom: Mau[], R: number[][], c: CauHinh, hetGio: () => boolean): Map<KieuPhuongAn, { u: UngVien; d: DanhGia; f: number }> {
-  const KIEU: KieuPhuongAn[] = ["sat_don", "it_so_do", "can_bang"];
+  const KIEU: KieuPhuongAn[] = ["it_ban", "can_bang", "sat_don"];
   const tot = new Map<KieuPhuongAn, { u: UngVien; d: DanhGia; f: number }>();
   const xet = (ids: number[], x: number[][]) => {
     for (const k of KIEU) {
@@ -422,8 +475,14 @@ function cauHinh(v: DauVaoCat): { c: CauHinh; giaDinh: string[]; maxSp: number; 
       mauPct, sizePct, sizeToiThieu,
       uu: v.sizes.map((s) => v.uuTien?.[s] ?? "thuong"),
       haoM: haoLop / 100,
-      wLuot: v.trongSoLuot ?? 0,
-      wSoDo: v.trongSoSoDo ?? 5,
+      wLuot: lay(v.trongSoLuot, 10, "Đổi bàn lấy lệch: bớt 1 bàn được lệch thêm (cái)"),
+      wSoDo: v.trongSoSoDo ?? 0,
+      maxSp: 0,
+      dienTich: coRap ? v.sizes.map((s) => v.dienTichM2![s]) : null,
+      dtSoDoM2: coRap ? daiToiDaM * (v.khoDungCm! / 100) * v.hieuSuat! : null,
+      gioMoiBan: lay(v.gioMoiBan, 3, "Giờ thợ mỗi bàn"),
+      phutMoiLop: v.phutMoiLop ?? 0,
+      banMoiNgay: v.banMoiNgay ?? null,
     },
     giaDinh, maxSp, daiToiDaM,
   };
@@ -470,21 +529,44 @@ function dungPhuongAn(kieu: KieuPhuongAn, nhoms: Mau[][], R: number[][], us: Ung
     });
     lech.push({ mau: m.ten, size: null, dat: tDat, cat: tCat, lech: tCat - tDat, choPhep: choPhepMau(tDat, c) });
   }
+  const soLuot = soDo.reduce((t, s) => t + s.luotTrai, 0);
+  const tongLop = soDo.reduce((t, s) => t + Object.values(s.lop).reduce((a, b) => a + b, 0), 0);
+  const gioCat = Math.round((soLuot * c.gioMoiBan + (tongLop * c.phutMoiLop) / 60) * 10) / 10;
   const vuotNguong = lech.filter((l) => Math.abs(l.lech) > l.choPhep || (l.size != null && l.lech > 0 && c.uu[v.sizes.indexOf(l.size)] === "khong_du"));
   return {
     kieu, soDo, cat, lech, vuotNguong,
     datNguong: vuotNguong.length === 0,
     soSoDo: soDo.length,
-    soLuotTrai: soDo.reduce((t, s) => t + s.luotTrai, 0),
+    soLuotTrai: soLuot,
+    thuaBan: Math.max(0, soLuot - banToiThieu(nhoms, c)),
     tongLech: lech.filter((l) => l.size != null).reduce((t, l) => t + Math.abs(l.lech), 0),
     metVai: coDai ? Object.fromEntries(Object.entries(met).map(([k, x]) => [k, Math.round(x * 10) / 10])) : null,
+    gioCat,
+    ngayCat: c.banMoiNgay ? Math.round((soLuot / c.banMoiNgay) * 10) / 10 : null,
   };
+}
+
+/**
+ * Số bàn tối thiểu lý thuyết. Số lớp cần mỗi màu: có rập = trần(diện tích rập cả màu ÷ diện tích một sơ đồ dài
+ * bằng bàn), chưa có rập = trần(số đặt ÷ số sp tối đa một sơ đồ). Mức này coi mọi sơ đồ đều đầy bàn, thực tế
+ * thường phải hơn.
+ */
+function banToiThieu(nhoms: Mau[][], c: CauHinh): number {
+  if (!c.maxSp && !c.dtSoDoM2) return 0;
+  return nhoms.reduce((t, n) => {
+    const lop = n.map((m) =>
+      c.dienTich && c.dtSoDoM2
+        ? Math.ceil(m.dat.reduce((a, d, i) => a + d * c.dienTich![i], 0) / c.dtSoDoM2 - 1e-9)
+        : Math.ceil(m.dat.reduce((a, b) => a + b, 0) / c.maxSp));
+    return t + (c.tronMau ? Math.ceil(lop.reduce((a, b) => a + b, 0) / c.lopMax) : lop.reduce((a, l) => a + Math.ceil(l / c.lopMax), 0));
+  }, 0);
 }
 
 export function toiUuPhuongAnCat(v: DauVaoCat, gioiHanMs = 4000): KetQuaToiUu {
   const t0 = Date.now();
   const hetGio = () => Date.now() - t0 > gioiHanMs;
   const { c, giaDinh, maxSp } = cauHinh(v);
+  c.maxSp = maxSp;
   const canhBao: string[] = [];
   const R = lietKeTyLe(c, maxSp);
   if (!R.length) canhBao.push("Không có tỉ lệ nào vừa bàn: kiểm lại dài bàn, khổ vải, diện tích rập.");
@@ -492,15 +574,16 @@ export function toiUuPhuongAnCat(v: DauVaoCat, gioiHanMs = 4000): KetQuaToiUu {
   const nhoms = c.tronMau ? [mau] : mau.map((m) => [m]);
   const kq = nhoms.map((n) => giaiNhom(n, R, c, hetGio));
   if (hetGio()) canhBao.push("Hết thời gian tính, kết quả có thể chưa tốt nhất.");
-  const KIEU: KieuPhuongAn[] = ["sat_don", "it_so_do", "can_bang"];
+  const KIEU: KieuPhuongAn[] = ["it_ban", "can_bang", "sat_don"];
   const phuongAn = KIEU.filter((k) => kq.every((m) => m.get(k))).map((k) => dungPhuongAn(k, nhoms, R, kq.map((m) => m.get(k)!.u), c, v));
   if (!c.dai(new Array(c.S).fill(1))) canhBao.push("Chưa có diện tích rập, khổ dùng được hoặc hiệu suất: chưa ước được dài sơ đồ và mét vải.");
-  return { phuongAn, giaDinh, canhBao, soTyLeThu: R.length, thoiGianMs: Date.now() - t0 };
+  return { phuongAn, banToiThieu: banToiThieu(nhoms, c), giaDinh, canhBao, soTyLeThu: R.length, thoiGianMs: Date.now() - t0 };
 }
 
 /** Kiểm một phương án có sẵn (vd phương án trên Sheet) theo cùng ngưỡng. */
 export function kiemPhuongAn(v: DauVaoCat, soDo: { mau: string; tyLe: Record<string, number>; lop: number }[]): PhuongAnCat {
-  const { c } = cauHinh(v);
+  const { c, maxSp } = cauHinh(v);
+  c.maxSp = maxSp;
   const R: number[][] = soDo.map((b) => v.sizes.map((s) => b.tyLe[s] ?? 0));
   const mau: Mau[] = v.mau.map((m) => ({ ten: m.ten, dat: v.sizes.map((s) => m.dat[s] ?? 0) }));
   const nhoms = mau.map((m) => [m]);
