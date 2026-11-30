@@ -425,8 +425,7 @@ const NAV=[
   /* Sản xuất theo đúng lộ trình (anh 30/11): phương án cắt → vải, NPL → cắt → in, thêu → gia công → QC, đóng gói → trả hàng */
   {nhom:'Sản xuất (theo lộ trình)',ds:[{t:'kt',ten:'Hồ sơ kỹ thuật',ngan:'Kỹ thuật'},{t:'pa',ten:'1. Phương án cắt',ngan:'Phương án'},{t:'vai',ten:'2. Vải, NPL',ngan:'Vải, NPL'},{t:'kho',ten:'Kho nguyên phụ liệu',ngan:'Kho NPL'},{t:'cat',ten:'3. Cắt',ngan:'Cắt'},
     {t:'in',ten:'4. In, thêu',ngan:'In, thêu'},{t:'gc',ten:'5. Gia công',ngan:'Gia công'},{t:'qc',ten:'6. QC, đóng gói',ngan:'QC, đóng gói'},{t:'tra',ten:'7. Giao Magickids, phiếu xuất kho',ngan:'Giao hàng'},{t:'chot',ten:'8. Chốt lô, giá thành',ngan:'Chốt lô'}]},
-  {nhom:'Kiểm soát',ds:[{t:'lech',ten:'Đối chiếu lệch',ngan:'Đối chiếu'},{t:'ton',ten:'Tồn theo nơi',ngan:'Tồn'},{t:'congno',ten:'Công nợ đối tác',ngan:'Công nợ'}]},
-  {nhom:'Gửi đối tác',ds:[{t:'phieu',ten:'Làm phiếu gửi đối tác',ngan:'Làm phiếu'}]}
+  {nhom:'Kiểm soát',ds:[{t:'lech',ten:'Đối chiếu lệch',ngan:'Đối chiếu'},{t:'ton',ten:'Tồn theo nơi',ngan:'Tồn'},{t:'congno',ten:'Công nợ đối tác',ngan:'Công nợ'}]}
 ];
 const BNAV=['lenh','don','cat','tra'];
 const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+ICON[k]+'</svg>';
@@ -650,7 +649,7 @@ function ve(){
   info.textContent=S.err||(S.busy&&!d?'Đang đọc sổ hàng xưởng…':d?('Số lấy lúc '+hhmm(S.at)+(S.busy?' · đang tải lại…':'')+' · hôm nay '+day(d.homNay,true)+'. Còn phải trả = số đã cắt − số xưởng đã trả. Kho Magickids đếm lại khi nhận hàng.'):'');
   info.classList.toggle('err',!!S.err);
   for(const b of document.querySelectorAll('[data-t]'))b.classList.toggle('on',b.dataset.t===S.tab&&(!b.dataset.k||b.dataset.k===kieuDon()));
-  $('tieuDe').textContent=(NAV.flatMap(n=>n.ds).find(x=>x.t===S.tab)||{ten:''}).ten+(S.tab==='don'?' · '+KIEU_DON.find(x=>x[0]===kieuDon())[1]:'');
+  $('tieuDe').textContent=S.tab==='phieu'?(PH.p&&LOAI[PH.p.loai]?LOAI[PH.p.loai].ten:'Phiếu gửi đối tác'):(NAV.flatMap(n=>n.ds).find(x=>x.t===S.tab)||{ten:''}).ten+(S.tab==='don'?' · '+KIEU_DON.find(x=>x[0]===kieuDon())[1]:'');
   document.body.classList.toggle('luoi',S.tab==='don');  /* tab Đơn kiểu bảng tự bỏ lưới */
   const cards=$('cards'),body=$('body');cards.textContent='';body.textContent='';
   /* màn Làm phiếu không cần sổ: mất mạng vẫn soạn và in được */
@@ -1156,7 +1155,15 @@ function layTuSo(n){
   if(p.loai==='vai'&&n.theoMau.length+((n.mt&&n.mt.hang.length)||0)>0&&p.vai.length===1&&!p.vai[0].ten&&!p.vai[0].mau)
     p.vai=(n.mt?n.mt.hang.map(h=>h.mau):n.theoMau.map(c=>c.mau)).map(m=>({ten:'',mau:m,sl:'',dv:'kg',gia:'',ghi:''}));
 }
+/* mở phiếu gửi đối tác ngay tại khâu dùng nó (đặt vải, đặt in thêu, giao may); lô có sẵn thì điền mã, lô, số cắt */
+function moPhieuKhau(loai,quayVe,lo){
+  PH.p=phieuMoi(loai);PH.xem=false;PH.luu=null;PH.ve=quayVe;
+  if(lo)layTuSo({ma:lo.ma,lo:tenLo(lo.lo),mt:lo.maTran||null,theoMau:lo.theoMau||[]});
+  S.tab='phieu';ve();scrollTo(0,0);
+}
+function nutPhieu(ten,loai,quayVe,lo){const w=mk('div','loc'),b=mk('button','','🖨 '+ten);b.type='button';b.onclick=()=>moPhieuKhau(loai,quayVe,lo);w.append(b);return w;}
 function vePhieu(d,body){
+  if(PH.ve){const tenVe=(NAV.flatMap(n=>n.ds).find(x=>x.t===PH.ve)||{ten:'khâu trước'}).ten,w=mk('div','loc'),b=mk('button','','← Quay lại '+tenVe);b.type='button';b.onclick=()=>{const t=PH.ve;PH.ve=null;doiTab(t);};w.append(b);body.append(w);}
   if(!PH.p)PH.p=phieuMoi('vai');
   const p=PH.p,L=LOAI[p.loai];
   if(PH.xem){veXem(body);return;}
@@ -1489,7 +1496,7 @@ function veVai(body){
   const D=VA.data;
   const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
   if(VA.msg)body.append(mk('div','msg '+VA.msg.k,VA.msg.t));
-  body.append(dauNX('nhap','Nhập vải về','Theo phiếu đặt vải: cân từng cây, số hóa đơn, ảnh bill (các phiếu đặt bên dưới, nút Ghi vải về).'),dauNX('xuat','Xuất vải cho cắt','Xuất các cây vải cho từng lô cắt, vải dư nhập lại kho (bước 2, chưa có).'));
+  body.append(dauNX('nhap','Nhập vải về','Theo phiếu đặt vải: cân từng cây, số hóa đơn, ảnh bill (các phiếu đặt bên dưới, nút Ghi vải về).'),dauNX('xuat','Xuất vải cho cắt','Xuất các cây vải cho từng lô cắt, vải dư nhập lại kho: làm ở Kho nguyên phụ liệu.'),nutPhieu('Làm phiếu đặt vải gửi nhà vải (in, PDF)','vai','vai'));
   const cho=D.dat.filter(d=>d.tien_do.some(t=>t.thieu_cay>0)),tre=cho.filter(d=>d.tien_do.some(t=>t.ngay_tre>0));
   const cards=$('cards');const kpi=(v,l,bad)=>{const k=mk('div','kpi'+(bad?' bad':''));k.append(mk('b','',num(v)),mk('span','',l));cards.append(k);};
   kpi(cho.length,'phiếu vải chờ về');kpi(tre.length,'phiếu vải trễ hẹn',tre.length>0);kpi(D.vai.filter(v=>v.trang_thai==='can_xac_nhan').length,'mã vải cần xác nhận số');
@@ -1672,6 +1679,7 @@ function veGC(d,body){
     const tenDi=buoc==='in'?'in, thêu':'may (gia công)';
     body.append(dauNX('xuat','Xuất đi '+tenDi,'Phiếu giao: số điền sẵn từ đầu ra khâu trước, sửa theo số thực giao. Đã giao '+num(dsGC.reduce((a,g)=>a+g.dong.reduce((b,x)=>b+x.so_giao,0),0))+' cái, '+dsGC.length+' lần.'));
     const h1=mk('div','loc');n(buoc==='in'?'+ Phiếu giao in, thêu':'+ Phiếu giao may',()=>({loai:'giao',cong_doan:cdBuoc[0],don_vi:'',ngay_giao:homNay(),hen_tra:'',dong:cat.map(x=>({mau:x.mau,size:x.size,so:buoc==='gc'&&Object.keys(inDat).length?tuMap(inDat,x):String(x.so_cat)}))}),h1);
+    {const L=d.los.find(x=>x.id===GC.lo);body.append(nutPhieu(buoc==='in'?'Làm phiếu đặt in, thêu gửi xưởng in (in, PDF)':'Làm phiếu giao may gửi tổ may (in, PDF)',buoc==='in'?'in':'may',buoc,L));}
     body.append(h1);formO('giao');
     /* NHẬP: hàng về từ đơn vị in, thêu hoặc may */
     body.append(dauNX('nhap','Nhập hàng '+(buoc==='in'?'in, thêu':'may')+' về','Ghi từng lần về theo phiếu giao: số nhận (gồm cả lỗi) và số lỗi.'));
@@ -2025,7 +2033,7 @@ function moVai(d,p){
   const lo=p.los.length?p.los.join(', '):(p.id!=null?p.soPhieu:'');
   const n=nguonSo(d).find(x=>x.ma===p.ma&&x.lo===lo);
   if(n)layTuSo(n);else layTuSo({ma:p.ma,lo,mt:p.maTran,theoMau:p.theoMau||[]});
-  S.tab='phieu';ve();scrollTo(0,0);
+  PH.ve='don';S.tab='phieu';ve();scrollTo(0,0);
 }
 function nutNhapDon(d,p){
   const w=mk('div','loc nhapdon');
