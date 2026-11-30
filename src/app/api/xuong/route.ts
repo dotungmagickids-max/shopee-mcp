@@ -12,6 +12,7 @@ import { soKhoSauHangVe } from "@/lib/so-kho-nhap";
 import { docBan, docCauHinh, kiemPhuongAn, soCatTheoO } from "@/lib/phuong-an-data";
 import type { KetQuaPhuongAn } from "@/lib/phuong-an-cat";
 import { CHUA_BAT_PHIEU, chuaCoBang, docPhieu, soTiep, trungSo, type PhieuDaLuu, type PhieuGui } from "@/lib/xuong-phieu";
+import { LOAI_PHIEU_GHI, docCayNhap, docDem, docDongKho, docNpl, type LoaiPhieu } from "@/lib/kho-npl";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ export async function GET(request: Request) {
   if (sp.get("pa")) return docPhuongAn();
   if (sp.get("vai")) return docVai();
   if (sp.get("ht")) return docHanhTrinh(Number(sp.get("lo")) || null);
+  if (sp.get("kho")) return docKho();
   if (sp.get("tq")) return docTongQuan();
   if (sp.get("lenh")) return docLenh(Number(sp.get("id")) || 0);
   if (sp.get("anh")) return docAnh(docMaAnh(sp.get("anh")));
@@ -106,6 +108,7 @@ export async function POST(request: Request) {
   if (action === "gc_giao" || action === "gc_nhan" || action === "qc_luu" || action === "cp_luu" || action === "s4_huy") return ghiGiaCong(action, body);
   if (action === "cat" || action === "giao" || action === "giao_sua") return nhapPhieu(body);
   if (action === "doc_anh") return docAnh1(body);
+  if (typeof action === "string" && (action.startsWith("kho_") || action.startsWith("kk_"))) return ghiKho(action, body);
   const lenh = docLenhGhi(body, homNayVN());
   if (!lenh.ok) return json({ error: lenh.error }, 400);
   try {
@@ -207,7 +210,7 @@ async function xoaPhieu(body: unknown): Promise<Response> {
 // ---------- Phương án cắt (Sprint 2; bảng sx_phuong_an, migration 0064 ở repo sao lưu) ----------
 
 const loiPa = (viec: string, error: { code?: string | null; message?: string | null }): Response => {
-  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh|sx_lich|sx_chung_tu|mk_sx_tong_quan|mk_sx_lenh|mk_sx_canh_bao/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
+  if (/sx_phuong_an|mk_sx_pa_|sx_cau_hinh|sx_so_luong_moc|sx_vai|mk_sx_vai|sx_dat_vai|sx_nhan_vai|sx_gia_cong|sx_qc|sx_chi_phi|sx_hanh_trinh|mk_sx_gc_|mk_sx_hanh_trinh|sx_lich|sx_chung_tu|mk_sx_tong_quan|mk_sx_lenh|mk_sx_canh_bao|sx_npl|sx_cay_vai|sx_kho_|sx_kiem_ke|sx_ton_|mk_sx_kho_|mk_sx_kiem_ke_|mk_sx_cay_vai|mk_sx_npl/.test(error.message ?? "") && /does not exist|schema cache|could not find/i.test(error.message ?? "")) {
     return json({ error: "Máy chủ chưa bật phần phương án cắt", chuaBat: true }, 501);
   }
   if (error.code === "P0001") return json({ error: error.message }, 400);
@@ -386,6 +389,89 @@ async function docHanhTrinh(loId: number | null): Promise<Response> {
   } catch (err) {
     console.error("[xuong] đọc hành trình lỗi:", err);
     return json({ error: "Máy chủ chưa đọc được hành trình lô, thử lại sau ít phút" }, 502);
+  }
+}
+
+// ---------- Kho nguyên phụ liệu (vải theo cây + NPL; migration 0072 ở repo sao lưu) ----------
+
+/** Tồn theo cây vải, tồn NPL, phiếu gần đây, các đợt kiểm kê. */
+async function docKho(): Promise<Response> {
+  try {
+    const { data, error } = await db().rpc("mk_sx_kho_ton", { p_agent: "trang_xuong" });
+    if (error) return loiPa("đọc kho nguyên phụ liệu", error);
+    return json(data ?? {});
+  } catch (err) {
+    console.error("[xuong] đọc kho lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được kho nguyên phụ liệu, thử lại sau ít phút" }, 502);
+  }
+}
+
+/**
+ *   { action: "kho_npl", ma_npl, ten?, don_vi?, quy_cach?, ncc?, gia?, nguoi }          → thêm / sửa mã NPL
+ *   { action: "kho_cay", ngay, dong: [{ ma_cay, ma_vai, kg, chu_so_huu? }], nhan_vai_id?, nguoi } → nhập cây vải mua
+ *   { action: "kho_phieu", loai, ngay, dong: [{ ma_cay | ma_npl, so_luong }], lo_id?, gia_cong_id?, ly_do?, so_chung_tu?, nguoi }
+ *   { action: "kho_huy", bang: "phieu" | "cay", id, ly_do, nguoi }
+ *   { action: "kk_tao", ten, ngay, pham_vi?, nguoi } · { action: "kk_dem", id, dong, nguoi } · { action: "kk_chot", id, nguoi }
+ */
+async function ghiKho(action: string, body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  const chu = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const ngay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const id = (v: unknown) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  const nguon = `Trang xưởng: ${nguoi}`;
+  const goiHam = async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await db().rpc(fn, { p_agent: "trang_xuong", ...args });
+    return error ? loiPa(fn, error) : json({ ok: true, data });
+  };
+  try {
+    if (action === "kho_npl") {
+      const n = docNpl(b);
+      if (!n.ok) return json({ error: n.error }, 400);
+      return goiHam("mk_sx_npl_save", { p_ma_npl: n.v.ma_npl, p_nguon: nguon, p_ten: n.v.ten, p_don_vi: n.v.don_vi, p_quy_cach: n.v.quy_cach, p_ncc: n.v.ncc, p_gia: n.v.gia, p_ghi_chu: chu(b.ghi_chu, 300) });
+    }
+    if (action === "kho_cay") {
+      const d = docCayNhap(b.dong);
+      if (!d.ok) return json({ error: d.error }, 400);
+      if (!ngay(b.ngay)) return json({ error: "Thiếu ngày nhập (YYYY-MM-DD)" }, 400);
+      return goiHam("mk_sx_cay_vai_nhap", { p_ngay: b.ngay, p_lines: d.v, p_nguon: nguon, p_nhan_vai_id: id(b.nhan_vai_id), p_ghi_chu: chu(b.ghi_chu, 300) });
+    }
+    if (action === "kho_phieu") {
+      if (!LOAI_PHIEU_GHI.includes(b.loai as LoaiPhieu)) return json({ error: "Loại phiếu không hợp lệ" }, 400);
+      if (!ngay(b.ngay)) return json({ error: "Thiếu ngày (YYYY-MM-DD)" }, 400);
+      const d = docDongKho(b.dong);
+      if (!d.ok) return json({ error: d.error }, 400);
+      if (b.loai === "xuat_cat" && !id(b.lo_id)) return json({ error: "Xuất cho cắt cần chọn lô" }, 400);
+      if (b.loai === "xuat_gia_cong" && !id(b.gia_cong_id)) return json({ error: "Cấp NPL cần chọn lần giao gia công" }, 400);
+      if (b.loai === "xuat_khac" && !chu(b.ly_do)) return json({ error: "Xuất khác phải ghi lý do" }, 400);
+      return goiHam("mk_sx_kho_phieu_save", {
+        p_loai: b.loai, p_ngay: b.ngay, p_lines: d.v, p_nguon: nguon, p_lo_id: id(b.lo_id), p_gia_cong_id: id(b.gia_cong_id),
+        p_dat_vai_id: id(b.dat_vai_id), p_ly_do: chu(b.ly_do, 300), p_so_chung_tu: chu(b.so_chung_tu, 60), p_ghi_chu: chu(b.ghi_chu, 300),
+      });
+    }
+    if (action === "kho_huy") {
+      if ((b.bang !== "phieu" && b.bang !== "cay") || !id(b.id) || !chu(b.ly_do)) return json({ error: "Thiếu phiếu/cây cần hủy hoặc lý do" }, 400);
+      return goiHam("mk_sx_kho_huy", { p_bang: b.bang, p_id: id(b.id), p_ly_do: `${chu(b.ly_do, 300)} (${nguoi})` });
+    }
+    if (action === "kk_tao") {
+      if (!chu(b.ten) || !ngay(b.ngay)) return json({ error: "Thiếu tên đợt hoặc ngày kiểm kê" }, 400);
+      return goiHam("mk_sx_kiem_ke_tao", { p_ten: chu(b.ten, 120), p_ngay: b.ngay, p_nguon: nguon, p_pham_vi: chu(b.pham_vi, 300) });
+    }
+    if (action === "kk_dem") {
+      const d = docDem(b.dong);
+      if (!d.ok) return json({ error: d.error }, 400);
+      if (!id(b.id)) return json({ error: "Thiếu đợt kiểm kê" }, 400);
+      return goiHam("mk_sx_kiem_ke_dem", { p_kiem_ke_id: id(b.id), p_lines: d.v, p_nguoi: nguoi });
+    }
+    if (action === "kk_chot") {
+      if (!id(b.id)) return json({ error: "Thiếu đợt kiểm kê" }, 400);
+      return goiHam("mk_sx_kiem_ke_chot", { p_kiem_ke_id: id(b.id), p_nguoi: nguoi });
+    }
+    return json({ error: "Thao tác kho không hợp lệ" }, 400);
+  } catch (err) {
+    console.error("[xuong] ghi kho lỗi:", err);
+    return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
   }
 }
 
