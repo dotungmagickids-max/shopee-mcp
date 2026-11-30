@@ -239,6 +239,13 @@ tbody tr:hover td{background:#fcfcfd}
 .kt-dong input,.kt-dong select{width:100%}
 .kt-dong button{padding:6px 10px;min-height:0}
 @media(max-width:900px){.kt-dong{grid-template-columns:1fr 1fr}}
+.khoi-gc{margin-top:12px;border-top:1px solid var(--line);padding-top:6px}
+.khoi-gc textarea{width:100%;margin-top:6px}
+.gc-dong{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px dashed #eaecf0;font-size:13.5px}
+.gc-dong .m{flex:none;font-size:12px}.gc-dong span:nth-child(2){flex:1}
+.gc-dong.he-thong span:nth-child(2){color:#05603a;font-weight:600}
+.gc-dong button{padding:2px 8px;min-height:0;font-size:12px}
+.gc-dem{font-size:12px;color:#475467;background:#f2f4f7;border-radius:999px;padding:0 7px;margin-left:auto;margin-right:6px}
 .cho-lam{background:#f9fafb;border:1px dashed #d0d5dd;border-radius:12px;padding:14px;color:#475467;font-size:14px}
 .xem-them{width:100%;background:#fff;border:1px dashed #d0d5dd;font-size:13px;padding:8px}
 /* Gantt */
@@ -582,6 +589,7 @@ async function goi(method,body,query){
     if(query==='vai'||(body&&/^vai_/.test(body.action||'')))return mockVai(method,body);
     if(query==='tq'||query==='lenh'||(body&&/^(lich_luu|ct_xac_nhan)$/.test(body.action||'')))return mockLenh(method,body,query);
     if(query==='htall')return mockHTAll();
+    if(query==='ghichu'||(body&&/^(ghichu_|lo_chot)/.test(body.action||'')))return mockGhiChu(method,body);
     if(body&&body.action==='kt_luu'){if(!MOCK.pa)mockPA('GET');const k=JSON.parse(JSON.stringify(body));delete k.action;delete k.nguoi;const i=MOCK.pa.kyThuat.findIndex(x=>x.ma_hang===k.ma_hang);if(i>=0)MOCK.pa.kyThuat[i]=k;else MOCK.pa.kyThuat.push(k);return {status:200,body:{ok:true}};}
     if(query==='kho'||(body&&/^(kho_|kk_)/.test(body.action||'')))return mockKho(method,body);
     if(query==='ht'||(body&&/^(gc_|qc_|cp_|s4_)/.test(body.action||'')))return mockGC(method,body);
@@ -750,6 +758,7 @@ const lopNhan=k=>k==='late'?'late':k==='ok'?'ok':k==='warn'?'amber':'m';
 /* kiểu xem tab Đơn: bảng kanban theo trạng thái (mặc định) hoặc danh sách */
 const COT_DON=[['cho_cat','Chờ cắt','amber'],['da_cat','Đã cắt','m'],['dang_tra','Đang trả','m'],['xong','Xong','ok']];
 function veDon(d,body){
+  taiGN();
   const kieu=kieuDon();
   const dau=mk('div','dau-don');
   const chon=mk('div','chon-kieu');
@@ -907,6 +916,47 @@ function veLich(d,dd,body){
   for(const k of ngays){const w=mk('div','l-ngay'+(k===d.homNay?' nay':''));w.append(mk('b','',thuTen[new Date(ngayN(k)*864e5).getUTCDay()]+' '+day(k,true)+(k===d.homNay?' · hôm nay':'')));for(const e of theoNgay[k])w.append(chip(e));ds.append(w);}
   body.append(ds);
 }
+/* ---------- ghi chú đơn hàng, chốt xong lô (không giao thêm) ---------- */
+const GN={data:null,busy:false,mo:{}};
+async function taiGN(buoc){
+  if(GN.busy||(GN.data&&!buoc))return;GN.busy=true;
+  try{const r=await goi('GET',null,'ghichu');if(r.status===200)GN.data=r.body.ghiChu||[];else GN.data=GN.data||[];}catch(e){GN.data=GN.data||[];}
+  GN.busy=false;if(S.tab==='don')ve();
+}
+const ghiChuCua=p=>(GN.data||[]).filter(g=>(p.id!=null&&g.phieu_dat_id===p.id)||(g.lo_id!=null&&S.data&&S.data.los.some(x=>x.id===g.lo_id&&x.ma===p.ma&&p.los.includes(x.lo))));
+async function tenNguoi(){if(!S.ten){const t=prompt('Tên người thao tác?');if(!t||!t.trim())return '';S.ten=t.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);}return S.ten;}
+async function guiGN(body,thanhCong){
+  const n=await tenNguoi();if(!n)return false;
+  try{const k=await goi('POST',Object.assign({nguoi:n},body));
+    if(k.status!==200||!k.body||!k.body.ok){alert('Chưa lưu được: '+(k.body&&k.body.error||'máy chủ báo lỗi '+k.status));return false;}
+    await taiGN(true);if(thanhCong)await thanhCong();return true;}
+  catch(e){alert('Chưa lưu được ('+loiMang(e)+').');return false;}
+}
+function khoiChotGhiChu(d,p){
+  const w=mk('div','khoi-gc');
+  const LL=d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo));
+  w.append(mk('div','sec','Trạng thái đơn'));
+  if(!LL.length)w.append(mk('div','m','Chưa có lô cắt nên chưa chốt được.'));
+  for(const x of LL){const ct=Math.max(0,x.conTra!=null?x.conTra:x.conNo),r=mk('div','top');
+    if(x.trangThai==='dong'){r.append(mk('span','ok','Lô '+tenLo(x.lo)+': đã chốt xong'));const b=mk('button','','Mở lại');b.type='button';
+      b.onclick=async()=>{const l=prompt('Lý do mở lại lô '+tenLo(x.lo)+'?');if(!l||l.trim().length<3)return;await guiGN({action:'lo_chot',lo_id:x.id,dong:false,ly_do:l},()=>tai());};r.append(b);}
+    else{r.append(mk('span','m','Lô '+tenLo(x.lo)+(ct>0?': còn '+num(ct)+' cái chưa giao':': đã giao đủ')));const b=mk('button',ct>0?'':'primary','Chốt xong lô');b.type='button';
+      b.onclick=async()=>{const l=prompt('Chốt xong lô '+tenLo(x.lo)+(ct>0?' (còn '+num(ct)+' cái sẽ ghi là không giao)':'')+'.\nLý do? Ví dụ: hàng lỗi, hao hụt, không giao được','hàng lỗi, hao hụt, không giao được');if(!l||l.trim().length<3)return;
+        await guiGN({action:'lo_chot',lo_id:x.id,dong:true,ly_do:l},()=>tai());};r.append(b);}
+    w.append(r);}
+  const ds=ghiChuCua(p);
+  w.append(mk('div','sec','Ghi chú đơn ('+ds.length+')'));
+  for(const g of ds){const r=mk('div','gc-dong'+(g.loai!=='ghi_chu'?' he-thong':''));const t=new Date(Date.parse(g.ghi_luc)+7*3600000).toISOString();
+    r.append(mk('span','m',t.slice(8,10)+'/'+t.slice(5,7)+' '+t.slice(11,16)+' · '+g.nguoi),mk('span','',g.noi_dung));
+    if(g.loai==='ghi_chu'){const x=mk('button','','✕');x.type='button';x.title='Xóa ghi chú';x.onclick=async()=>{if(!confirm('Xóa ghi chú này?'))return;await guiGN({action:'ghichu_xoa',id:g.id});};r.append(x);}
+    w.append(r);}
+  const ta=mk('textarea');ta.placeholder='Thêm ghi chú cho đơn này…';ta.rows=2;const k='don'+(p.id!=null?p.id:p.ma);ta.value=GN.mo[k]||'';ta.oninput=()=>{GN.mo[k]=ta.value;};
+  const b=mk('button','primary','Lưu ghi chú');b.type='button';
+  b.onclick=async()=>{const nd=ta.value.trim();if(!nd)return;const lo=LL[0];
+    if(await guiGN(p.id!=null?{action:'ghichu_them',phieu_dat_id:p.id,noi_dung:nd}:{action:'ghichu_them',lo_id:lo&&lo.id,noi_dung:nd})){GN.mo[k]='';ve();}};
+  const hang=mk('div','loc');hang.append(b);w.append(ta,hang);
+  return w;
+}
 /* một thẻ đơn; gon = thẻ nhỏ trong bảng kanban */
 function theDon(d,p,conTra,gon){
   {
@@ -922,6 +972,7 @@ function theDon(d,p,conTra,gon){
     if(gon){
       /* thẻ kanban: mã · lô, phiếu, số chính một dòng, thanh tiến độ trả */
       const t1=mk('div','top');t1.append(mk('span','code',p.ma+' · '+nhanDon(p)));
+      {const n=ghiChuCua(p).length;if(n)t1.append(mk('span','gc-dem','💬'+n));}
       if(conTra>0)t1.append(mk('span','owe-nho',num(conTra)));
       const pdh=dongPdh(p);
       const phu=mk('div','m',[pdh,p.ngayDat?'đặt '+day(p.ngayDat,true):'',p.choCat>0&&p.duKienCat?'dự kiến cắt '+day(p.duKienCat,true):''].filter(Boolean).join(' · ')||'Lô cũ, chưa có phiếu đặt');
@@ -948,6 +999,7 @@ function theDon(d,p,conTra,gon){
       det.push(...chiTietLo(x));
     }
     else det.push(mk('div','m','Chưa có lô cắt nào cho phiếu này.'));
+    det.push(khoiChotGhiChu(d,p));
     const c=the('don'+(p.id!=null?p.id:p.ma+'|'+p.soPhieu),sum,det);if(gon)c.classList.add('gon');return c;
   }
 }
@@ -2440,6 +2492,18 @@ function veKho(d,body){
   }
 }
 /* chế độ thử: kho mẫu trong máy (tính tồn giống database) */
+function mockGhiChu(method,b){
+  MOCK.gn=MOCK.gn||{ds:[],id:1};const G=MOCK.gn;
+  if(method==='GET')return {status:200,body:{ghiChu:JSON.parse(JSON.stringify(G.ds.filter(g=>!g.huy)))}};
+  const luc=new Date().toISOString();
+  if(b.action==='ghichu_them'){G.ds.unshift({id:G.id++,phieu_dat_id:b.phieu_dat_id||null,lo_id:b.lo_id||null,loai:'ghi_chu',noi_dung:b.noi_dung,nguoi:b.nguoi,ghi_luc:luc});return {status:200,body:{ok:true}};}
+  if(b.action==='ghichu_xoa'){const g=G.ds.find(x=>x.id===b.id);if(g)g.huy=true;return {status:200,body:{ok:true}};}
+  if(b.action==='lo_chot'){const L=MOCK.los.find(x=>x.id===b.lo_id);if(!L)return {status:400,body:{error:'Không có lô'}};const con=Math.max(0,L.conTra!=null?L.conTra:L.conNo);
+    L.trangThai=b.dong?'dong':'dang_ve';G.ds.unshift({id:G.id++,phieu_dat_id:L.phieuId||null,lo_id:L.id,loai:b.dong?'chot_xong':'mo_lai',noi_dung:(b.dong?'Chốt xong, không giao thêm: '+b.ly_do+(con?' (còn '+con+' cái chưa giao)':''):'Mở lại: '+b.ly_do),nguoi:b.nguoi,ghi_luc:luc});
+    const P=MOCK.don.find(p=>p.ma===L.ma&&p.los.includes(L.lo));if(P){const LL=MOCK.los.filter(x=>x.ma===P.ma&&P.los.includes(x.lo));if(LL.every(x=>x.trangThai==='dong'||Math.max(0,x.conTra!=null?x.conTra:x.conNo)<=0))P.trangThai='xong';else if(P.trangThai==='xong')P.trangThai='dang_tra';}
+    return {status:200,body:{ok:true}};}
+  return {status:400,body:{error:'Thao tác không hợp lệ'}};
+}
 function mockKho(method,b){
   if(!MOCK.kho)MOCK.kho={cay:[],npl:[],phieu:[],kk:[],id:1};
   const K=MOCK.kho,nid=()=>K.id++;
