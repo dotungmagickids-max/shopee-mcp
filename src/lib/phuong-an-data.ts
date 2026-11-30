@@ -1,6 +1,7 @@
 import { db } from "./supabase";
 import { soCatTheoO, tinhPhuongAn, type BanCat, type CauHinhCat, type DongDat, type KetQuaPhuongAn } from "./phuong-an-cat";
 import { tinhNhuCauVai, type CauHinhVai, type KetQuaNhuCau, type Vai, type VaiTheoMau } from "./nhu-cau-vai";
+import { KHOA_NGUONG, THONG_SO_CAT, banTuGoiY, goiYPhuongAn, phamViMa, phamViPhieu, phamViVai, type DongCauHinhDu, type TepThongTin } from "./goi-y-cat";
 
 /**
  * Phương án cắt (Sprint 2): đọc số đặt gốc, cấu hình xưởng, các phương án; kiểm và lưu phương án.
@@ -26,6 +27,7 @@ const KHOA: Record<keyof CauHinhCat, string> = {
   soLopToiThieu: "so_lop_toi_thieu",
   banDai: "ban_cat_dai",
   chuaDau: "ban_cat_chua_dau",
+  chuaCuoi: "ban_cat_chua_cuoi",
   soAoToiDa: "so_ao_toi_da_so_do",
 };
 
@@ -146,3 +148,47 @@ export async function kiemPhuongAn(phieuId: number, ban: BanNhap[]): Promise<{ k
 }
 
 export { soCatTheoO };
+
+// ---------- Gợi ý phương án cắt và thông số 3 cấp (migration 0076 ở repo sao lưu) ----------
+
+/** Đọc mọi thứ máy cần để gợi ý phương án cho một phiếu đặt rồi chạy máy tính. */
+export async function goiYChoPhieu(phieuId: number, maxSoDo?: number) {
+  const ph = await db().from("sx_phieu_dat").select("ma_hang").eq("id", phieuId).maybeSingle();
+  if (ph.error) throw new Error(ph.error.message);
+  if (!ph.data) return null;
+  const ma = ph.data.ma_hang as string;
+  const khoa: string[] = [...THONG_SO_CAT.map((t) => t.khoa), ...KHOA_NGUONG];
+  const [dat, ch, kt, vai, tep] = await Promise.all([
+    docDatGoc(phieuId),
+    db().from("sx_cau_hinh").select("pham_vi, khoa, gia_tri, trang_thai, nguon, nguoi_ghi, sua_luc").in("khoa", khoa),
+    db().from("sx_ky_thuat").select("vai_theo_mau").eq("ma_hang", ma).maybeSingle(),
+    db().from("sx_vai").select("ma_vai, kho_cm"),
+    db().rpc("mk_sx_tep_list", { p_agent: "trang_xuong", p_ma_hang: ma }),
+  ]);
+  if (ch.error) throw new Error(ch.error.message);
+  const kq = goiYPhuongAn({
+    phieuId, ma, dat: dat.dong, maxSoDo,
+    cauHinh: (ch.data ?? []) as DongCauHinhDu[],
+    vaiTheoMau: (kt.error || !kt.data ? [] : ((kt.data.vai_theo_mau as Record<string, unknown>[]) ?? [])).map((x) => ({ mauAo: String(x.mau_ao ?? ""), vaiChinh: (x.vai_chinh as string) || null })),
+    vai: (vai.error ? [] : vai.data ?? []).map((x) => ({ maVai: x.ma_vai as string, khoCm: soHoacNull(x.kho_cm) })),
+    tep: (tep.error ? [] : (tep.data as TepThongTin[]) ?? []),
+  });
+  const xuong = ((ch.data ?? []) as DongCauHinhDu[]).find((r) => r.pham_vi.startsWith("xuong_"))?.pham_vi ?? null;
+  const kieu = ["it_ban", "can_bang", "sat_don"] as const;
+  const ban = Object.fromEntries(
+    kieu.map((k) => [k, banTuGoiY(kq.nhom.flatMap((g) => {
+      const p = g.phuongAn.find((x) => x.kieu === k);
+      return p ? [{ maus: g.maus, phuongAn: p, lopMax: g.lopMax, tronMau: g.dauVao.tronMau }] : [];
+    }))])
+  );
+  return { ...kq, ma, xuong, nguonDat: dat.nguon, ban };
+}
+
+/** Phạm vi ghi thông số theo cấp người chọn trên trang. */
+export function phamViTuCap(cap: unknown, ctx: { phieuId: number; ma: string; maVai: unknown; xuong: string | null }): string | null {
+  if (cap === "phieu") return phamViPhieu(ctx.phieuId);
+  if (cap === "ma") return phamViMa(ctx.ma);
+  if (cap === "xuong") return ctx.xuong;
+  if (cap === "vai" && typeof ctx.maVai === "string" && ctx.maVai.trim() && ctx.maVai.trim().length <= 60 && !/[\u0000-\u001f]/.test(ctx.maVai)) return phamViVai(ctx.maVai);
+  return null;
+}

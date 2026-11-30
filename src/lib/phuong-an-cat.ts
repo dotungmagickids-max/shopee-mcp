@@ -35,6 +35,8 @@ export interface CauHinhCat {
   soLopToiThieu: number | null;
   banDai: number | null;
   chuaDau: number | null;
+  /** Chừa cuối bàn (m); không có thì chỉ trừ chừa đầu bàn. */
+  chuaCuoi?: number | null;
   soAoToiDa: number | null;
 }
 
@@ -102,7 +104,7 @@ export function tinhPhuongAn(datGoc: DongDat[], ban: BanCat[], ch: CauHinhCat): 
     if (ch.soLopToiThieu != null && b.soLop < ch.soLopToiThieu) canhBao.push(`số lớp ${b.soLop} dưới tối thiểu ${ch.soLopToiThieu}`);
     if (ch.soAoToiDa != null && ao > ch.soAoToiDa) canhBao.push(`${ao} áo/sơ đồ vượt tối đa ${ch.soAoToiDa}`);
     if (ch.banDai != null && ch.chuaDau != null) {
-      const dai = ch.banDai - ch.chuaDau;
+      const dai = Math.round((ch.banDai - ch.chuaDau - (ch.chuaCuoi ?? 0)) * 100) / 100;
       if (b.daiChinh != null && b.daiChinh > dai) canhBao.push(`sơ đồ vải chính ${b.daiChinh} m dài hơn bàn (${dai} m)`);
       if (b.daiPhoi != null && b.daiPhoi > dai) canhBao.push(`sơ đồ vải phối ${b.daiPhoi} m dài hơn bàn (${dai} m)`);
     }

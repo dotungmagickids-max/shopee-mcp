@@ -597,6 +597,7 @@ async function goi(method,body,query){
     if(query==='htall')return mockHTAll();
     if(query==='tep'||String(query||'').startsWith('tep_tai=')||(body&&/^tep_/.test(body.action||'')))return mockTep(method,body,query);
     if(query==='ghichu'||(body&&/^(ghichu_|lo_chot)/.test(body.action||'')))return mockGhiChu(method,body);
+    if(body&&body.action==='ch_luu')return {status:200,body:{ok:true}};
     if(body&&body.action==='kt_luu'){if(!MOCK.pa)mockPA('GET');const k=JSON.parse(JSON.stringify(body));delete k.action;delete k.nguoi;const i=MOCK.pa.kyThuat.findIndex(x=>x.ma_hang===k.ma_hang);if(i>=0)MOCK.pa.kyThuat[i]=k;else MOCK.pa.kyThuat.push(k);return {status:200,body:{ok:true}};}
     if(query==='kho'||(body&&/^(kho_|kk_)/.test(body.action||'')))return mockKho(method,body);
     if(query==='ht'||(body&&/^(gc_|qc_|cp_|s4_)/.test(body.action||'')))return mockGC(method,body);
@@ -1362,7 +1363,7 @@ function tinhPA(dat,ban,ch){
     const cb=[];if(ch.soLopToiDa!=null&&b.soLop>ch.soLopToiDa)cb.push('số lớp '+b.soLop+' vượt tối đa '+ch.soLopToiDa);
     if(ch.soLopToiThieu!=null&&b.soLop<ch.soLopToiThieu)cb.push('số lớp '+b.soLop+' dưới tối thiểu '+ch.soLopToiThieu);
     if(ch.soAoToiDa!=null&&ao>ch.soAoToiDa)cb.push(ao+' áo/sơ đồ vượt tối đa '+ch.soAoToiDa);
-    if(ch.banDai!=null&&ch.chuaDau!=null){const dai=ch.banDai-ch.chuaDau;if(b.daiChinh!=null&&b.daiChinh>dai)cb.push('sơ đồ vải chính '+b.daiChinh+' m dài hơn bàn ('+dai+' m)');if(b.daiPhoi!=null&&b.daiPhoi>dai)cb.push('sơ đồ vải phối '+b.daiPhoi+' m dài hơn bàn ('+dai+' m)');}
+    if(ch.banDai!=null&&ch.chuaDau!=null){const dai=Math.round((ch.banDai-ch.chuaDau-(ch.chuaCuoi??0))*100)/100;if(b.daiChinh!=null&&b.daiChinh>dai)cb.push('sơ đồ vải chính '+b.daiChinh+' m dài hơn bàn ('+dai+' m)');if(b.daiPhoi!=null&&b.daiPhoi>dai)cb.push('sơ đồ vải phối '+b.daiPhoi+' m dài hơn bàn ('+dai+' m)');}
     if(ao===0)cb.push('bàn không có áo nào');if(b.soLop<=0)cb.push('số lớp phải lớn hơn 0');
     return {mau:String(b.mau).trim(),ten:String(b.ten).trim(),aoSoDo:ao,soLop:b.soLop,slBan:ao*b.soLop,soCat,canhBao:cb};});
   const mauDs=[];for(const m of [...dat.map(d=>d.mau),...kb.map(b=>b.mau)])if(!mauDs.some(x=>km(x)===km(m)))mauDs.push(String(m).trim());
@@ -1486,6 +1487,7 @@ function vePA(body){
     if(x.trang_thai!=='bo'&&x.trang_thai!=='da_duyet')b('Bỏ','',async()=>{const l=prompt('Lý do bỏ phương án?');if(!l||l.trim().length<3)return;if(await guiPA({action:'pa_bo',id:x.id,ly_do:l,nguoi:S.ten})){PA.msg={k:'ok',t:'Đã bỏ phương án.'};await taiPA(true);}});
     d.append(nut);c.append(s,d);body.append(c);
   }
+  veGoiY(body,p,ds);
   /* lập phương án mới */
   const nut0=mk('div','loc'),bm=mk('button','','+ Lập phương án mới');bm.type='button';
   bm.onclick=()=>{const ten='PA'+(new Set(ds.map(x=>x.ten)).size+1);PA.sua={ten,ban:maus.map((m,i)=>({mau:m,ten:'A',tyLe:{},soLop:'',daiChinh:'',daiPhoi:''})),ghiChu:''};PA.kq=null;ve();};
@@ -1516,6 +1518,100 @@ function veSuaPA(body,p,sizes,maus){
   if(PA.kq){const h=mk('div');veKQ(PA.kq,h);d.append(h);}
   box.append(d);body.append(box);
 }
+/* ---------- máy gợi ý phương án cắt (thông số 3 cấp: xưởng → loại vải → mã → lô) ---------- */
+const GY={phieu:null,data:null,busy:false,err:'',maxSoDo:'',sua:null,msg:null};
+const TEN_KIEU={it_ban:['Ít bàn nhất','Ưu tiên số bàn, rồi lệch ít'],can_bang:['Cân bằng (đề xuất)','Bớt 1 bàn khi chỉ lệch thêm không quá mức đổi bàn lấy lệch'],sat_don:['Sát đơn nhất','Lệch ít nhất, chấp nhận thêm bàn']};
+const TEN_CAP={phieu:'Lô này',ma:'Mã này',vai:'Loại vải',xuong:'Xưởng',chung:'Chung'};
+const so2=n=>n==null?'—':String(Math.round(n*100)/100).replace('.',',');
+async function chayGoiY(p){
+  GY.busy=true;GY.err='';GY.phieu=p.id;ve();
+  const k=await goi('POST',{action:'pa_goi_y',phieu_dat_id:p.id,max_so_do:GY.maxSoDo||undefined}).catch(e=>({status:0,body:{error:loiMang(e)}}));
+  GY.busy=false;
+  if(k.status===200&&k.body&&k.body.ok){GY.data=k.body;}
+  else GY.err=k.body&&k.body.chuaBat?'Máy chủ chưa bật phần thông số 3 cấp (chờ áp bản sửa sổ M14).':'Chưa gợi ý được: '+(k.body&&k.body.error||'máy chủ báo lỗi '+k.status);
+  ve();
+}
+function dungGoiY(p,kieu,ds){
+  const g=GY.data.ban[kieu];if(!g||!g.ban.length)return;
+  PA.sua={ten:'PA'+(new Set(ds.map(x=>x.ten)).size+1),ban:g.ban.map(b=>({mau:b.mau,ten:b.ten,tyLe:Object.assign({},b.tyLe),soLop:String(b.soLop),daiChinh:b.daiChinh==null?'':String(b.daiChinh),daiPhoi:''})),
+    ghiChu:('Máy gợi ý: '+TEN_KIEU[kieu][0]+'. '+g.ghiChu.join('; ')+(g.ghiChu.length?'. ':'')+'Dài sơ đồ là số ước, giác thật thì sửa lại.').slice(0,300)};
+  PA.kq=null;PA.msg={k:'ok',t:'Đã điền phương án máy gợi ý vào bảng bên dưới. Bấm Kiểm, rồi Lưu; sau đó Phương giác sơ đồ thật.'};ve();scrollTo(0,document.body.scrollHeight);
+}
+function veThongSo(d,g,p){
+  const wrap=mk('div','scroll'),tb=mk('table'),hr=mk('tr');for(const h of ['Thông số','Giá trị','Theo',''])hr.append(mk('th','',h));
+  const th=mk('thead');th.append(hr);const bd=mk('tbody');
+  for(const t of g.thongSo){
+    const r=mk('tr');
+    r.append(mk('td','',t.ten),mk('td','num',t.giaTri==null?'chưa có':so2(t.giaTri)+(t.donVi?' '+t.donVi:'')));
+    const nguon=t.cap?TEN_CAP[t.cap]+(t.cap==='vai'&&g.vai?' '+g.vai:'')+(t.nguon?' · '+t.nguon:''):'máy giả định';
+    r.append(mk('td','m',nguon));
+    const td=mk('td'),bS=mk('button','','Sửa');bS.type='button';bS.onclick=()=>{GY.sua={khoa:t.khoa,vai:g.vai,cap:t.capThap?'phieu':'xuong',giaTri:t.giaTri==null?'':String(t.giaTri),lyDo:''};GY.msg=null;ve();};td.append(bS);r.append(td);bd.append(r);
+    if(GY.sua&&GY.sua.khoa===t.khoa&&GY.sua.vai===g.vai){
+      const f=GY.sua,r2=mk('tr'),c=mk('td');c.colSpan=4;
+      const sC=mk('select');const caps=t.capThap?[['phieu','Lô này'],['ma','Mã '+p.ma],...(g.vai?[['vai','Loại vải '+g.vai]]:[]),['xuong','Xưởng (mọi mã)']]:[['xuong','Xưởng (mọi mã)']];
+      for(const [v,ten] of caps)sC.append(new Option(ten,v));sC.value=f.cap;sC.onchange=()=>{f.cap=sC.value;};
+      const iV=mk('input');iV.className='so';iV.inputMode='decimal';iV.value=f.giaTri;iV.placeholder=t.donVi;iV.oninput=()=>{f.giaTri=iV.value;};
+      const iL=mk('input');iL.placeholder='Lý do sửa (bắt buộc)';iL.maxLength=300;iL.value=f.lyDo;iL.oninput=()=>{f.lyDo=iL.value;};
+      const luu=async gt=>{if(!S.ten){GY.msg={k:'err',t:'Ghi tên người thao tác trước.'};ve();return;}if(f.lyDo.trim().length<3){GY.msg={k:'err',t:'Ghi lý do sửa thông số.'};ve();return;}
+        const k=await goi('POST',{action:'ch_luu',phieu_dat_id:p.id,cap:f.cap,ma_vai:g.vai,khoa:t.khoa,gia_tri:gt,ly_do:f.lyDo,nguoi:S.ten}).catch(e=>({status:0,body:{error:loiMang(e)}}));
+        if(k.status!==200||!k.body||!k.body.ok){GY.msg={k:'err',t:'Chưa lưu được: '+(k.body&&k.body.error||'máy chủ báo lỗi '+k.status)};ve();return;}
+        GY.sua=null;GY.msg={k:'ok',t:'Đã lưu thông số, máy tính lại.'};await chayGoiY(p);};
+      const bL=mk('button','primary','Lưu');bL.type='button';bL.onclick=()=>luu(f.giaTri===''?null:f.giaTri);
+      const nut=mk('div','loc');nut.append(bL);
+      if(t.cap==='phieu'||t.cap==='ma'||t.cap==='vai'){const bV=mk('button','','Bỏ giá trị riêng ('+TEN_CAP[t.cap]+'), theo cấp trên');bV.type='button';bV.onclick=()=>{f.cap=t.cap;luu(null);};nut.append(bV);}
+      const bH=mk('button','','Thôi');bH.type='button';bH.onclick=()=>{GY.sua=null;ve();};nut.append(bH);
+      const hang=mk('div','loc');hang.append(sC,iV,iL);c.append(hang,nut);r2.append(c);bd.append(r2);
+    }
+  }
+  tb.append(th,bd);wrap.append(tb);d.append(wrap);
+}
+function veGoiY(body,p,ds){
+  const box=mk('div','card'),d=mk('div','d');box.append(d);body.append(box);
+  d.append(mk('b','','Máy gợi ý phương án cắt'));
+  d.append(mk('div','m','Máy ưu tiên: (1) lệch trong ngưỡng, (2) ít bàn (mỗi bàn chia sơ đồ, trải, cắt mất mấy giờ thợ), (3) ít vải, (4) ít sơ đồ. Dài sơ đồ là số ước tính từ file rập; người giác sơ đồ phải giác thật mới chắc chắn.'));
+  const nut=mk('div','loc'),sK=mk('select');sK.append(new Option('Số sơ đồ tối đa: theo thông số',''));for(const n of [1,2,3,4])sK.append(new Option('Tối đa '+n+' sơ đồ',String(n)));sK.value=GY.maxSoDo;sK.onchange=()=>{GY.maxSoDo=sK.value;};
+  const bG=mk('button','primary',GY.busy?'Đang tính…':'Gợi ý phương án');bG.type='button';bG.disabled=GY.busy;bG.onclick=()=>chayGoiY(p);nut.append(sK,bG);d.append(nut);
+  if(GY.err&&GY.phieu===p.id)d.append(mk('div','msg err',GY.err));
+  if(GY.msg)d.append(mk('div','msg '+GY.msg.k,GY.msg.t));
+  const D=GY.phieu===p.id?GY.data:null;if(!D)return;
+  for(const c of D.canhBao)d.append(mk('div','amber',c));
+  const sizes=D.sizes;
+  for(const g of D.nhom){
+    d.append(mk('div','sec',(g.vai?'Vải chính '+g.vai:'Chưa khai báo vải')+' · '+g.maus.join(', ')+(g.maus.length>1?(g.dauVao.tronMau?' · trải chung bàn':' · trải riêng từng màu'):'')));
+    const dv=g.dauVao;
+    d.append(mk('div','m','Rập: '+(dv.dienTich?dv.dienTich.nguon:'chưa có')+' · khổ dùng '+(dv.khoDungCm==null?'chưa có':num(dv.khoDungCm)+' cm ('+dv.khoNguon+')')+' · hiệu suất giác '+(dv.hieuSuat==null?'chưa có':so2(dv.hieuSuat)+'% ('+dv.hieuSuatNguon+')')+' · số bàn tối thiểu lý thuyết '+g.banToiThieu+' (coi mọi sơ đồ đầy bàn)'));
+    const ct=mk('details');ct.open=!!GY.sua;const sm=mk('summary','','Thông số đang dùng (bấm để xem, sửa)');ct.append(sm);veThongSo(ct,g,p);d.append(ct);
+    if(g.giaDinh.length)d.append(mk('div','m','Máy đang giả định: '+g.giaDinh.join('; ')+'.'));
+    for(const c of g.canhBao)d.append(mk('div','amber',c));
+  }
+  for(const kieu of ['can_bang','it_ban','sat_don']){
+    const pas=D.nhom.map(g=>({g,pa:g.phuongAn.find(x=>x.kieu===kieu)})).filter(x=>x.pa);if(!pas.length)continue;
+    const c=mk('details','card');c.open=kieu==='can_bang';const s=mk('summary'),top=mk('div','top');
+    const dat=pas.every(x=>x.pa.datNguong),ban=pas.reduce((a,x)=>a+x.pa.soLuotTrai,0),thua=pas.reduce((a,x)=>a+x.pa.thuaBan,0),gio=pas.reduce((a,x)=>a+x.pa.gioCat,0),
+      soDo=pas.reduce((a,x)=>a+x.pa.soSoDo,0),lech=pas.reduce((a,x)=>a+x.pa.tongLech,0),ngay=pas.every(x=>x.pa.ngayCat!=null)?pas.reduce((a,x)=>a+x.pa.ngayCat,0):null,
+      met=pas.every(x=>x.pa.metVai)?pas.reduce((a,x)=>a+Object.values(x.pa.metVai).reduce((t,v)=>t+v,0),0):null;
+    top.append(mk('span','code',TEN_KIEU[kieu][0]),mk('span',dat?'ok':'late',dat?'Trong ngưỡng':'Vượt ngưỡng'));
+    s.append(top,mk('div','m',ban+' bàn'+(thua?' (hơn tối thiểu '+thua+')':'')+' · khoảng '+so1(gio)+' giờ thợ'+(ngay!=null?' · '+so1(ngay)+' ngày':'')+' · '+soDo+' sơ đồ · lệch tổng '+num(lech)+' cái'+(met!=null?' · vải ước '+num(Math.round(met))+' m':'')),mk('div','m',TEN_KIEU[kieu][1]));
+    const dd=mk('div','d');
+    for(const {g,pa} of pas){
+      if(D.nhom.length>1)dd.append(mk('div','sec',g.vai||'Chưa khai báo vải'));
+      const w=mk('div','scroll'),tb=mk('table'),hr=mk('tr');hr.append(mk('th','','Sơ đồ'));for(const z of sizes)hr.append(mk('th','num',z));hr.append(mk('th','num','Sp/sơ đồ'),mk('th','num','Dài ước (m)'));for(const m of g.maus)hr.append(mk('th','num','Lớp '+m));hr.append(mk('th','num','Bàn'));
+      const th=mk('thead');th.append(hr);const bd=mk('tbody');
+      pa.soDo.forEach((x,i)=>{const r=mk('tr');r.append(mk('td','',String.fromCharCode(65+i)));for(const z of sizes)r.append(mk('td','num',x.tyLe[z]?String(x.tyLe[z]):''));
+        r.append(mk('td','num',String(x.soSp)),mk('td','num',so2(x.daiM)));for(const m of g.maus)r.append(mk('td','num',x.lop[m]?String(x.lop[m]):''));r.append(mk('td','num',String(x.luotTrai)));bd.append(r);});
+      tb.append(th,bd);w.append(tb);dd.append(w);
+      const w2=mk('div','scroll'),t2=mk('table'),h2=mk('tr');h2.append(mk('th','','Lệch (cắt − đặt)'));for(const z of sizes)h2.append(mk('th','num',z));h2.append(mk('th','num','Tổng'));
+      const th2=mk('thead');th2.append(h2);const b2=mk('tbody');
+      for(const m of g.maus){const r=mk('tr');r.append(mk('td','',m));
+        for(const z of [...sizes,null]){const l=pa.lech.find(x=>x.mau===m&&x.size===z);const v=l?(l.lech>0?'+':'')+num(l.lech):'';r.append(mk('td','num'+(l&&pa.vuotNguong.some(y=>y.mau===m&&y.size===z)?' late':''),v));}b2.append(r);}
+      t2.append(th2,b2);w2.append(t2);dd.append(w2);
+    }
+    const nb=mk('div','loc'),bD=mk('button','primary','Dùng phương án này');bD.type='button';bD.onclick=()=>dungGoiY(p,kieu,ds);nb.append(bD);dd.append(nb);
+    c.append(s,dd);d.append(c);
+  }
+}
+/* chế độ thử: kết quả gợi ý mẫu (số giả, tính sẵn bằng máy tính phương án cắt) */
+const MOCK_GY={"ok":true,"nhom":[{"vai":"Vải than","maus":["Xanh than","Trắng"],"thongSo":[{"khoa":"so_lop_toi_da","ten":"Số lớp tối đa một lượt trải","donVi":"lớp","giaTri":70,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":true},{"khoa":"so_lop_toi_thieu","ten":"Số lớp tối thiểu","donVi":"lớp","giaTri":null,"cap":null,"phamVi":null,"nguon":null,"nguoi":null,"suaLuc":null,"capThap":true},{"khoa":"tron_mau","ten":"Trải nhiều màu chung bàn (1 = được, 0 = không)","donVi":"","giaTri":1,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":true},{"khoa":"so_so_do_toi_da","ten":"Số sơ đồ tối đa","donVi":"sơ đồ","giaTri":3,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":true},{"khoa":"so_ao_toi_da_so_do","ten":"Số sản phẩm tối đa một sơ đồ (khi chưa có rập)","donVi":"cái","giaTri":null,"cap":null,"phamVi":null,"nguon":null,"nguoi":null,"suaLuc":null,"capThap":true},{"khoa":"hieu_suat_giac_pct","ten":"Hiệu suất giác tham chiếu","donVi":"%","giaTri":null,"cap":null,"phamVi":null,"nguon":null,"nguoi":null,"suaLuc":null,"capThap":true},{"khoa":"doi_ban_lay_lech","ten":"Đổi bàn lấy lệch: bớt 1 bàn được lệch thêm tối đa","donVi":"cái","giaTri":10,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":true},{"khoa":"gio_moi_ban","ten":"Giờ thợ mỗi bàn (chia sơ đồ, trải, cắt)","donVi":"giờ","giaTri":3,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":false},{"khoa":"phut_moi_lop","ten":"Phút trải thêm mỗi lớp","donVi":"phút","giaTri":null,"cap":null,"phamVi":null,"nguon":null,"nguoi":null,"suaLuc":null,"capThap":false},{"khoa":"ban_moi_ngay","ten":"Số bàn cắt được một ngày","donVi":"bàn","giaTri":null,"cap":null,"phamVi":null,"nguon":null,"nguoi":null,"suaLuc":null,"capThap":false},{"khoa":"ban_cat_dai","ten":"Dài bàn cắt","donVi":"m","giaTri":6.7,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":false},{"khoa":"ban_cat_chua_dau","ten":"Chừa đầu bàn","donVi":"m","giaTri":0.05,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":false},{"khoa":"ban_cat_chua_cuoi","ten":"Chừa cuối bàn","donVi":"m","giaTri":0.07,"cap":"xuong","phamVi":"xuong_mau","nguon":"Số mẫu","nguoi":"claude","suaLuc":"2026-11-30T00:00:00Z","capThap":false},{"khoa":"so_lop_toi_da_vai_mong","ten":"Số lớp tối đa vải mỏng (tham khảo)","donVi":"lớp","giaTri":null,"cap":null,"phamVi":null,"nguon":null,"nguoi":null,"suaLuc":null,"capThap":false}],"dauVao":{"dienTich":{"nguon":"File rập MA26005.PDS"},"khoDungCm":160,"khoNguon":"File sơ đồ MA26005-THAN.MRK","hieuSuat":84,"hieuSuatNguon":"File sơ đồ MA26005-THAN.MRK","tronMau":true},"phuongAn":[{"kieu":"it_ban","soDo":[{"tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":1},"soSp":11,"daiM":6.26,"lop":{"Xanh than":35,"Trắng":35},"luotTrai":1},{"tyLe":{"130":1,"140":2,"150":2,"160":3,"170":1,"180":2},"soSp":11,"daiM":6.42,"lop":{"Xanh than":42,"Trắng":15},"luotTrai":1}],"cat":{"Xanh than":{"130":112,"140":154,"150":154,"160":161,"170":147,"180":119},"Trắng":{"130":85,"140":100,"150":100,"160":80,"170":120,"180":65}},"lech":[{"mau":"Xanh than","size":"130","dat":120,"cat":112,"lech":-8},{"mau":"Xanh than","size":"140","dat":140,"cat":154,"lech":14},{"mau":"Xanh than","size":"150","dat":160,"cat":154,"lech":-6},{"mau":"Xanh than","size":"160","dat":150,"cat":161,"lech":11},{"mau":"Xanh than","size":"170","dat":150,"cat":147,"lech":-3},{"mau":"Xanh than","size":"180","dat":120,"cat":119,"lech":-1},{"mau":"Xanh than","size":null,"dat":840,"cat":847,"lech":7},{"mau":"Trắng","size":"130","dat":80,"cat":85,"lech":5},{"mau":"Trắng","size":"140","dat":110,"cat":100,"lech":-10},{"mau":"Trắng","size":"150","dat":110,"cat":100,"lech":-10},{"mau":"Trắng","size":"160","dat":80,"cat":80,"lech":0},{"mau":"Trắng","size":"170","dat":120,"cat":120,"lech":0},{"mau":"Trắng","size":"180","dat":60,"cat":65,"lech":5},{"mau":"Trắng","size":null,"dat":560,"cat":550,"lech":-10}],"vuotNguong":[],"datNguong":true,"soSoDo":2,"soLuotTrai":2,"thuaBan":0,"tongLech":73,"metVai":{"Xanh than":498.2,"Trắng":321.6},"gioCat":6,"ngayCat":null},{"kieu":"can_bang","soDo":[{"tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soSp":9,"daiM":5.16,"lop":{"Xanh than":60,"Trắng":40},"luotTrai":2},{"tyLe":{"130":2,"140":0,"150":1,"160":4,"170":0,"180":3},"soSp":10,"daiM":5.97,"lop":{"Xanh than":20,"Trắng":7},"luotTrai":1},{"tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":0},"soSp":10,"daiM":5.56,"lop":{"Xanh than":10,"Trắng":13},"luotTrai":1}],"cat":{"Xanh than":{"130":120,"140":140,"150":160,"160":150,"170":150,"180":120},"Trắng":{"130":80,"140":106,"150":113,"160":81,"170":119,"180":61}},"lech":[{"mau":"Xanh than","size":"130","dat":120,"cat":120,"lech":0},{"mau":"Xanh than","size":"140","dat":140,"cat":140,"lech":0},{"mau":"Xanh than","size":"150","dat":160,"cat":160,"lech":0},{"mau":"Xanh than","size":"160","dat":150,"cat":150,"lech":0},{"mau":"Xanh than","size":"170","dat":150,"cat":150,"lech":0},{"mau":"Xanh than","size":"180","dat":120,"cat":120,"lech":0},{"mau":"Xanh than","size":null,"dat":840,"cat":840,"lech":0},{"mau":"Trắng","size":"130","dat":80,"cat":80,"lech":0},{"mau":"Trắng","size":"140","dat":110,"cat":106,"lech":-4},{"mau":"Trắng","size":"150","dat":110,"cat":113,"lech":3},{"mau":"Trắng","size":"160","dat":80,"cat":81,"lech":1},{"mau":"Trắng","size":"170","dat":120,"cat":119,"lech":-1},{"mau":"Trắng","size":"180","dat":60,"cat":61,"lech":1},{"mau":"Trắng","size":null,"dat":560,"cat":560,"lech":0}],"vuotNguong":[],"datNguong":true,"soSoDo":3,"soLuotTrai":4,"thuaBan":2,"tongLech":10,"metVai":{"Xanh than":495.7,"Trắng":327.8},"gioCat":12,"ngayCat":null},{"kieu":"sat_don","soDo":[{"tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soSp":9,"daiM":5.16,"lop":{"Xanh than":60,"Trắng":40},"luotTrai":2},{"tyLe":{"130":2,"140":0,"150":1,"160":4,"170":0,"180":3},"soSp":10,"daiM":5.97,"lop":{"Xanh than":20,"Trắng":7},"luotTrai":1},{"tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":0},"soSp":10,"daiM":5.56,"lop":{"Xanh than":10,"Trắng":13},"luotTrai":1}],"cat":{"Xanh than":{"130":120,"140":140,"150":160,"160":150,"170":150,"180":120},"Trắng":{"130":80,"140":106,"150":113,"160":81,"170":119,"180":61}},"lech":[{"mau":"Xanh than","size":"130","dat":120,"cat":120,"lech":0},{"mau":"Xanh than","size":"140","dat":140,"cat":140,"lech":0},{"mau":"Xanh than","size":"150","dat":160,"cat":160,"lech":0},{"mau":"Xanh than","size":"160","dat":150,"cat":150,"lech":0},{"mau":"Xanh than","size":"170","dat":150,"cat":150,"lech":0},{"mau":"Xanh than","size":"180","dat":120,"cat":120,"lech":0},{"mau":"Xanh than","size":null,"dat":840,"cat":840,"lech":0},{"mau":"Trắng","size":"130","dat":80,"cat":80,"lech":0},{"mau":"Trắng","size":"140","dat":110,"cat":106,"lech":-4},{"mau":"Trắng","size":"150","dat":110,"cat":113,"lech":3},{"mau":"Trắng","size":"160","dat":80,"cat":81,"lech":1},{"mau":"Trắng","size":"170","dat":120,"cat":119,"lech":-1},{"mau":"Trắng","size":"180","dat":60,"cat":61,"lech":1},{"mau":"Trắng","size":null,"dat":560,"cat":560,"lech":0}],"vuotNguong":[],"datNguong":true,"soSoDo":3,"soLuotTrai":4,"thuaBan":2,"tongLech":10,"metVai":{"Xanh than":495.7,"Trắng":327.8},"gioCat":12,"ngayCat":null}],"banToiThieu":2,"lopMax":70,"giaDinh":["Số lớp tối thiểu: 20 (giả định)","Ngưỡng lệch mỗi màu (%): 5 (giả định)","Ngưỡng lệch mỗi size (%): 10 (giả định)","Ngưỡng lệch tối thiểu mỗi size (cái): 5 (giả định)"],"canhBao":[],"thoiGianMs":0}],"sizes":["130","140","150","160","170","180"],"canhBao":[],"ma":"MA26005","xuong":"xuong_mau","nguonDat":"dat_goc","ban":{"it_ban":{"ban":[{"mau":"Xanh than","ten":"A","tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":1},"soLop":35,"daiChinh":6.26,"daiPhoi":null},{"mau":"Trắng","ten":"A","tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":1},"soLop":35,"daiChinh":6.26,"daiPhoi":null},{"mau":"Xanh than","ten":"B","tyLe":{"130":1,"140":2,"150":2,"160":3,"170":1,"180":2},"soLop":42,"daiChinh":6.42,"daiPhoi":null},{"mau":"Trắng","ten":"B","tyLe":{"130":1,"140":2,"150":2,"160":3,"170":1,"180":2},"soLop":15,"daiChinh":6.42,"daiPhoi":null}],"ghiChu":["Sơ đồ A trải chung Xanh than 35 + Trắng 35 lớp: 1 bàn","Sơ đồ B trải chung Xanh than 42 + Trắng 15 lớp: 1 bàn"]},"can_bang":{"ban":[{"mau":"Xanh than","ten":"A1","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":30,"daiChinh":5.16,"daiPhoi":null},{"mau":"Xanh than","ten":"A2","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":30,"daiChinh":5.16,"daiPhoi":null},{"mau":"Trắng","ten":"A1","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":20,"daiChinh":5.16,"daiPhoi":null},{"mau":"Trắng","ten":"A2","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":20,"daiChinh":5.16,"daiPhoi":null},{"mau":"Xanh than","ten":"B","tyLe":{"130":2,"140":0,"150":1,"160":4,"170":0,"180":3},"soLop":20,"daiChinh":5.97,"daiPhoi":null},{"mau":"Trắng","ten":"B","tyLe":{"130":2,"140":0,"150":1,"160":4,"170":0,"180":3},"soLop":7,"daiChinh":5.97,"daiPhoi":null},{"mau":"Xanh than","ten":"C","tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":0},"soLop":10,"daiChinh":5.56,"daiPhoi":null},{"mau":"Trắng","ten":"C","tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":0},"soLop":13,"daiChinh":5.56,"daiPhoi":null}],"ghiChu":["Sơ đồ A trải chung Xanh than 60 + Trắng 40 lớp: 2 bàn","Sơ đồ B trải chung Xanh than 20 + Trắng 7 lớp: 1 bàn","Sơ đồ C trải chung Xanh than 10 + Trắng 13 lớp: 1 bàn"]},"sat_don":{"ban":[{"mau":"Xanh than","ten":"A1","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":30,"daiChinh":5.16,"daiPhoi":null},{"mau":"Xanh than","ten":"A2","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":30,"daiChinh":5.16,"daiPhoi":null},{"mau":"Trắng","ten":"A1","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":20,"daiChinh":5.16,"daiPhoi":null},{"mau":"Trắng","ten":"A2","tyLe":{"130":1,"140":2,"150":2,"160":1,"170":2,"180":1},"soLop":20,"daiChinh":5.16,"daiPhoi":null},{"mau":"Xanh than","ten":"B","tyLe":{"130":2,"140":0,"150":1,"160":4,"170":0,"180":3},"soLop":20,"daiChinh":5.97,"daiPhoi":null},{"mau":"Trắng","ten":"B","tyLe":{"130":2,"140":0,"150":1,"160":4,"170":0,"180":3},"soLop":7,"daiChinh":5.97,"daiPhoi":null},{"mau":"Xanh than","ten":"C","tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":0},"soLop":10,"daiChinh":5.56,"daiPhoi":null},{"mau":"Trắng","ten":"C","tyLe":{"130":2,"140":2,"150":2,"160":1,"170":3,"180":0},"soLop":13,"daiChinh":5.56,"daiPhoi":null}],"ghiChu":["Sơ đồ A trải chung Xanh than 60 + Trắng 40 lớp: 2 bàn","Sơ đồ B trải chung Xanh than 20 + Trắng 7 lớp: 1 bàn","Sơ đồ C trải chung Xanh than 10 + Trắng 13 lớp: 1 bàn"]}}};
 /* chế độ thử: phương án mẫu tính bằng tinhPA, không gửi máy chủ */
 function mockPA(method,b){
   const CH={lechMauPct:5,lechSizePct:10,lechSizeCai:5,soLopToiDa:null,soLopToiThieu:null,banDai:6.7,chuaDau:null,soAoToiDa:null};
@@ -1526,6 +1622,7 @@ function mockPA(method,b){
   }
   const P=MOCK.pa,nb=v=>{const n=Number(String(v??'').replace(',','.'));return isFinite(n)?n:0;};
   if(method==='GET')return {status:200,body:JSON.parse(JSON.stringify(P))};
+  if(b.action==='pa_goi_y')return {status:200,body:JSON.parse(JSON.stringify(MOCK_GY))};
   if(b.action==='pa_tinh'||b.action==='pa_luu'){
     const p=P.phieu.find(x=>x.id===b.phieu_dat_id);const ban=b.ban.map(x=>({mau:x.mau,ten:x.ten,soLop:nb(x.soLop),daiChinh:x.daiChinh===''?null:nb(x.daiChinh),daiPhoi:x.daiPhoi===''?null:nb(x.daiPhoi),tyLe:Object.fromEntries(Object.entries(x.tyLe).map(([s,v])=>[s,nb(v)]))}));
     if(ban.some(x=>x.soLop<=0))return {status:400,body:{error:'Số lớp không hợp lệ'}};
