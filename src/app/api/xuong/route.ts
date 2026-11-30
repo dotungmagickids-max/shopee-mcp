@@ -9,7 +9,7 @@ import { docAnhPhieu, docAnhVao } from "@/lib/xuong-doc-anh";
 import { tenTuVe } from "@/lib/tai-khoan";
 import { congDongCat, docLenhNhap, loiNhap, nguonCongThem } from "@/lib/xuong-nhap";
 import { soKhoSauHangVe } from "@/lib/so-kho-nhap";
-import { docBan, docCauHinh, kiemPhuongAn, soCatTheoO } from "@/lib/phuong-an-data";
+import { docBan, docCauHinh, goiYChoPhieu, kiemPhuongAn, phamViTuCap, soCatTheoO } from "@/lib/phuong-an-data";
 import type { KetQuaPhuongAn } from "@/lib/phuong-an-cat";
 import { CHUA_BAT_PHIEU, chuaCoBang, docPhieu, soTiep, trungSo, type PhieuDaLuu, type PhieuGui } from "@/lib/xuong-phieu";
 import { docKyThuat } from "@/lib/ky-thuat";
@@ -72,6 +72,8 @@ export async function GET(request: Request) {
  *   { action: "phieu_luu", id?, nguoi?, phieu }                                                → lưu phiếu gửi đối tác, trả { ok, id, so }
  *   { action: "phieu_xoa", id, nguoi? }                                                        → xóa mềm phiếu
  *   { action: "pa_tinh", phieu_dat_id, ban }                → kiểm phương án cắt (không lưu): sản lượng, lệch, ngưỡng
+ *   { action: "pa_goi_y", phieu_dat_id, max_so_do? }        → máy gợi ý 3 phương án (ít bàn, cân bằng, sát đơn) kèm thông số 3 cấp và nguồn; không lưu
+ *   { action: "ch_luu", phieu_dat_id, cap: "xuong"|"vai"|"ma"|"phieu", ma_vai?, khoa, gia_tri|null, ly_do, nguoi } → sửa một thông số phương án cắt (null = về theo cấp trên)
  *   { action: "pa_luu", phieu_dat_id, ten, ban, nguoi, ghi_chu? } → lưu phiên bản phương án mới
  *   { action: "pa_giac", id, nguoi, ghi_chu? }              → người giác sơ đồ xác nhận giác được
  *   { action: "pa_duyet", id, nguoi }                       → quản lý xưởng chốt (chỉ phương án trong ngưỡng)
@@ -108,6 +110,7 @@ export async function POST(request: Request) {
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
   if (action === "kt_luu") return luuKyThuat(body);
+  if (action === "ch_luu") return luuThongSoCat(body);
   if (action === "tep_luu" || action === "tep_huy") return ghiTep(action, body);
   if (action === "ghichu_them" || action === "ghichu_xoa" || action === "lo_chot") return ghiChuDon(action, body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
@@ -374,6 +377,37 @@ async function ghiTep(action: string, body: unknown): Promise<Response> {
   }
 }
 
+/** Sửa một thông số phương án cắt ở cấp xưởng / loại vải / mã / lô. Hàm database kiểm khóa, khoảng giá trị và ghi nhật ký. */
+async function luuThongSoCat(body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  const phieuId = Number(b.phieu_dat_id);
+  if (!Number.isSafeInteger(phieuId) || phieuId <= 0) return json({ error: "Thiếu phiếu đặt" }, 400);
+  const lyDo = typeof b.ly_do === "string" ? b.ly_do.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  if (lyDo.length < 3) return json({ error: "Ghi lý do sửa thông số" }, 400);
+  const giaTri = b.gia_tri === null || b.gia_tri === "" || b.gia_tri === undefined ? null : Number(String(b.gia_tri).replace(",", "."));
+  if (giaTri !== null && !Number.isFinite(giaTri)) return json({ error: "Giá trị không hợp lệ" }, 400);
+  try {
+    const [ph, x] = await Promise.all([
+      db().from("sx_phieu_dat").select("ma_hang").eq("id", phieuId).maybeSingle(),
+      db().from("sx_cau_hinh").select("pham_vi").like("pham_vi", "xuong\\_%").limit(1),
+    ]);
+    if (ph.error) return loiPa("đọc phiếu đặt", ph.error);
+    if (!ph.data) return json({ error: "Không có phiếu đặt này" }, 404);
+    const pv = phamViTuCap(b.cap, { phieuId, ma: ph.data.ma_hang as string, maVai: b.ma_vai, xuong: (x.data?.[0]?.pham_vi as string) ?? null });
+    if (!pv) return json({ error: "Cấp không hợp lệ" }, 400);
+    const { data, error } = await db().rpc("mk_sx_cau_hinh_luu", {
+      p_agent: "trang_xuong", p_pham_vi: pv, p_khoa: String(b.khoa ?? ""), p_gia_tri: giaTri, p_ly_do: lyDo, p_nguoi: nguoi,
+    });
+    if (error) return loiPa("lưu thông số", error);
+    return json({ ok: true, data });
+  } catch (err) {
+    console.error("[xuong] lưu thông số lỗi:", err);
+    return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
+  }
+}
+
 async function luuKyThuat(body: unknown): Promise<Response> {
   const b = (body ?? {}) as Record<string, unknown>;
   const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
@@ -398,6 +432,13 @@ async function phuongAn(action: string, body: unknown): Promise<Response> {
   const id = Number(b.id), phieuId = Number(b.phieu_dat_id);
   const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
   try {
+    if (action === "pa_goi_y") {
+      if (!Number.isSafeInteger(phieuId) || phieuId <= 0) return json({ error: "Thiếu phiếu đặt" }, 400);
+      const k = b.max_so_do == null || b.max_so_do === "" ? undefined : Number(b.max_so_do);
+      if (k !== undefined && (!Number.isInteger(k) || k < 1 || k > 4)) return json({ error: "Số sơ đồ tối đa từ 1 đến 4" }, 400);
+      const kq = await goiYChoPhieu(phieuId, k);
+      return kq ? json({ ok: true, ...kq }) : json({ error: "Không có phiếu đặt này" }, 404);
+    }
     if (action === "pa_tinh" || action === "pa_luu") {
       if (!Number.isSafeInteger(phieuId) || phieuId <= 0) return json({ error: "Thiếu phiếu đặt" }, 400);
       const ban = docBan(b.ban);
