@@ -178,6 +178,69 @@ export async function ghiSo(rows: unknown): Promise<{ saved: number; skipped: nu
   return { saved: good.size, skipped: list.length - good.size, errors: errors.slice(0, 20) };
 }
 
+/* ---------- Nhập hàng quét mã (anh Tùng 30/11/2026): hàng về không qua phiếu xưởng hay kiện hoàn (hàng mượn trả về,
+   hàng về không phiếu, hàng tìm thấy…). Kho quét mã + số, chọn lý do; sổ kho cộng ngay (loại điều chỉnh, có tên người, lý do).
+   Mã chưa dán tem quét lần đầu thì KHÔNG đi đường này: trang kho ghi vào sổ đếm của Cân kho (số chốt theo đếm, anh duyệt). ---------- */
+export const LY_DO_NHAP_QUET: Record<string, string> = {
+  muon: "Hàng mượn trả về",
+  "khong-phieu": "Hàng về không có phiếu",
+  "tim-thay": "Hàng tìm thấy / để lạc",
+  khac: "Khác",
+  huy: "Hủy lượt quét nhầm",
+};
+
+export function cleanNhapQuet(v: any, nguoi: string, now = Date.now()): SoDong | string {
+  const id = String(v?.id ?? "").trim();
+  if (!/^[\w.-]{6,80}$/.test(id)) return "id không hợp lệ";
+  const lyDo = String(v?.ly_do ?? "");
+  if (!LY_DO_NHAP_QUET[lyDo]) return "lý do không hợp lệ";
+  const sku = normSku(String(v?.sku ?? ""));
+  if (!MA.test(sku)) return "mã không hợp lệ";
+  const q = Math.round(Number(v?.so_luong));
+  if (!Number.isFinite(q) || q === 0 || Math.abs(q) > 9999) return "số lượng không hợp lệ";
+  if ((lyDo === "huy") !== q < 0) return lyDo === "huy" ? "hủy lượt phải là số âm" : "nhập phải là số dương";
+  const t = typeof v?.luc === "number" ? v.luc : Date.parse(String(v?.luc ?? ""));
+  if (!Number.isFinite(t) || t < Date.parse("2026-11-01T00:00:00Z") || t > now + 10 * 60_000) return "giờ không hợp lệ";
+  const note = str(v?.ghi_chu, 200);
+  return {
+    id: `quet:${id}`,
+    luc: new Date(t).toISOString(),
+    sku,
+    so_luong: q,
+    loai: "dieu_chinh",
+    nguon: "xac_nhan_tay",
+    chung_tu: `nhap-quet:${lyDo}`,
+    video: null,
+    may: str(v?.may, 40),
+    nguoi: str(nguoi, 60),
+    ghi_chu: LY_DO_NHAP_QUET[lyDo] + (note ? `: ${note}` : ""),
+  };
+}
+
+/** Ghi các lượt Nhập hàng quét mã vào sổ kho; chỉ nhận mã có trong danh mục Pancake. id trùng thì bỏ qua. */
+export async function ghiNhapQuet(rows: unknown, nguoi: string, validSku: (sku: string) => boolean): Promise<{ saved: number; skipped: number; errors: string[] }> {
+  const list = Array.isArray(rows) ? rows.slice(0, 200) : [];
+  const good = new Map<string, SoDong>();
+  const errors: string[] = [];
+  for (const v of list) {
+    const r = cleanNhapQuet(v, nguoi);
+    if (typeof r === "string") errors.push(r);
+    else if (!validSku(r.sku)) errors.push(`mã ${r.sku} không có trong danh mục Pancake`);
+    else good.set(r.id, r);
+  }
+  if (good.size) fail("kho_so", (await db().from("kho_so").upsert([...good.values()], { onConflict: "id", ignoreDuplicates: true })).error);
+  return { saved: good.size, skipped: list.length - good.size, errors: errors.slice(0, 20) };
+}
+
+/** Các lượt Nhập hàng quét mã trong ngày (giờ VN), mới nhất trước. */
+export async function dsNhapQuet(ngay: string): Promise<{ rows: any[] }> {
+  const tu = new Date(`${ngay}T00:00:00+07:00`).toISOString(), den = new Date(`${ngay}T23:59:59.999+07:00`).toISOString();
+  const rows = await allRows<any>(() =>
+    db().from("kho_so").select("id, luc, sku, so_luong, chung_tu, nguoi, may, ghi_chu").like("chung_tu", "nhap-quet:%").gte("luc", tu).lte("luc", den).order("luc", { ascending: false }),
+  );
+  return { rows };
+}
+
 /** Tồn theo sổ kho. Có sku: kèm toàn bộ dòng sổ của mã đó (để xem số tồn được tạo nên từ đâu). */
 export async function docTon(sku?: string): Promise<any> {
   if (sku) {

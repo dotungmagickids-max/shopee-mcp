@@ -7,7 +7,7 @@ import { dongBoNhapXuong, ghiNhapHoan } from "./so-kho";
  * được kho xác nhận (ký nhận, thường báo trên nhóm Zalo rồi ghi vào phần mềm Xưởng). Tác vụ đêm vẫn chạy lại để bù.
  * Lỗi ở đây không làm hỏng việc lưu chính: chỉ ghi nhật ký.
  */
-async function maHopLe(): Promise<(sku: string) => boolean> {
+export async function maHopLe(): Promise<(sku: string) => boolean> {
   const cat = await cached("danhmuc2", 6 * 3600_000, productCatalog, (v) => v.codes.length > 0);
   const valid = new Set<string>([...cat.codes, ...cat.pairs.map((p) => p[1])]);
   return (sku) => valid.has(sku);
