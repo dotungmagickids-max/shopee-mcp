@@ -41,7 +41,7 @@ describe("giaiCauHinh", () => {
 describe("goiYPhuongAn", () => {
   it("cùng vải chính thì trải chung; ngưỡng lấy từ thông số; chừa đầu cuối bàn và giờ cắt theo xưởng", () => {
     const kq = goiYPhuongAn({
-      phieuId: 7, ma: "MA26001", cauHinh: XUONG, tep: TEP, vai: [],
+      phieuId: 7, ma: "MA26001", cauHinh: XUONG, tep: TEP, vai: [{ maVai: "Vai A", khoCm: 150 }],
       dat: [...dat("Đỏ", [30, 100, 60, 130, 60]), ...dat("Xanh", [20, 60, 40, 80, 40])],
       vaiTheoMau: [{ mauAo: "Do", vaiChinh: "Vai A" }, { mauAo: "Xanh", vaiChinh: "Vai A" }],
     });
@@ -49,6 +49,7 @@ describe("goiYPhuongAn", () => {
     const g = kq.nhom[0];
     assert.equal(g.dauVao.tronMau, true);
     assert.equal(g.dauVao.khoDungCm, 150);
+    assert.equal(g.dauVao.khoNguon, "Danh mục vải Vai A");
     assert.equal(g.dauVao.hieuSuat, 85);
     assert.ok(!g.giaDinh.some((x) => x.startsWith("Ngưỡng") || x.startsWith("Dài bàn") || x.startsWith("Chừa") || x.startsWith("Giờ")), g.giaDinh.join("; "));
     for (const p of g.phuongAn) for (const s of p.soDo) assert.ok(s.daiM! <= 6.58 + 1e-9);
@@ -68,6 +69,19 @@ describe("goiYPhuongAn", () => {
     assert.equal(chua.dauVao.tronMau, false);
     assert.ok(kq.canhBao.some((x) => x.includes("Xanh, Vàng")));
     assert.ok(kq.canhBao.some((x) => x.includes("Chưa có file rập")));
+  });
+});
+
+describe("khổ vải lấy theo lô", () => {
+  it("có khổ trong danh mục vải thì dùng, không lấy khổ file sơ đồ lần cắt trước; chưa có thì tạm dùng và cảnh báo", () => {
+    const vao = { phieuId: 7, ma: "MA26001", cauHinh: XUONG, tep: TEP, dat: dat("Đỏ", [30, 100, 60, 130, 60]), vaiTheoMau: [{ mauAo: "Đỏ", vaiChinh: "Vai A" }] };
+    const co = goiYPhuongAn({ ...vao, vai: [{ maVai: "Vai A", khoCm: 160 }] }).nhom[0];
+    assert.equal(co.dauVao.khoDungCm, 160);
+    assert.ok(!co.canhBao.some((x) => x.includes("khổ")));
+    const chua = goiYPhuongAn({ ...vao, vai: [] }).nhom[0];
+    assert.equal(chua.dauVao.khoDungCm, 150);
+    assert.ok(chua.canhBao.some((x) => x.includes("lần cắt trước")));
+    assert.ok(chua.dauVao.hieuSuatNguon!.includes("file sơ đồ đã giác"));
   });
 });
 

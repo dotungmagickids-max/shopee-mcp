@@ -181,15 +181,24 @@ export function goiYPhuongAn(d: DuLieuGoiY, gioiHanMs = 8000): { nhom: NhomGoiY[
     const tronMau = g.maus.length > 1 && tronTs.giaTri === 1 && (g.vai != null || tronTs.cap === "ma" || tronTs.cap === "phieu");
     const mrk = soDoThamChieu(d.tep, g.maus);
     const vaiDm = g.vai ? d.vai.find((v) => boDau(v.maVai) === boDau(g.vai!)) : undefined;
+    // File .MRK là kết quả giác SAU khi có phương án, mỗi lần cắt một file: khổ lấy theo vải của lô (danh mục vải);
+    // file sơ đồ lần cắt trước chỉ dùng tham khảo khi chưa có khổ vải.
     const khoMrk = mrk ? Number(mrk.thong_tin!.kho_cm) : null;
-    const khoDungCm = khoMrk ?? vaiDm?.khoCm ?? null;
-    const khoNguon = khoMrk != null ? `File sơ đồ ${mrk!.ten_file}` : vaiDm?.khoCm != null ? `Danh mục vải ${g.vai}` : null;
-    const hsMrk = mrk && mrk.thong_tin!.hieu_suat_pct != null ? Number(mrk.thong_tin!.hieu_suat_pct) : null;
+    const khoDungCm = vaiDm?.khoCm ?? khoMrk ?? null;
+    const khoNguon = vaiDm?.khoCm != null ? `Danh mục vải ${g.vai}` : khoMrk != null ? `tạm theo file sơ đồ lần cắt trước ${mrk!.ten_file}` : null;
+    const canhBaoNhom: string[] = [];
+    if (vaiDm?.khoCm == null)
+      canhBaoNhom.push(khoMrk != null
+        ? `Chưa có khổ vải ${g.vai ?? "của nhóm này"} trong danh mục vải: đang tạm dùng khổ ${khoMrk} cm của lần cắt trước. Ghi khổ vải lô này để máy tính đúng.`
+        : `Chưa có khổ vải ${g.vai ?? "của nhóm này"}: chưa ước được dài sơ đồ. Ghi khổ trong danh mục vải.`);
+    // Hiệu suất giác: trung bình các file sơ đồ đã giác của mã (cùng bộ rập), dùng làm tham chiếu.
+    const hsDs = d.tep.filter((t) => t.loai === "so_do" && t.thong_tin && t.thong_tin.hieu_suat_pct != null).map((t) => Number(t.thong_tin!.hieu_suat_pct));
+    const hsMrk = hsDs.length ? Math.round((hsDs.reduce((a, b) => a + b, 0) / hsDs.length) * 10) / 10 : null;
     const hsTs = ts.find((t) => t.khoa === "hieu_suat_giac_pct")!;
     // Đặt riêng ở cấp lô / mã thì đè file sơ đồ; không thì ưu tiên số thật của file sơ đồ.
     const hsRieng = hsTs.giaTri != null && (hsTs.cap === "phieu" || hsTs.cap === "ma");
     const hieuSuat = hsRieng ? hsTs.giaTri : hsMrk ?? hsTs.giaTri;
-    const hieuSuatNguon = hieuSuat == null ? null : hsRieng || hsMrk == null ? `Thông số ${CAP_TEN[hsTs.cap!]}` : `File sơ đồ ${mrk!.ten_file}`;
+    const hieuSuatNguon = hieuSuat == null ? null : hsRieng || hsMrk == null ? `Thông số ${CAP_TEN[hsTs.cap!]}` : `trung bình ${hsDs.length} file sơ đồ đã giác của mã`;
     const m = (cm: number | null) => (cm == null ? undefined : Math.round(cm * 10000) / 100);
     const chuaDau = giaTri(ts, "ban_cat_chua_dau");
     const chuaCuoi = giaTri(ts, "ban_cat_chua_cuoi");
@@ -223,7 +232,7 @@ export function goiYPhuongAn(d: DuLieuGoiY, gioiHanMs = 8000): { nhom: NhomGoiY[
       banToiThieu: kq.banToiThieu,
       lopMax: v.lopMax ?? 70,
       giaDinh: kq.giaDinh.filter((x) => !x.startsWith("Hao mỗi lớp")),
-      canhBao: kq.canhBao,
+      canhBao: [...canhBaoNhom, ...kq.canhBao],
       thoiGianMs: kq.thoiGianMs,
     };
   });
