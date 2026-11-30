@@ -3430,8 +3430,16 @@ async function nhapOpen(){
       try{NHAP.entries=await nhapLoad();}catch(e){NHAP.err='Không đọc được sổ nhập hàng hoàn ('+(e.message||e.name)+'). Chưa sửa gì; thử "Tải lại" sau khi Drive đồng bộ xong.';}
     }
   }finally{NHAP.busy=false;}
-  renderNhap();$('nScan').focus();
+  renderNhap();if(!S.lite)$('nScan').focus();
+  nhapKiemTai();
 }
+/* Trạng thái kiểm của từng mã (anh Tùng 30/11/2026): mã chưa kiểm thì Tồn dùng theo Pancake (Pancake không phải lúc nào cũng cộng hàng hoàn),
+   nhập hàng hoàn ở đây chỉ vào sổ kho của mình. Nhắc kho để khỏi tưởng phần mềm không nhập. Lỗi đọc thì bỏ qua, không chặn nhập. */
+async function nhapKiemTai(){
+  if(!checkOn()||(NHAP.kiem&&Date.now()-NHAP.kiemAt<10*60000))return;
+  try{const d=await api({sokho:1},30000);if(Array.isArray(d.rows)){NHAP.kiem=new Map(d.rows.map(r=>[r.sku,r.kiem]));NHAP.kiemAt=Date.now();}}catch(e){}
+}
+const NHAP_NHAC_CHUA_KIEM=' · Mã CHƯA KIỂM: lượt này đã vào cột Sổ kho; cột Tồn dùng của mã chưa kiểm vẫn theo Pancake nên chưa đổi. Kiểm mã này ở Nhập hàng → Cân kho để sổ chuẩn.';
 function renderNhap(){
   const tb=$('tbNhap'),cards=$('nhapCards'),lg=$('tbNhapLog');tb.textContent='';cards.textContent='';lg.textContent='';
   if(NHAP.err){$('nhapInfo').textContent=NHAP.err;NHAP.rows=[];return;}
@@ -3602,6 +3610,7 @@ async function nhapScan(raw,qty,kind,note){
   else if(!r.need){banner('NGOÀI DANH SÁCH: '+sku+' không có trong hàng hoàn cần nhập. Vẫn ghi nhập '+qty+' cái.','warn');beep('warn');}
   else if(r.thua){banner('THỪA: '+sku+' đã nhập quá số cần nhập '+r.thua+' cái. Vẫn ghi.','warn');beep('warn');}
   else{banner('Đã nhập '+qty+' cái '+sku+(r.name?' ('+r.name+')':'')+'. Còn thiếu '+r.thieu+'.','ok');beep(r.thieu?'start':'ok');}
+  if(kind!=='bo'&&NHAP.kiem&&NHAP.kiem.get(sku)!=='da_chuan_hoa')banner($('banner').textContent+NHAP_NHAC_CHUA_KIEM,'warn');
 }
 function nhapCsv(){
   const esc=x=>'"'+String(x==null?'':x).replace(/"/g,'""')+'"';
