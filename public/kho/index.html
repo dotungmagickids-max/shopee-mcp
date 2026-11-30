@@ -233,6 +233,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   dialog{max-width:96vw;padding:14px}
   #veSoat input,#veSoat select{font-size:15px;padding:5px 4px}
   #veSoat td,#veSoat th{padding:3px 2px}
+  #nScan{min-width:0!important;flex:1 1 100%}
 }
 </style>
 </head>
@@ -544,6 +545,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <input id="nScan" autocomplete="off" spellcheck="false" placeholder="Quét mã vạch sản phẩm, hoặc gõ mã rồi Enter" style="min-width:320px">
     <label>Số lượng <input id="nQty" type="number" min="1" max="999" value="1" style="width:80px"></label>
     <button id="btnNhap" class="primary">Nhập kho</button>
+    <button id="btnNCam" type="button" hidden>📷 Camera</button>
     <label><input type="checkbox" id="nOnly" checked> Chỉ hiện mã còn thiếu</label>
     <button id="btnNhapReload">Tải lại</button>
     <button id="btnNhapCsv">Xuất CSV</button>
@@ -3417,6 +3419,7 @@ function nhapRows(marks,entries){
 async function nhapOpen(){
   if(NHAP.busy)return;
   NHAP.err='';
+  $('btnNCam').hidden=!(S.lite&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
   if(!canStore()){$('nhapInfo').textContent='Chưa mở thư mục video.';return;}
   NHAP.busy=true;$('nhapInfo').textContent='Đang đọc danh sách hàng hoàn cần nhập…';
   try{
@@ -3607,9 +3610,12 @@ function nhapCsv(){
   downloadBlob(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv'}),'nhap-hang-hoan-'+dayStr(new Date())+'.csv');
 }
 function nhapWire(){
-  const fire=()=>{const v=$('nScan').value,q=Math.min(999,Math.max(1,parseInt($('nQty').value,10)||1));$('nScan').value='';$('nQty').value=1;nhapScan(v,q,'nhap','').then(()=>$('nScan').focus());};
+  const fire=()=>{const v=$('nScan').value,q=Math.min(999,Math.max(1,parseInt($('nQty').value,10)||1));$('nScan').value='';$('nQty').value=1;nhapScan(v,q,'nhap','').then(()=>{if(!S.lite)$('nScan').focus();});};
   $('nScan').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();fire();}});
-  $('btnNhap').onclick=fire;$('nOnly').onchange=renderNhap;$('btnNhapCsv').onclick=nhapCsv;
+  $('btnNhap').onclick=fire;
+  /* điện thoại (anh Tùng 30/11/2026): quét mã sản phẩm bằng camera; số lượng lấy ở ô Số lượng như máy quầy */
+  $('btnNCam').onclick=()=>camQuet(c=>{$('nScan').value=c;fire();});
+  $('nOnly').onchange=renderNhap;$('btnNhapCsv').onclick=nhapCsv;
   $('btnNhapReload').onclick=async()=>{$('nhapInfo').textContent='Đang tải danh sách kiện hoàn… (có thể mất 20–40 giây)';await hoanLoad();nhapOpen();};
 }
 
