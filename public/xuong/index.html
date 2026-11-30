@@ -138,6 +138,10 @@ header .dung{color:var(--mut);opacity:1}
 .nav button:hover{background:#f2f4f7}
 .nav button.on{background:var(--accent-nhe);color:var(--accent);font-weight:700}
 .nav button.cha.on{background:none}
+.nav button.cha.gon.on{background:var(--accent-nhe)}
+.nav button.con[hidden]{display:none}
+.nav button.cha .mui{margin-left:auto;color:#98a2b3;font-size:12px;padding:2px 4px;border-radius:4px}
+.nav button.cha .mui:hover{background:#eaecf0;color:#344054}
 .nav button.con{padding:7px 10px 7px 39px;font-size:13.5px;color:#475467;position:relative}
 .nav button.con::before{content:'';position:absolute;left:19px;top:0;bottom:0;border-left:1px solid var(--line)}
 .nav button.con.on{background:var(--accent-nhe);color:var(--accent);font-weight:700}
@@ -433,7 +437,7 @@ function doiTab(t){S.tab=t;S.saved=null;if(typeof PH!=='undefined')PH.xem=false;
 function veNav(){
   const nav=$('nav'),bn=$('bnav'),ds=$('themDs');nav.textContent='';bn.textContent='';ds.textContent='';
   const nut=(x,cls)=>{const b=document.createElement('button');b.type='button';b.dataset.t=x.t;if(cls)b.className=cls;b.innerHTML=svg(x.t)+'<span></span>';b.lastChild.textContent=cls==='bn'?x.ngan:x.ten;b.onclick=()=>doiTab(x.t);return b;};
-  for(const n of NAV){const h=document.createElement('div');h.className='nhom';h.textContent=n.nhom;nav.append(h);for(const x of n.ds){nav.append(nut(x,x.con?'cha':''));if(x.con)for(const [k,ten] of x.con){const b=document.createElement('button');b.type='button';b.className='con';b.dataset.t=x.t;b.dataset.k=k;b.textContent=ten;b.onclick=()=>chonKieuDon(k);nav.append(b);}}
+  for(const n of NAV){const h=document.createElement('div');h.className='nhom';h.textContent=n.nhom;nav.append(h);for(const x of n.ds){const bc=nut(x,x.con?'cha':'');nav.append(bc);if(x.con){/* mục có mục con: bấm mũi tên (hoặc bấm lại khi đang ở mục đó) để co gọn / mở ra; máy nhớ lựa chọn */const k0='mk_xuong_mo_'+x.t,mo=()=>store.get(k0)!=='0',ds=[];const mt=document.createElement('span');mt.className='mui';const veMui=()=>{mt.textContent=mo()?'▾':'▸';bc.classList.toggle('gon',!mo());for(const c of ds)c.hidden=!mo();};mt.title='Co gọn / mở ra';mt.onclick=e=>{e.stopPropagation();store.set(k0,mo()?'0':'1');veMui();};bc.append(mt);bc.onclick=()=>{if(S.tab===x.t){store.set(k0,mo()?'0':'1');veMui();}else{store.set(k0,'1');doiTab(x.t);veMui();}};for(const [k,ten] of x.con){const b=document.createElement('button');b.type='button';b.className='con';b.dataset.t=x.t;b.dataset.k=k;b.textContent=ten;b.onclick=()=>chonKieuDon(k);nav.append(b);ds.push(b);}veMui();}}
     const h2=h.cloneNode(true);const muc=n.ds.filter(x=>!BNAV.includes(x.t));if(muc.length){ds.append(h2);for(const x of muc)ds.append(nut(x,'muc'));}}
   const tat=NAV.flatMap(n=>n.ds);for(const t of BNAV)bn.append(nut(tat.find(x=>x.t===t),'bn'));
   const th=document.createElement('button');th.type='button';th.innerHTML=svg('them')+'<span>Thêm</span>';th.onclick=()=>{$('them').hidden=false;};bn.append(th);
