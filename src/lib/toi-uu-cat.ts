@@ -25,8 +25,10 @@ export interface DauVaoCat {
   /** Hiệu suất giác tham chiếu, 0–1 (vd 0.846). */
   hieuSuat?: number;
   daiBanCm?: number;
-  /** Chừa mỗi đầu bàn (cm). */
+  /** Chừa đầu bàn (cm). */
   chuaDauCm?: number;
+  /** Chừa cuối bàn (cm); không ghi thì bằng chừa đầu bàn. */
+  chuaCuoiCm?: number;
   /** Số sản phẩm tối đa trên một sơ đồ, dùng khi chưa có diện tích rập. */
   maxSpSoDo?: number;
   lopMin?: number;
@@ -382,7 +384,8 @@ function cauHinh(v: DauVaoCat): { c: CauHinh; giaDinh: string[]; maxSp: number; 
     return x;
   };
   const daiBan = lay(v.daiBanCm, 670, "Dài bàn (cm)");
-  const chua = lay(v.chuaDauCm, 5, "Chừa mỗi đầu bàn (cm)");
+  const chua = lay(v.chuaDauCm, 5, "Chừa đầu bàn (cm)");
+  const chuaCuoi = v.chuaCuoiCm ?? chua;
   const lopMin = lay(v.lopMin, 20, "Số lớp tối thiểu");
   const lopMax = lay(v.lopMax, 80, "Số lớp tối đa");
   const tronMau = lay(v.tronMau, false, "Trải nhiều màu chung bàn");
@@ -391,7 +394,7 @@ function cauHinh(v: DauVaoCat): { c: CauHinh; giaDinh: string[]; maxSp: number; 
   const sizePct = lay(ng.sizePct, 10, "Ngưỡng lệch mỗi size (%)");
   const sizeToiThieu = lay(ng.sizeToiThieu, 5, "Ngưỡng lệch tối thiểu mỗi size (cái)");
   const haoLop = lay(v.haoLopCm, 0, "Hao mỗi lớp ngoài sơ đồ (cm)");
-  const daiToiDaM = (daiBan - 2 * chua) / 100;
+  const daiToiDaM = (daiBan - chua - chuaCuoi) / 100;
   const coRap = !!(v.dienTichM2 && v.khoDungCm && v.hieuSuat);
   const S = v.sizes.length;
   const dai = (r: number[]) => (coRap ? uocDaiSoDoM(Object.fromEntries(v.sizes.map((s, i) => [s, r[i]])), v) : null);
