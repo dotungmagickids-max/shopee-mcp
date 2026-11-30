@@ -70,6 +70,26 @@ describe("toiUuPhuongAnCat", () => {
     assert.ok(kq.phuongAn.find((p) => p.kieu === "sat_don")!.datNguong);
   });
 
+  it("số lớp tối đa theo độ dày vải; một sơ đồ trải nhiều bàn khi vượt tối đa", () => {
+    const { lopMax: _b, ...khongMax } = MOT_MAU;
+    const mau = [MOT_MAU.mau[0], { ten: "Xanh", dat: { S1: 40, S2: 120, S3: 80, S4: 160, S5: 80 } }];
+    for (const [doDay, toiDa] of [["day", 70], ["mong", 110]] as const) {
+      const kq = toiUuPhuongAnCat({ ...khongMax, mau, tronMau: true, doDayVai: doDay });
+      assert.ok(!kq.giaDinh.some((g) => g.startsWith("Số lớp tối đa")));
+      for (const p of kq.phuongAn)
+        for (const s of p.soDo) assert.equal(s.luotTrai, Math.ceil(Object.values(s.lop).reduce((a, b) => a + b, 0) / toiDa));
+    }
+    const md = toiUuPhuongAnCat({ ...khongMax });
+    assert.ok(md.giaDinh.some((g) => g.startsWith("Số lớp tối đa")));
+  });
+
+  it("phương án ít sơ đồ không nhiều sơ đồ hơn phương án sát đơn; lượt trải không làm tăng lệch", () => {
+    const kq = toiUuPhuongAnCat(MOT_MAU);
+    const sat = kq.phuongAn.find((p) => p.kieu === "sat_don")!, it = kq.phuongAn.find((p) => p.kieu === "it_so_do")!;
+    assert.ok(it.soSoDo <= sat.soSoDo);
+    assert.ok(sat.tongLech <= it.tongLech);
+  });
+
   it("chưa có rập: giới hạn theo số sản phẩm một sơ đồ, ghi giả định, không ra mét vải", () => {
     const kq = toiUuPhuongAnCat({ sizes: SZ, mau: MOT_MAU.mau, lopMin: 20, lopMax: 80, maxSoDo: 2 });
     assert.ok(kq.giaDinh.some((g) => g.includes("Số sản phẩm tối đa")));

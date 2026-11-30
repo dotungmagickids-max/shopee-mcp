@@ -7,14 +7,19 @@
  *  2. Với 1 sơ đồ: thử từng tỉ lệ. Với 2 sơ đồ: ghép cặp, giải bình phương tối thiểu để lọc nhanh, giữ các cặp tốt nhất.
  *     Với 3–4 sơ đồ: nối thêm một tỉ lệ vào các bộ tốt nhất của bước trước.
  *  3. Làm tròn số lớp, dò quanh ±1 theo từng mục tiêu; giữ số lớp mỗi lượt trải trong [tối thiểu, tối đa].
- *  4. Trả 3 phương án: sát đơn nhất, ít lượt trải nhất, cân bằng.
+ *  4. Trả 3 phương án: sát đơn nhất, ít sơ đồ nhất, cân bằng.
+ *
+ * Công cắt tính theo sản phẩm (không theo bàn), nên lượt trải không tính vào mục tiêu: thứ tự ưu tiên là
+ * (1) trong ngưỡng lệch, (2) lệch ít và ít vải, (3) ít sơ đồ (việc giác của phòng kỹ thuật). Một sơ đồ trải được
+ * nhiều bàn: số bàn tự chia khi tổng lớp vượt số lớp tối đa.
  *
  * Dài sơ đồ ước tính = Σ(diện tích bộ rập size × số bộ) ÷ (khổ dùng được × hiệu suất giác tham chiếu). Đây là số ước,
  * Phương giác thật mới có dài chính xác.
  */
 
 export type UuTien = "duoc_du" | "thuong" | "khong_du";
-export type KieuPhuongAn = "sat_don" | "it_ban" | "can_bang";
+export type KieuPhuongAn = "sat_don" | "it_so_do" | "can_bang";
+export type DoDayVai = "day" | "mong";
 
 export interface DauVaoCat {
   sizes: string[];
@@ -32,7 +37,11 @@ export interface DauVaoCat {
   /** Số sản phẩm tối đa trên một sơ đồ, dùng khi chưa có diện tích rập. */
   maxSpSoDo?: number;
   lopMin?: number;
+  /** Số lớp tối đa một lượt trải; không ghi thì lấy theo độ dày vải. */
   lopMax?: number;
+  doDayVai?: DoDayVai;
+  /** Số lớp tối đa mặc định theo độ dày vải (cấu hình xưởng). */
+  lopMaxTheoDoDay?: Record<DoDayVai, number>;
   /** Trải nhiều màu chung một bàn: các màu dùng chung sơ đồ, số lớp riêng từng màu. */
   tronMau?: boolean;
   /** Số sơ đồ tối đa (mỗi màu nếu không trải chung, cả lô nếu trải chung). */
@@ -41,7 +50,7 @@ export interface DauVaoCat {
   uuTien?: Record<string, UuTien>;
   /** Hao mỗi lớp ngoài dài sơ đồ (cm). */
   haoLopCm?: number;
-  /** Mỗi lượt trải thêm tương đương bao nhiêu cái lệch (phương án cân bằng). */
+  /** Mỗi lượt trải thêm tương đương bao nhiêu cái lệch (phương án cân bằng); mặc định 0 vì công cắt tính theo sản phẩm. */
   trongSoLuot?: number;
   trongSoSoDo?: number;
 }
@@ -111,9 +120,9 @@ const MUC = 1e6;
 
 function diemTheoKieu(k: KieuPhuongAn, d: DanhGia, c: CauHinh): number {
   if (!d.hopLe) return Infinity;
-  if (k === "sat_don") return d.vuot * MUC + d.lech * 100 + d.luot * 10 + d.soDo + d.met * 1e-3;
-  if (k === "it_ban") return d.vuot * MUC + d.luot * 1e4 + d.soDo * 1e3 + d.lech + d.met * 1e-3;
-  return d.vuot * MUC + (d.lech + c.wLuot * d.luot + c.wSoDo * d.soDo) * 10 + d.met * 1e-3;
+  if (k === "sat_don") return d.vuot * MUC + d.lech * 100 + d.met + d.soDo + d.luot * c.wLuot * 1e-3;
+  if (k === "it_so_do") return d.vuot * MUC + d.soDo * 1e4 + d.lech * 10 + d.met * 1e-2 + d.luot * c.wLuot * 1e-3;
+  return d.vuot * MUC + (d.lech + c.wSoDo * d.soDo + c.wLuot * d.luot) * 10 + d.met * 1e-2;
 }
 
 const choPhepSize = (dat: number, c: CauHinh) => Math.max(Math.round((dat * c.sizePct) / 100), c.sizeToiThieu);
@@ -273,7 +282,7 @@ function lietKeTyLe(c: CauHinh, maxSp: number): number[][] {
 }
 
 function giaiNhom(nhom: Mau[], R: number[][], c: CauHinh, hetGio: () => boolean): Map<KieuPhuongAn, { u: UngVien; d: DanhGia; f: number }> {
-  const KIEU: KieuPhuongAn[] = ["sat_don", "it_ban", "can_bang"];
+  const KIEU: KieuPhuongAn[] = ["sat_don", "it_so_do", "can_bang"];
   const tot = new Map<KieuPhuongAn, { u: UngVien; d: DanhGia; f: number }>();
   const xet = (ids: number[], x: number[][]) => {
     for (const k of KIEU) {
@@ -387,7 +396,8 @@ function cauHinh(v: DauVaoCat): { c: CauHinh; giaDinh: string[]; maxSp: number; 
   const chua = lay(v.chuaDauCm, 5, "Chừa đầu bàn (cm)");
   const chuaCuoi = v.chuaCuoiCm ?? chua;
   const lopMin = lay(v.lopMin, 20, "Số lớp tối thiểu");
-  const lopMax = lay(v.lopMax, 80, "Số lớp tối đa");
+  const theoDoDay = v.lopMaxTheoDoDay ?? { day: 70, mong: 110 };
+  const lopMax = v.lopMax ?? (v.doDayVai ? theoDoDay[v.doDayVai] : lay(undefined, theoDoDay.day, "Số lớp tối đa (chưa rõ vải dày hay mỏng, lấy theo vải dày)"));
   const tronMau = lay(v.tronMau, false, "Trải nhiều màu chung bàn");
   const ng = v.nguong ?? {};
   const mauPct = lay(ng.mauPct, 5, "Ngưỡng lệch mỗi màu (%)");
@@ -412,7 +422,7 @@ function cauHinh(v: DauVaoCat): { c: CauHinh; giaDinh: string[]; maxSp: number; 
       mauPct, sizePct, sizeToiThieu,
       uu: v.sizes.map((s) => v.uuTien?.[s] ?? "thuong"),
       haoM: haoLop / 100,
-      wLuot: v.trongSoLuot ?? 10,
+      wLuot: v.trongSoLuot ?? 0,
       wSoDo: v.trongSoSoDo ?? 5,
     },
     giaDinh, maxSp, daiToiDaM,
@@ -482,7 +492,7 @@ export function toiUuPhuongAnCat(v: DauVaoCat, gioiHanMs = 4000): KetQuaToiUu {
   const nhoms = c.tronMau ? [mau] : mau.map((m) => [m]);
   const kq = nhoms.map((n) => giaiNhom(n, R, c, hetGio));
   if (hetGio()) canhBao.push("Hết thời gian tính, kết quả có thể chưa tốt nhất.");
-  const KIEU: KieuPhuongAn[] = ["sat_don", "it_ban", "can_bang"];
+  const KIEU: KieuPhuongAn[] = ["sat_don", "it_so_do", "can_bang"];
   const phuongAn = KIEU.filter((k) => kq.every((m) => m.get(k))).map((k) => dungPhuongAn(k, nhoms, R, kq.map((m) => m.get(k)!.u), c, v));
   if (!c.dai(new Array(c.S).fill(1))) canhBao.push("Chưa có diện tích rập, khổ dùng được hoặc hiệu suất: chưa ước được dài sơ đồ và mét vải.");
   return { phuongAn, giaDinh, canhBao, soTyLeThu: R.length, thoiGianMs: Date.now() - t0 };
