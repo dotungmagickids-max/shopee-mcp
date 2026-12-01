@@ -274,7 +274,8 @@ export function photoBase(): string {
 
 export function photoProxyUrl(src: string): string {
   const u = Buffer.from(src).toString("base64url");
-  return `${photoBase()}/api/tiktok/anh?u=${u}&s=${photoSig(src)}`;
+  // Phải nằm dưới tiền tố đã xác minh ".../api/tiktok/anh/" (có dấu / cuối), nên dùng đường dẫn con i.jpg.
+  return `${photoBase()}/api/tiktok/anh/i.jpg?u=${u}&s=${photoSig(src)}`;
 }
 
 /** Loại ảnh TikTok nhận; không rõ thì đoán theo đuôi. null = không nhận (PNG, GIF, HTML…). */
