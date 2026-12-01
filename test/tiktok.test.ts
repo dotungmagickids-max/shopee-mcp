@@ -18,7 +18,8 @@ delete process.env.TIKTOK_ADS_AUTH_URL;
 delete process.env.TOKEN_ENC_KEY;
 
 const { signRequest, isReadOnly, rawCall } = await import("../src/lib/tiktok/client");
-const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl } = await import("../src/lib/tiktok/content");
+const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl, uploadPhotoDraft, photoMime, photoProxyUrl, verifyPhotoSig } = await import("../src/lib/tiktok/content");
+const photoRoute = await import("../src/app/api/tiktok/anh/route");
 const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts, relaySignature, verifyRelay, gmvMaxVideos, gmvMaxLinkVideo } = await import("../src/lib/tiktok/ads");
 const relayRoute = await import("../src/app/api/tiktok/ads/relay/route");
 const { adsProfit, codeFromTitle, labelOf } = await import("../src/lib/tiktok/ads-profit");
@@ -88,6 +89,10 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
   else if (init.body instanceof Uint8Array) body = init.body.byteLength;
   calls.push({ url, method: init.method ?? "GET", headers, body });
 
+  if (url.host === "img.test") {
+    if (url.pathname.endsWith(".png")) return new Response(new Uint8Array(500), { headers: { "content-type": "image/png" } });
+    return new Response(new Uint8Array(Buffer.alloc(500, 7)), { headers: { "content-type": "image/jpeg" } });
+  }
   if (url.host === "cdn.test") return new Response(new Uint8Array(video), { headers: { "content-type": videoType } });
   if (url.host === "open.tiktokapis.com") {
     switch (url.pathname) {
@@ -96,6 +101,8 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
       case "/v2/post/publish/inbox/video/init/":
         uploaded = 0;
         return json({ data: { publish_id: "v_inbox_file~v2.1", upload_url: "https://open-upload.test/video/?upload_id=1" }, error: { code: "ok", message: "" } });
+      case "/v2/post/publish/content/init/":
+        return json({ data: { publish_id: "p_pub_url~v2.1" }, error: { code: "ok", message: "" } });
       case "/v2/post/publish/status/fetch/":
         return json({ data: { status: "SEND_TO_USER_INBOX", uploaded_bytes: 10 }, error: { code: "ok", message: "" } });
     }
@@ -329,6 +336,66 @@ describe("Content Posting: đẩy video vào nháp", () => {
   it("chưa có kênh nào ủy quyền thì báo vào /admin/tiktok", async () => {
     users = [];
     await assert.rejects(uploadDraft({ videoUrl: "https://cdn.test/v.mp4" }), /admin\/tiktok/);
+  });
+});
+
+describe("Content Posting: đẩy bộ ảnh vào nháp", () => {
+  it("photoMime: nhận JPG/WEBP, từ chối PNG và trang web", () => {
+    assert.equal(photoMime("image/jpeg"), "image/jpeg");
+    assert.equal(photoMime("image/jpg"), "image/jpeg");
+    assert.equal(photoMime("image/webp; q=1"), "image/webp");
+    assert.equal(photoMime("application/octet-stream", "https://x/a.webp"), "image/webp");
+    assert.equal(photoMime("image/png"), null);
+    assert.equal(photoMime("text/html"), null);
+  });
+
+  it("init PULL_FROM_URL / MEDIA_UPLOAD / PHOTO, ảnh đi qua trạm magickids.vn có chữ ký, ghi job", async () => {
+    const r = await uploadPhotoDraft({
+      imageUrls: ["https://img.test/1.jpg", "https://img.test/2.jpg"],
+      title: "ADT26002",
+      description: "Áo dài tay #magickids",
+      coverIndex: 1,
+      note: "ADT26002",
+    });
+    assert.equal(r.publish_id, "p_pub_url~v2.1");
+    assert.equal(r.images, 2);
+    const init = calls.find((c) => c.url.pathname === "/v2/post/publish/content/init/")!;
+    assert.equal(init.headers.get("authorization"), "Bearer at-1");
+    const body = init.body as { post_info: Record<string, unknown>; source_info: { source: string; photo_cover_index: number; photo_images: string[] }; post_mode: string; media_type: string };
+    assert.equal(body.post_mode, "MEDIA_UPLOAD");
+    assert.equal(body.media_type, "PHOTO");
+    assert.deepEqual(body.post_info, { title: "ADT26002", description: "Áo dài tay #magickids" });
+    assert.equal(body.source_info.source, "PULL_FROM_URL");
+    assert.equal(body.source_info.photo_cover_index, 1);
+    assert.equal(body.source_info.photo_images.length, 2);
+    for (const [i, link] of body.source_info.photo_images.entries()) {
+      const u = new URL(link);
+      assert.equal(u.origin + u.pathname, "https://magickids.vn/api/tiktok/anh");
+      const src = Buffer.from(u.searchParams.get("u")!, "base64url").toString();
+      assert.equal(src, `https://img.test/${i + 1}.jpg`);
+      assert.ok(verifyPhotoSig(src, u.searchParams.get("s")!));
+    }
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].publish_id, "p_pub_url~v2.1");
+    assert.equal((jobs[0].detail as { kind: string }).kind, "photo");
+  });
+
+  it("ảnh PNG bị chặn trước khi gọi TikTok; cover_index ngoài phạm vi báo lỗi", async () => {
+    await assert.rejects(uploadPhotoDraft({ imageUrls: ["https://img.test/a.png"] }), /JPG hoặc WEBP/);
+    await assert.rejects(uploadPhotoDraft({ imageUrls: ["https://img.test/1.jpg"], coverIndex: 1 }), /cover_index/);
+    assert.equal(calls.filter((c) => c.url.pathname === "/v2/post/publish/content/init/").length, 0);
+  });
+
+  it("trạm /api/tiktok/anh: chữ ký đúng trả ảnh, sai chữ ký hoặc link http bị chặn", async () => {
+    const ok = await photoRoute.GET(new Request(photoProxyUrl("https://img.test/1.jpg")));
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("content-type"), "image/jpeg");
+    assert.equal((await ok.arrayBuffer()).byteLength, 500);
+    const u = new URL(photoProxyUrl("https://img.test/1.jpg"));
+    u.searchParams.set("u", Buffer.from("https://evil.test/x.jpg").toString("base64url"));
+    assert.equal((await photoRoute.GET(new Request(u))).status, 403);
+    const png = await photoRoute.GET(new Request(photoProxyUrl("https://img.test/a.png")));
+    assert.equal(png.status, 502);
   });
 });
 

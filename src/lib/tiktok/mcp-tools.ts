@@ -6,7 +6,7 @@ import { db } from "../supabase";
 import { isReadOnly, listAccounts, tiktokCall, tiktokConfigured, type HttpMethod } from "./client";
 import { adsProfit } from "./ads-profit";
 import { adsConfigured, basicReport, gmvMaxLinkVideo, gmvMaxReport, gmvMaxVideos, listAdsAccounts } from "./ads";
-import { contentConfigured, draftStatus, listContentUsers, uploadDraft } from "./content";
+import { contentConfigured, draftStatus, listContentUsers, uploadDraft, uploadPhotoDraft } from "./content";
 
 const text = (v: unknown): CallToolResult => ({
   content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }],
@@ -355,6 +355,39 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (a) => contentRun(() => uploadDraft({ videoUrl: a.video_url, channel: a.channel, note: a.note, createdBy: `mcp:${ctx.label ?? ctx.id}` }))()
+  );
+
+  server.registerTool(
+    "tiktok_photo_draft",
+    {
+      title: "TikTok channel: push photo carousel to drafts",
+      description:
+        "Uploads a photo post (1–35 JPG/WEBP images from public direct URLs, e.g. Drive uc?export=download links) to the " +
+        "authorized TikTok channel's inbox as a DRAFT (Content Posting API, Photo Mode, MEDIA_UPLOAD). Nothing goes public: " +
+        "the owner opens the TikTok app notification, adds the product link and posts. Images are served to TikTok through " +
+        "magickids.vn/api/tiktok/anh (verified domain). Check status with tiktok_video_status. Tell the owner which images and channel first.",
+      inputSchema: {
+        image_urls: z.array(z.string()).min(1).max(35).describe("Public direct links to JPG/WEBP images, in display order"),
+        title: z.string().max(90).optional().describe("Post title (≤ 90 chars)"),
+        description: z.string().max(4000).optional().describe("Caption with hashtags (≤ 4000 chars)"),
+        cover_index: z.number().int().min(0).optional().describe("Index of the cover image, default 0"),
+        channel: z.string().optional().describe("Channel name or open_id; omit if only one"),
+        note: z.string().max(500).optional().describe("Internal note, e.g. product code"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async (a) =>
+      contentRun(() =>
+        uploadPhotoDraft({
+          imageUrls: a.image_urls,
+          title: a.title,
+          description: a.description,
+          coverIndex: a.cover_index,
+          channel: a.channel,
+          note: a.note,
+          createdBy: `mcp:${ctx.label ?? ctx.id}`,
+        })
+      )()
   );
 
 
