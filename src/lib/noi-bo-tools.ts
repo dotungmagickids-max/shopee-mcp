@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
+import { cheKhoa } from "./che-khoa";
 import { pancakeStock } from "./kho";
 import { cached } from "./kho-store";
 import { hoSoTheoVai, type HoSoRow } from "./mau";
@@ -20,7 +21,7 @@ const MAX_CHARS = 100_000;
 const vnNow = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 
 function text(v: unknown): CallToolResult {
-  let body = JSON.stringify(v, null, 1);
+  let body = cheKhoa(JSON.stringify(v, null, 1));
   if (body.length > MAX_CHARS) body = `${body.slice(0, MAX_CHARS)}\n\n[đã cắt bớt: thu hẹp yêu cầu]`;
   return { content: [{ type: "text", text: body }] };
 }

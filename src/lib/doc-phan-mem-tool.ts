@@ -3,6 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
+import { cheKhoa } from "./che-khoa";
 import { cached } from "./kho-store";
 import { registerKhoTools } from "./kho-tools";
 import { registerMagickidsTools } from "./magickids-tools";
@@ -90,7 +91,8 @@ export async function docNguon(m: Map<string, NguonDoc>, nguon: string, thamSo: 
   const { _at, ...out } = r;
   const at = _at ?? now();
   const ghi = `[nguồn ${key} · số lấy lúc ${VN(at)} giờ VN · các phòng dùng chung bản lưu ${phut} phút, gọi khi cần, không gọi liên tục]`;
-  return { ...out, content: [{ type: "text", text: ghi }, ...(out.content ?? [])] };
+  const content = (out.content ?? []).map((c) => (c.type === "text" ? { ...c, text: cheKhoa(c.text) } : c));
+  return { ...out, content: [{ type: "text", text: ghi }, ...content] };
 }
 
 /** tham_so là chuỗi JSON (hoặc object nếu client gửi thẳng). Rỗng = {}. */

@@ -361,3 +361,40 @@ describe("cskh: chấm lại khi có tin mới", () => {
     assert.equal(canCham({ khachCuoiLuc: null, nvCuoiLuc: null }, luc(12)), false);
   });
 });
+
+describe("cskh: không để khóa lọt ra (02/12/2026)", () => {
+  const khoaGia = "sk-" + "ant-api03-" + "x".repeat(40);
+  it("khóa dán nhầm vào CSKH_AI_MODEL thì bỏ, dùng model mặc định", async () => {
+    const { cauHinhAi: ch } = await import("../src/lib/cskh/cham");
+    const cu = { m: process.env.CSKH_AI_MODEL, k: process.env.ANTHROPIC_API_KEY, b: process.env.CSKH_AI_BASE_URL };
+    process.env.CSKH_AI_MODEL = khoaGia;
+    process.env.ANTHROPIC_API_KEY = "khoa-thu";
+    delete process.env.CSKH_AI_BASE_URL;
+    try {
+      assert.equal(ch()?.model, "claude-opus-5-5");
+      process.env.CSKH_AI_MODEL = "claude-haiku-5-5";
+      assert.equal(ch()?.model, "claude-haiku-5-5");
+    } finally {
+      for (const [k, v] of [["CSKH_AI_MODEL", cu.m], ["ANTHROPIC_API_KEY", cu.k], ["CSKH_AI_BASE_URL", cu.b]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+  it("cheKhoa che khóa trong chữ trả ra, giữ tên model", async () => {
+    const { cheKhoa, giongKhoa } = await import("../src/lib/che-khoa");
+    const s = cheKhoa(JSON.stringify({ cham: { model: khoaGia }, ma: "ADT26002" }));
+    assert.ok(!s.includes(khoaGia));
+    assert.ok(s.includes("[đã che khóa]") && s.includes("ADT26002"));
+    assert.equal(giongKhoa("claude-opus-5-5"), false);
+    assert.equal(giongKhoa("deepseek-chat"), false);
+    assert.equal(giongKhoa(khoaGia), true);
+  });
+  it("mk_doc_phan_mem che khóa trong kết quả nguồn", async () => {
+    const { docNguon } = await import("../src/lib/doc-phan-mem-tool");
+    const m = new Map([["cskh_chat_luong", { ten: "cskh_chat_luong", title: "", description: "", shape: {}, handler: async () => ({ content: [{ type: "text" as const, text: `{"model":"${khoaGia}"}` }] }) }]]);
+    const r = await docNguon(m, "cskh_chat_luong", {}, async (_k, _t, fn) => fn());
+    const all = r.content.map((c) => ("text" in c ? c.text : "")).join("\n");
+    assert.ok(!all.includes(khoaGia) && all.includes("[đã che khóa]"));
+  });
+});
