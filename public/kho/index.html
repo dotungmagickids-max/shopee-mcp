@@ -287,12 +287,11 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 <div class="shell">
 <nav id="nav">
   <button data-v="home"><i data-ic="pie"></i>Tổng quan</button>
-  <button data-v="tien"><i data-ic="trend"></i><span class="ll">Tiến độ đóng hàng</span><span class="sl">Tiến độ</span></button>
+  <button data-v="soat"><i data-ic="trend"></i><span class="ll">Soát đơn</span><span class="sl">Soát đơn</span></button>
   <div class="nvg"><button class="nvh" type="button"><i data-ic="box"></i>Đóng hàng<i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="xuat">Đơn cần đóng</button>
     <button data-v="rec" data-m="DH" class="on">Quay mới</button>
     <button data-v="list" data-m="DH">Danh sách video</button>
-    <button data-v="soat">Soát đơn</button>
     <button data-v="rec" data-m="HH">Quay hàng hoàn</button>
     <button data-v="list" data-m="HH">Video hàng hoàn</button>
   </div></div>
@@ -456,16 +455,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <div class="hint sxInfo" style="margin:8px 0;white-space:normal"></div>
   <div id="sxDatBody" class="sxbody"></div>
 </section>
-<section id="vTien" class="card view" hidden>
-  <h2>Tiến độ đóng hàng</h2>
-  <div class="filters">
-    <label>Ngày <input type="date" id="tDay"></label>
-    <button id="btnTienReload" class="primary">Tải lại</button>
-    <button id="btnTienCopy" hidden>Chép danh sách gửi CSKH</button>
-  </div>
-  <div class="hint" id="tienInfo" style="margin:8px 0"></div>
-  <div id="tienBody"></div>
-</section>
+<section id="vTien" class="card view" hidden></section>
 <section id="vList" class="card view" hidden>
   <h2 id="lTitle"></h2>
   <div class="filters">
@@ -567,6 +557,9 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <button id="btnSoatCsv">Xuất CSV</button>
     <button id="btnSoatClear" class="danger">Xóa danh sách ngày này</button>
   </div>
+  <!-- anh Tùng 01/12/2026: Tiến độ đóng hàng gộp vào Soát đơn (trùng nhau): tóm tắt ở đầu, bảng soát chi tiết ở dưới -->
+  <div id="tienWrap" style="margin:6px 0 14px"><div style="display:none"><input type="date" id="tDay"><button id="btnTienReload">Tải lại</button></div><div class="hint" id="tienInfo" style="margin:4px 0"></div><button id="btnTienCopy" hidden>Chép danh sách gửi CSKH</button><div id="tienBody"></div></div>
+  <h3 class="tsec" style="margin-top:6px">Bảng soát chi tiết</h3>
   <div class="hint" id="soatInfo" style="margin:8px 0"></div>
   <div class="cards" id="soatCards"></div>
   <div id="huyBox" hidden style="border:2px solid var(--red);border-radius:10px;padding:12px;margin:10px 0 16px;background:#fff5f5">
@@ -2253,6 +2246,7 @@ function go(view,mode){
     if(S.viewOnly){banner('Máy này đang ở chế độ chỉ xem. Muốn quay thì tải lại trang và bấm "Bắt đầu ca làm".','warn');return;}
     setMode(mode||S.mode);
   }
+  if(view==='tien')view='soat';   /* Tiến độ đóng hàng đã gộp vào Soát đơn */
   S.view=view;if(view==='list')S.listMode=mode||S.listMode||'DH';
   $('vRec').hidden=view!=='rec';$('vHome').hidden=view!=='home';$('vList').hidden=view!=='list';$('vTien').hidden=view!=='tien';$('vSoat').hidden=view!=='soat';$('vXuat').hidden=view!=='xuat';$('vHoan').hidden=view!=='hoan';$('vNhap').hidden=view!=='nhap';$('vGiao').hidden=view!=='giao';
   $('vVe').hidden=view!=='xve';$('vNq').hidden=view!=='nhapquet';$('vCk').hidden=view!=='cankho';$('vSk').hidden=!/^sk/.test(view);$('vSxlo').hidden=view!=='sxlo';$('vSxve').hidden=view!=='sxve';$('vSxdat').hidden=view!=='sxdat';
@@ -2843,7 +2837,7 @@ async function startRemote(){
     keyLS.set(S.settings.apiKey||'');hienNguoiKho();
     try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
     $('gate').hidden=true;$('gate').style.display='none';
-    chips();go(location.hash==='#sx'?'sxlo':S.lite||innerWidth<700?'tien':'home');
+    chips();go(location.hash==='#sx'?'sxlo':S.lite||innerWidth<700?'soat':'home');
     banner('Đang XEM TỪ XA: số liệu lấy từ máy chủ, tự làm mới 2 phút một lần. Không mở được video (video nằm ở máy kho).','ok');
   }catch(e){
     msg.textContent='Chưa xem từ xa được: '+(e.message==='HTTP 401'?'sai mã truy cập. Bấm lại nút trên để dán mã khác.':(e.message||e.name));
@@ -3865,7 +3859,7 @@ async function tienHoanTai(){
   try{const [m,e]=await Promise.all([hoanMarksLoad(),nhapLoad()]);TH.marks=m||{};TH.entries=e||[];TH.err='';}
   catch(x){TH.err=x.message||x.name;}
   finally{TH.at=Date.now();TH.busy=false;}
-  if(S.view==='tien')renderTien();
+  if(S.view==='soat'||S.view==='tien')renderTien();
 }
 function renderTien(){
   const el=$('tienBody');if(!el)return;
@@ -4236,7 +4230,7 @@ function renderChua(){
     else{btn('Xong',()=>mark(x,'xong'));btn('Đơn hủy',()=>mark(x,'huy'));}
   });
 }
-const chuaPaint=()=>{if(S.view==='soat')renderChua();else if(S.view==='tien')renderTien();};
+const chuaPaint=()=>{if(S.view==='soat'){renderChua();renderTien();}};
 /* tra sản phẩm, kênh, trạng thái của các đơn chưa đóng (chỉ đọc Pancake; mỗi mã tra một lần) */
 async function chuaLoad(){
   if(CHUA.busy||!checkOn()||SOAT.err)return;
@@ -4500,7 +4494,7 @@ $('btnPickDir').onclick=async()=>{
 };
 $('mDH').onclick=()=>go('rec','DH');$('mHH').onclick=()=>go('rec','HH');
 $('btnView').onclick=startView;$('btnRemote').onclick=startRemote;
-setInterval(()=>{if(S.remote&&!document.querySelector('dialog[open]'))remoteVideos().then(()=>S.view==='tien'?soatReload(false):refresh()).catch(()=>{});},120000);
+setInterval(()=>{if(S.remote&&!document.querySelector('dialog[open]'))remoteVideos().then(()=>S.view==='soat'?soatReload(false):refresh()).catch(()=>{});},120000);
 $('btnXuatLoad').onclick=()=>xuatLoad(false);
 setInterval(xuatTick,30000);addEventListener('beforeprint',()=>{XUAT.printing=true;});addEventListener('afterprint',()=>{XUAT.printing=false;});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')xuatTick();});
