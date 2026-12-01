@@ -2338,15 +2338,20 @@ function renderHome(noLoad){
   const thieu=vToday.filter(v=>v.mode==='DH'&&/^Thiếu/.test(v.check||'')).length,sai=vToday.filter(v=>v.mode==='DH'&&/sai/.test(v.check||'')).length;
   /* 1. Đóng hàng hôm nay */
   the('Đóng hàng hôm nay','trend','soat',(line,note)=>{
-    const m=cho('soat','danh sách đơn');if(m&&!HOME.d.soat)return note(m);
-    const rows=SOAT.rows||[],inList=rows.filter(r=>r.c&&!r.old),tot=inList.length,done=inList.filter(r=>r.v).length;
-    const list=chuaList(),open=list.filter(x=>!x.state),chuaLy=open.filter(x=>x.why==='Chưa ghi lý do').length,K=SOAT.kpi||{};
-    if(tot)line('Đã đóng / đơn chuẩn bị',done+' / '+tot+' ('+Math.round(done*100/tot)+'%)',false,done===tot);
+    const m=cho('soat','danh sách đơn'),coDs=!(m&&!HOME.d.soat);if(!coDs)note(m);
+    const rows=coDs?SOAT.rows||[]:[],inList=rows.filter(r=>r.c&&!r.old),tot=inList.length,done=inList.filter(r=>r.v).length;
+    const list=coDs?chuaList():[],open=list.filter(x=>!x.state),chuaLy=open.filter(x=>x.why==='Chưa ghi lý do').length,K=SOAT.kpi||{};
+    if(!coDs){}else if(tot)line('Đã đóng / đơn chuẩn bị',done+' / '+tot+' ('+Math.round(done*100/tot)+'%)',false,done===tot);
     else note('Hôm nay chưa có danh sách đơn chuẩn bị (chị Hiền dán ở Soát đơn).');
-    line('Đơn chưa đóng còn phải xử lý',open.length,open.length>0);
-    line('Trong đó chưa ghi lý do',chuaLy,chuaLy>0);
+    if(coDs){line('Đơn chưa đóng còn phải xử lý',open.length,open.length>0);
+    line('Trong đó chưa ghi lý do',chuaLy,chuaLy>0);}
     if(K.oldOpen)line('Đơn cũ ngày trước chưa xử lý xong',K.oldOpen,true);
     line('Đóng thiếu hàng / quét sai mã',thieu+' / '+sai,thieu+sai>0);
+    /* video gộp vào thẻ này (anh Tùng 01/12/2026) */
+    let size=0;for(const v of S.videos)size+=v.size||0;
+    line('Video hôm nay: đóng hàng / hàng hoàn',vToday.filter(v=>v.mode==='DH').length+' / '+vToday.filter(v=>v.mode==='HH').length);
+    line('Tổng video · dung lượng',fmt(S.videos.length)+' · '+(size/1073741824).toFixed(2)+' GB');
+    if(S.pending)line('Video chờ ghi vào thư mục',S.pending,true);
   });
   /* 2. Hàng hoàn */
   the('Hàng hoàn','back','hoan',(line,note)=>{
@@ -2389,14 +2394,6 @@ function renderHome(noLoad){
     line('Đơn còn vấn đề',con.length,con.length>0);
     line('Trong đó chưa ai xử lý',chua.length,chua.length>0);
     if(d.ngay)note('Theo báo cáo Viettel ngày '+String(d.ngay).slice(8,10)+'/'+String(d.ngay).slice(5,7)+'.');
-  });
-  /* 6. Video */
-  the('Video đóng hàng','pie','list',(line,note)=>{
-    let size=0;for(const v of S.videos)size+=v.size||0;
-    line('Video hôm nay: đóng hàng / hàng hoàn',vToday.filter(v=>v.mode==='DH').length+' / '+vToday.filter(v=>v.mode==='HH').length);
-    line('Tổng video · dung lượng',fmt(S.videos.length)+' · '+(size/1073741824).toFixed(2)+' GB');
-    line('Video chờ ghi vào thư mục',S.pending||0,S.pending>0);
-    if(!canStore())note('Máy này chưa mở thư mục video nên chỉ thấy video máy chủ.');
   });
   const P=window.NAV_IC||{};for(const i of el.querySelectorAll('i[data-ic]'))i.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(P[i.dataset.ic]||'')+'</svg>';
   /* bảng video theo ngày (trước là nội dung chính của Tổng quan) */
