@@ -3,7 +3,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
-import { chiMucDaDong, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
+import { chiMucDaDong, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatSoKho, tomTatTon, vnDay, vnTime } from "./kho-doc";
+import { docTon } from "./so-kho";
 import { cached, cleanCodes, dayGet, dayWrite, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
 /**
@@ -130,18 +131,28 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       title: "Magickids: tồn kho thực và tổng kiểm kho (trang Quản lý kho)",
       description:
         "Tồn thực Pancake gom theo mã hàng (chỉ mã, không tên sản phẩm) và số đơn đang chờ hàng; lọc `ma` để xem từng phân loại. " +
-        "`kiem_ke` = ngày bắt đầu đợt tổng kiểm kho: tổng số đếm và các phân loại lệch so với tồn Pancake. Số lưu tạm 10 phút. Chỉ đọc.",
+        "`kiem_ke` = ngày của sổ đếm tab Tổng kiểm kho (mỗi ngày đếm là một đợt riêng): số lượt đếm và phân loại lệch Pancake. " +
+        "`so_kho` = tồn theo sổ kho (cột 'Đã kiểm' trang Quản lý kho): số kho đã kiểm, đợt kiểm, lệch Pancake; có `ma` thì mọi phân loại của mã, không có thì các phân loại đã kiểm còn lệch. " +
+        "Số kiểm giấy 29/11 chỉ có trong `so_kho`, không có trong `kiem_ke`. Số lưu tạm 10 phút. Chỉ đọc.",
       inputSchema: {
         ma: z.array(z.string().trim().min(3).max(30)).max(30).optional().describe("Mã hàng cần xem, vd ADT26001"),
-        kiem_ke: date.optional().describe("Ngày bắt đầu đợt tổng kiểm kho"),
+        kiem_ke: date.optional().describe("Ngày của sổ đếm tab Tổng kiểm kho"),
+        so_kho: z.boolean().optional().describe("true = kèm tồn theo sổ kho (đã kiểm, đợt kiểm, lệch Pancake)"),
       },
       annotations: ro,
     },
-    safe(async ({ ma, kiem_ke }: { ma?: string[]; kiem_ke?: string }) => {
+    safe(async ({ ma, kiem_ke, so_kho }: { ma?: string[]; kiem_ke?: string; so_kho?: boolean }) => {
       const now = Date.now();
       const stock = await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0);
       const out: Record<string, unknown> = { doc_luc: vnTime(now), so_ton_luc: vnTime(stock.at), ...tomTatTon(stock.stock, ma) };
-      if (kiem_ke) out.kiem_ke = { dot: kiem_ke, ...tomTatKiemKe((await kiemList(kiem_ke)).entries, stock.stock) };
+      if (kiem_ke) {
+        const kk = tomTatKiemKe((await kiemList(kiem_ke)).entries, stock.stock);
+        out.kiem_ke = { dot: kiem_ke, ...kk, ...(kk.luot_dem === 0 ? { ghi_chu: "Ngày này không có lượt đếm trên tab Tổng kiểm kho. Số kiểm đã chốt (cả kiểm giấy 29/11) xem bằng so_kho=true." } : {}) };
+      }
+      if (so_kho) {
+        const so = await cached("sokho-mcp", 10 * 60_000, () => docTon());
+        out.so_kho = { so_kho_luc: vnTime(so.at), ...tomTatSoKho(so.rows, stock.stock, ma) };
+      }
       return out;
     })
   );

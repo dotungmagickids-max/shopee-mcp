@@ -172,3 +172,26 @@ describe("noi-bo-tools", () => {
     assert.equal(locHoSo([row(1, "M001", "co_media"), row(2, "M002", "cho_chup")], undefined, "m002").length, 1);
   });
 });
+
+it("tomTatSoKho: lọc mã trả mọi phân loại kèm lệch Pancake; không lọc chỉ trả đã kiểm còn lệch", async () => {
+  const { tomTatSoKho } = await import("../src/lib/kho-doc");
+  const rows = [
+    { sku: "TESTA01DO130", kiem: "da_chuan_hoa", dot_kiem: "2026-11-29", moc_nguon: "kiem_dem", ton: 5 },
+    { sku: "TESTA01DO140", kiem: "da_chuan_hoa", dot_kiem: "2026-11-29", moc_nguon: "kiem_dem", ton: 3 },
+    { sku: "TESTA01DO150", kiem: "chua_kiem", dot_kiem: null, moc_nguon: "anh_chup_pancake", ton: 9 },
+    { sku: "TESTB02XANH160", kiem: "da_chuan_hoa", dot_kiem: "2026-12-01", moc_nguon: "kiem_dem", ton: 0 },
+  ];
+  const stock: any[] = [["TESTA01DO130", 4, "", "TESTA01", 0], ["TESTA01DO140", 3, "", "TESTA01", 0], ["TESTA01DO150", 2, "", "TESTA01", 0], ["TESTB02XANH160", 1, "", "TESTB02", 0]];
+  const a: any = tomTatSoKho(rows, stock, ["testa01"]);
+  assert.equal(a.phan_loai, 3);
+  assert.equal(a.phan_loai_da_kiem, 2);
+  assert.deepEqual(a.da_kiem_theo_dot, { "2026-11-29": 2 });
+  assert.equal(a.theo_phan_loai[0].lech, 1);
+  assert.equal(a.theo_phan_loai[2].da_kiem, false);
+  const b: any = tomTatSoKho(rows, stock);
+  assert.equal(b.phan_loai_da_kiem_lech, 2);
+  assert.deepEqual(b.lech.map((x: any) => x.ma), ["TESTA01DO130", "TESTB02XANH160"]);
+  const c: any = tomTatSoKho(rows, null, ["TESTA01"]);
+  assert.equal(c.theo_phan_loai[0].lech, null);
+  assert.equal(c.ton_pancake, "chưa đọc được tồn Pancake");
+});

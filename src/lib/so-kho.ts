@@ -263,7 +263,7 @@ export async function docTon(sku?: string): Promise<any> {
   const maBy = new Map(mas.map((m) => [m.sku, m]));
   const rows = [...skus].sort().map((s) => {
     const m = maBy.get(s);
-    return { sku: s, kiem: m?.kiem ?? "chua_kiem", tem: m?.tem ?? "chua_tem", moc_nguon: m?.moc_nguon ?? null, moc_luc: m?.moc_luc ?? null, ...tinhTon(m, by.get(s) ?? []) };
+    return { sku: s, kiem: m?.kiem ?? "chua_kiem", dot_kiem: m?.dot_kiem ?? null, tem: m?.tem ?? "chua_tem", moc_nguon: m?.moc_nguon ?? null, moc_luc: m?.moc_luc ?? null, ...tinhTon(m, by.get(s) ?? []) };
   });
   return { at: Date.now(), rows };
 }
