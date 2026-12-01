@@ -365,7 +365,7 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
         "Uploads a photo post (1–35 JPG/WEBP images from public direct URLs, e.g. Drive uc?export=download links) to the " +
         "authorized TikTok channel's inbox as a DRAFT (Content Posting API, Photo Mode, MEDIA_UPLOAD). Nothing goes public: " +
         "the owner opens the TikTok app notification, adds the product link and posts. Images are served to TikTok through " +
-        "magickids.vn/api/tiktok/anh (verified domain). Check status with tiktok_video_status. Tell the owner which images and channel first.",
+        "www.magickids.vn/api/tiktok/anh (verified URL prefix). Check status with tiktok_video_status. Tell the owner which images and channel first.",
       inputSchema: {
         image_urls: z.array(z.string()).min(1).max(35).describe("Public direct links to JPG/WEBP images, in display order"),
         title: z.string().max(90).optional().describe("Post title (≤ 90 chars)"),
