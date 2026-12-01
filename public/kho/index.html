@@ -176,6 +176,17 @@ details.log div{max-height:120px;overflow:auto;font-family:Consolas,monospace}
 .tv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .tv b{font-size:18px}
 .tv.bad b{color:var(--red)}
+/* anh Tùng 01/12/2026: tóm tắt Soát đơn gọn lại, ô nhỏ xếp lưới cho đỡ kéo */
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:0 0 4px}
+.tgrid .tv{flex-direction:column;justify-content:flex-start;gap:2px;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.tgrid .tv span{font-size:12.5px;line-height:1.25;color:#555}
+.tgrid .tv b{font-size:17px}
+.tgrid .tv.z{opacity:.55}
+.tgrid .tv.bad{border-color:#e3b4b4;background:#fffafa}
+#tienBody .tsec{margin:10px 0 5px;font-size:15px}
+#tienBody .tbig{margin:4px 0 8px;padding:8px 12px}
+#tienBody .tk{padding:3px 0}
+@media(max-width:700px){.tgrid{grid-template-columns:1fr 1fr}}
 .tgrp{margin:12px 0 4px;font-weight:700}
 .tcard{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;background:#fff;word-break:break-word}
 .tcard .c{font-family:Consolas,monospace;font-weight:700}
@@ -3903,7 +3914,8 @@ function renderTien(){
   const thieu=vday.filter(v=>/^Thiếu/.test(v.check||'')).length,sai=vday.filter(v=>/sai/.test(v.check||'')).length;
   const xong=list.filter(x=>x.state==='xong').length,huy=list.filter(x=>x.state==='huy').length,chuaLyDo=open.filter(x=>x.why==='Chưa ghi lý do').length;
   el.append(mk('h3','tsec','Vấn đề trong ngày'));
-  const line=(label,val,bad)=>{const r=mk('div','tv'+(bad?' bad':''));r.append(mk('span','',label),mk('b','',val));el.append(r);};
+  let G=mk('div','tgrid');el.append(G);
+  const line=(label,val,bad)=>{const z=val===0||/^0 /.test(String(val));const r=mk('div','tv'+(bad?' bad':'')+(z&&!bad?' z':''));r.append(mk('span','',label),mk('b','',val));G.append(r);};
   line('Đơn chưa đóng còn phải xử lý',open.length,open.length>0);
   const cuOpen=open.filter(x=>x.cu).length;if(cuOpen)line('Trong đó đơn cũ từ các ngày trước',cuOpen,true);
   if(chuaLyDo)line('Trong đó kho chưa ghi lý do',chuaLyDo,true);
@@ -3917,6 +3929,7 @@ function renderTien(){
   el.append(mk('h3','tsec','Hàng hoàn trong ngày'));
   if(!TH.marks){el.append(mk('div','hint',TH.err?'Chưa tải được hàng hoàn ('+TH.err+').':canStore()?'Đang tải hàng hoàn…':'Máy này chưa mở thư mục video hoặc chưa đăng nhập nên chưa xem được hàng hoàn.'));}
   else{
+    G=mk('div','tgrid');el.append(G);
     const ve=Object.values(TH.marks).filter(m=>m&&m.state&&m.at&&dayStr(new Date(m.at))===day);
     const huyLai=ve.filter(m=>/^Đơn hủy/.test(m.note||'')).length;
     line('Kiện hoàn ghi về / cập nhật trong ngày',ve.length);
