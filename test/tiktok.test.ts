@@ -149,6 +149,11 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
       case "/open_api/v1.3/gmv_max/identity/get/":
         return ok({ identity_list: [{ identity_id: "id1", identity_type: "TTS_TT", store_id: "7500", display_name: "Kênh MK", product_gmv_max_available: true }] });
       case "/open_api/v1.3/gmv_max/video/get/":
+        if (url.searchParams.get("keyword") === "7400000000000000009" && !url.searchParams.get("spu_id_list"))
+          return ok({
+            item_list: [{ item_id: "7400000000000000009", text: "Video mới QD26001", can_change_anchor: true, identity_info: { identity_id: "id1", identity_type: "TTS_TT", store_id: "7500" } }],
+            page_info: { page: 1, page_size: 50, total_number: 1, total_page: 1 },
+          });
         return ok({
           item_list: [
             { item_id: "7400000000000000001", text: "Áo polo ADT25002", can_change_anchor: true, identity_info: { identity_id: "id1", identity_type: "TTS_TT", store_id: "7500", display_name: "Kênh MK", profile_image: "x" }, video_info: { duration: 14 } },
@@ -545,6 +550,16 @@ describe("GMV Max: gắn video với sản phẩm", () => {
   it("video không cho đổi liên kết thì báo lỗi, không gửi lệnh gắn", async () => {
     await assert.rejects(gmvMaxLinkVideo({ itemId: "7400000000000000002", spuId: "1729000000000000001" }), /can_change_anchor/);
     assert.equal(calls.some((x) => x.url.pathname.endsWith("/custom_anchor_video_list/create/")), false);
+  });
+
+  it("video mới không có trong danh sách lọc theo SPU thì tìm lại theo mã video rồi gắn", async () => {
+    const r = await gmvMaxLinkVideo({ itemId: "7400000000000000009", spuId: "1729000000000000001" });
+    assert.match(r.result, /Đã gắn/);
+    const gets = calls.filter((c) => c.url.pathname === "/open_api/v1.3/gmv_max/video/get/");
+    assert.equal(gets.length, 2);
+    assert.equal(gets[1].url.searchParams.get("spu_id_list"), null);
+    const c = calls.find((x) => x.url.pathname.endsWith("/custom_anchor_video_list/create/"))!;
+    assert.equal((c.body as { custom_anchor_video_list: { item_id: string }[] }).custom_anchor_video_list[0].item_id, "7400000000000000009");
   });
 
   it("video không có trong danh sách thì báo lỗi", async () => {

@@ -471,8 +471,13 @@ export async function gmvMaxLinkVideo(opts: { itemId: string; spuId: string; sto
   const acc = await resolveAccount(opts.account);
   const store = await gmvStore(acc.token, acc.id, opts.storeId);
   const r = await fetchGmvVideos({ token: acc.token, advertiserId: acc.id, store, spuId: opts.spuId, keyword: opts.itemId });
-  const video = r.items.find((v) => v.item_id === opts.itemId);
-  if (!video) throw new Error(`Không thấy video ${opts.itemId} trong danh sách gắn được với sản phẩm ${opts.spuId}. Kiểm video đã đăng công khai trên kênh đã nối tài khoản quảng cáo.`);
+  let video = r.items.find((v) => v.item_id === opts.itemId);
+  if (!video) {
+    // Danh sách lọc theo spu_id hay thiếu video mới đăng (02/12: video QD26001 có khi tìm theo keyword, không có khi kèm spu_id).
+    const byId = await fetchGmvVideos({ token: acc.token, advertiserId: acc.id, store, keyword: opts.itemId });
+    video = byId.items.find((v) => v.item_id === opts.itemId);
+  }
+  if (!video) throw new Error(`Không thấy video ${opts.itemId} (đã tìm theo sản phẩm ${opts.spuId} và theo mã video). Kiểm video đã đăng công khai trên kênh đã nối tài khoản quảng cáo.`);
   if (video.can_change_anchor === false) throw new Error(`Video ${opts.itemId} không cho đổi liên kết sản phẩm (can_change_anchor = false).`);
   const data = (await call("/gmv_max/creation/custom_anchor_video_list/create/", {
     token: acc.token,
