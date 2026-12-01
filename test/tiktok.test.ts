@@ -20,6 +20,7 @@ delete process.env.TOKEN_ENC_KEY;
 const { signRequest, isReadOnly, rawCall } = await import("../src/lib/tiktok/client");
 const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl, uploadPhotoDraft, photoMime, photoProxyUrl, verifyPhotoSig } = await import("../src/lib/tiktok/content");
 const photoRoute = await import("../src/app/api/tiktok/anh/route");
+const photoFileRoute = await import("../src/app/api/tiktok/anh/[file]/route");
 const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts, relaySignature, verifyRelay, gmvMaxVideos, gmvMaxLinkVideo } = await import("../src/lib/tiktok/ads");
 const relayRoute = await import("../src/app/api/tiktok/ads/relay/route");
 const { adsProfit, codeFromTitle, labelOf } = await import("../src/lib/tiktok/ads-profit");
@@ -375,7 +376,8 @@ describe("Content Posting: đẩy bộ ảnh vào nháp", () => {
     assert.equal(body.source_info.photo_images.length, 2);
     for (const [i, link] of body.source_info.photo_images.entries()) {
       const u = new URL(link);
-      assert.equal(u.origin + u.pathname, "https://www.magickids.vn/api/tiktok/anh");
+      assert.ok(link.startsWith("https://www.magickids.vn/api/tiktok/anh/"));
+      assert.equal(u.origin + u.pathname, "https://www.magickids.vn/api/tiktok/anh/i.jpg");
       const src = Buffer.from(u.searchParams.get("u")!, "base64url").toString();
       assert.equal(src, `https://img.test/${i + 1}.jpg`);
       assert.ok(verifyPhotoSig(src, u.searchParams.get("s")!));
@@ -399,6 +401,10 @@ describe("Content Posting: đẩy bộ ảnh vào nháp", () => {
     const u = new URL(photoProxyUrl("https://img.test/1.jpg"));
     u.searchParams.set("u", Buffer.from("https://evil.test/x.jpg").toString("base64url"));
     assert.equal((await photoRoute.GET(new Request(u))).status, 403);
+    const sub = await photoFileRoute.GET(new Request(photoProxyUrl("https://img.test/1.jpg")), { params: Promise.resolve({ file: "i.jpg" }) });
+    assert.equal(sub.status, 200);
+    const ver = await photoFileRoute.GET(new Request("https://www.magickids.vn/api/tiktok/anh/tiktok92xXU5KwmbOcuooK6tmv5chEiHeb2MNg.txt"), { params: Promise.resolve({ file: "tiktok92xXU5KwmbOcuooK6tmv5chEiHeb2MNg.txt" }) });
+    assert.match(await ver.text(), /^tiktok-developers-site-verification=/);
     const png = await photoRoute.GET(new Request(photoProxyUrl("https://img.test/a.png")));
     assert.equal(png.status, 502);
   });
