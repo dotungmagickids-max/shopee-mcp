@@ -582,7 +582,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   </div>
   <h3 class="tsec" style="margin-top:6px">Bảng soát chi tiết</h3>
   <div class="hint" id="soatInfo" style="margin:8px 0"></div>
-  <div class="cards" id="soatCards"></div>
+  <div class="cards" id="soatCards" hidden></div>  <!-- 01/12: số đã gộp lên tóm tắt đầu trang -->
   <div id="huyBox" hidden style="border:2px solid var(--red);border-radius:10px;padding:12px;margin:10px 0 16px;background:#fff5f5">
     <h3 style="margin:0 0 6px;font-size:16px;color:var(--red)">Đơn đã hủy sau khi đóng: lấy lại hàng, KHÔNG giao cho hãng vận chuyển</h3>
     <div class="hint" id="huyInfo" style="margin:0 0 8px;white-space:normal"></div>
@@ -3821,6 +3821,7 @@ function renderSoat(){
   SOAT.oldRows=oldRows;
   const oldOpen=oldRows.filter(r=>{const st=(r.notes[r.key]||{}).state;return st!=='xong'&&st!=='huy';}).length;
   $('soatInfo').textContent=SOAT.err||(data.codes.length?'Danh sách chuẩn bị cập nhật lúc '+(data.updatedAt?vnTime(data.updatedAt):'–')+'. Bấm "Tải lại" để lấy số mới từ máy khác.'+(SOAT.cloudErr&&!S.remote?' CHƯA LẤY ĐƯỢC ĐƠN MÁY KHÁC ĐÃ ĐÓNG ('+SOAT.cloudErr+'): số "Đã đóng" có thể thiếu.':''):'Ngày này chưa có danh sách đơn chuẩn bị. Bấm "Dán danh sách đơn chuẩn bị".');
+  SOAT.kpi={other,oldDone,oldOpen,oldErr:!!(SOAT.oldErr&&!oldRows.length)};
   const cards=$('soatCards');cards.textContent='';
   const kpi=(label,val,cls)=>{const c=document.createElement('div');c.className='kpi '+(cls||'');const b=document.createElement('b');b.textContent=val;const s=document.createElement('span');s.textContent=label;c.append(b,s);cards.append(c);};
   kpi('Đơn chuẩn bị',data.codes.length);kpi('Đã đóng trong ngày',done);
@@ -3917,8 +3918,11 @@ function renderTien(){
   let G=mk('div','tgrid');el.append(G);
   const line=(label,val,bad)=>{const z=val===0||/^0 /.test(String(val));const r=mk('div','tv'+(bad?' bad':'')+(z&&!bad?' z':''));r.append(mk('span','',label),mk('b','',val));G.append(r);};
   line('Đơn chưa đóng còn phải xử lý',open.length,open.length>0);
-  const cuOpen=open.filter(x=>x.cu).length;if(cuOpen)line('Trong đó đơn cũ từ các ngày trước',cuOpen,true);
   if(chuaLyDo)line('Trong đó kho chưa ghi lý do',chuaLyDo,true);
+  const K=SOAT.kpi||{};
+  line('Đơn cũ (ngày trước) chưa xử lý xong',K.oldErr?'?':(K.oldOpen||0),!!(K.oldOpen||K.oldErr));
+  if(tot)line('Đơn trong danh sách đã đóng từ ngày khác',K.other||0);
+  if(K.oldDone)line('Đơn tồn ngày trước, đóng hôm nay',K.oldDone);
   if(xong||huy)line('Đơn chưa đóng đã xử lý xong / đơn hủy',xong+' / '+huy);
   if(tot)line('Đóng ngoài danh sách',ngoai,ngoai>0);
   line('Lấy hàng lệch (kho lấy mã khác đơn)',LECH.err?'?':lech,lech>0||!!LECH.err);
