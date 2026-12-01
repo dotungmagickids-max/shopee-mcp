@@ -370,7 +370,7 @@ describe("Content Posting: đẩy bộ ảnh vào nháp", () => {
     assert.equal(body.source_info.photo_images.length, 2);
     for (const [i, link] of body.source_info.photo_images.entries()) {
       const u = new URL(link);
-      assert.equal(u.origin + u.pathname, "https://magickids.vn/api/tiktok/anh");
+      assert.equal(u.origin + u.pathname, "https://www.magickids.vn/api/tiktok/anh");
       const src = Buffer.from(u.searchParams.get("u")!, "base64url").toString();
       assert.equal(src, `https://img.test/${i + 1}.jpg`);
       assert.ok(verifyPhotoSig(src, u.searchParams.get("s")!));

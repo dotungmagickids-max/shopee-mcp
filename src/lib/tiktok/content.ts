@@ -267,9 +267,9 @@ export function verifyPhotoSig(src: string, sig: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Gốc tên miền đã xác minh với TikTok (mặc định https://magickids.vn). */
+/** Gốc tên miền đã xác minh với TikTok (mặc định https://www.magickids.vn — magickids.vn chuyển 308 sang www). */
 export function photoBase(): string {
-  return (process.env.TIKTOK_PHOTO_BASE_URL || "https://magickids.vn").replace(/\/$/, "");
+  return (process.env.TIKTOK_PHOTO_BASE_URL || "https://www.magickids.vn").replace(/\/$/, "");
 }
 
 export function photoProxyUrl(src: string): string {
