@@ -545,7 +545,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <h2>Viettel Post: giao có vấn đề</h2>
   <div class="filters">
     <button id="btnGiaoLoad" class="primary">Tải lại</button>
-    <select id="gLoc"><option value="mo">Đang có vấn đề</option><option value="chua">Chưa ghi kết quả</option><option value="roi">Đã rời danh sách (30 ngày)</option><option value="">Tất cả</option></select>
+    <select id="gLoc"><option value="mo">Đang có vấn đề</option><option value="qua">Quá hạn 2 ngày chưa xong</option><option value="chua">Chưa ghi kết quả</option><option value="roi">Đã rời danh sách (30 ngày)</option><option value="">Tất cả</option></select>
     <input type="search" id="gQ" placeholder="Tìm mã đơn, mã phân loại, lý do">
   </div>
   <div class="hint" id="giaoInfo" style="margin:8px 0;white-space:normal"></div>
@@ -2392,6 +2392,8 @@ function renderHome(noLoad){
     const d=HOME.d.giao;if(!d)return note(cho('giao','danh sách Viettel'));
     const rs=d.rows||[],con=rs.filter(r=>r.con),mk_=d.marks||{},chua=con.filter(r=>!(mk_[r.ma]||{}).state);
     line('Đơn còn vấn đề',con.length,con.length>0);
+    const qua=con.filter(r=>giaoDays(r)>=GIAO_HAN);
+    line('Quá hạn '+GIAO_HAN+' ngày chưa xong',qua.length,qua.length>0);
     line('Trong đó chưa ai xử lý',chua.length,chua.length>0);
     if(d.ngay)note('Theo báo cáo Viettel ngày '+String(d.ngay).slice(8,10)+'/'+String(d.ngay).slice(5,7)+'.');
   });
@@ -3213,6 +3215,7 @@ function giaoTong(){
   bang('Theo kết quả đã ghi',r=>(GIAO_KQ.find(k=>k[0]===((GIAO.marks[r.ma]||{}).state||''))||GIAO_KQ[0])[1]);
   box.append(mk('p','hint','Cứu được = đơn từng có vấn đề, nay đã rời danh sách và không nằm trong danh sách hoàn của Viettel Post. Hoàn = đã chuyển sang danh sách hoàn.'));
 }
+const GIAO_HAN=2;   /* anh Tùng 01/12/2026: đơn Viettel giao có vấn đề phải xử lý xong (rời danh sách) trong 2 ngày */
 const giaoDays=r=>r.since?Math.max(0,Math.floor((Date.now()-r.since)/86400000)):0;
 async function giaoOpen(force){
   if(GIAO.busy)return;
@@ -3235,10 +3238,11 @@ async function giaoSave(ma,patch,luu){
 function giaoKpi(){
   const cards=$('giaoCards');cards.textContent='';
   const kpi=(label,val,cls)=>{const c=document.createElement('div');c.className='kpi '+(cls||'');const b=document.createElement('b');b.textContent=val;const s=document.createElement('span');s.textContent=label;c.append(b,s);cards.append(c);};
-  const mo=GIAO.rows.filter(r=>r.con),chua=mo.filter(r=>!(GIAO.marks[r.ma]||{}).state),lau=mo.filter(r=>giaoDays(r)>=3);
+  const mo=GIAO.rows.filter(r=>r.con),chua=mo.filter(r=>!(GIAO.marks[r.ma]||{}).state),lau=mo.filter(r=>giaoDays(r)>=GIAO_HAN),sapHan=mo.filter(r=>giaoDays(r)===GIAO_HAN-1);
   kpi('Đơn đang có vấn đề',mo.length);
   kpi('Chưa ghi kết quả',chua.length,chua.length?'amber':'');
-  kpi('Nằm trong danh sách từ 3 ngày',lau.length,lau.length?'bad':'');
+  kpi('QUÁ HẠN '+GIAO_HAN+' ngày chưa xong',lau.length,lau.length?'bad':'');
+  kpi('Hết hạn trong hôm nay',sapHan.length,sapHan.length?'amber':'');
   const roi=GIAO.rows.filter(r=>!r.con),cuu=roi.filter(r=>r.kq==='giao').length;
   kpi('Cứu được / đã rời (30 ngày)',cuu+' / '+roi.length+(roi.length?' ('+giaoPct(cuu,roi.length)+')':''));
   giaoTong();
@@ -3248,7 +3252,7 @@ function renderGiao(){
   const mk=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x;};
   const ng=GIAO.ngay?GIAO.ngay.slice(8,10)+'/'+GIAO.ngay.slice(5,7):'';
   $('giaoInfo').textContent=GIAO.err||(GIAO.busy?'Đang tải…':!GIAO.at?'':!GIAO.ngay?'Chưa nhận được báo cáo nào của Viettel Post cho khâu giao.'
-    :'Theo báo cáo Viettel Post ngày '+ng+' (mỗi ngày một báo cáo, nhận sáng hôm sau). Ghi kết quả ở đây chỉ lưu vào sổ của phần mềm, không đổi gì trên Viettel Post. Không ghi tên, số điện thoại khách vào ô ghi chú.');
+    :'Theo báo cáo Viettel Post ngày '+ng+' (mỗi ngày một báo cáo, nhận sáng hôm sau). Hạn xử lý xong: '+GIAO_HAN+' ngày kể từ khi đơn vào danh sách. Ghi kết quả ở đây chỉ lưu vào sổ của phần mềm, không đổi gì trên Viettel Post. Không ghi tên, số điện thoại khách vào ô ghi chú.');
   giaoKpi();body.textContent='';
   if(GIAO.err||GIAO.busy||!GIAO.at)return;
   const loc=$('gLoc').value,q=$('gQ').value.trim().toUpperCase();
@@ -3256,6 +3260,7 @@ function renderGiao(){
     const m=GIAO.marks[r.ma]||{};
     if(loc==='mo'&&!r.con)return false;
     if(loc==='chua'&&(!r.con||m.state))return false;
+    if(loc==='qua'&&(!r.con||giaoDays(r)<GIAO_HAN))return false;
     if(loc==='roi'&&r.con)return false;
     if(q&&!(r.ma+' '+r.id+' '+r.reason+' '+r.status+' '+r.items.map(i=>i.sku).join(' ')).toUpperCase().includes(q))return false;
     return true;
@@ -3266,12 +3271,12 @@ function renderGiao(){
   body.append(mk('p','hint',[...by.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]+': '+x[1]).join(' · ')));
   for(const r of list){
     const m=GIAO.marks[r.ma]||{},d=giaoDays(r);
-    const c=mk('div','gi'+(r.con&&d>=3?' old':'')+(r.con?'':' roi'));
+    const c=mk('div','gi'+(r.con&&d>=GIAO_HAN?' old':'')+(r.con?'':' roi'));
     const a=mk('div');
     const top=mk('div');top.append(mk('span','ma',r.ma),document.createTextNode(r.id?'  ·  đơn '+r.id:''),document.createTextNode('  ·  '+r.channel));a.append(top);
     a.append(mk('div','ly',(r.status?r.status+': ':'')+(r.reason||'không ghi lý do')));
     a.append(mk('div','sp',r.items.length?r.items.map(i=>i.sku+(i.quantity>1?' ×'+i.quantity:'')).join(', '):'Chưa tra được sản phẩm trên Pancake'));
-    if(r.con)a.append(mk('div','sp',d?'Trong danh sách '+d+' ngày':'Mới vào danh sách'));
+    if(r.con){const h=mk('div','sp',(d?'Trong danh sách '+d+' ngày':'Mới vào danh sách')+' · '+(d>=GIAO_HAN?'QUÁ HẠN (hạn xử lý '+GIAO_HAN+' ngày)':d===GIAO_HAN-1?'hết hạn trong hôm nay':'còn '+(GIAO_HAN-d)+' ngày để xử lý xong'));if(d>=GIAO_HAN)h.style.cssText='color:var(--red);font-weight:700';else if(d===GIAO_HAN-1)h.style.cssText='color:var(--amber);font-weight:700';a.append(h);}
     else{const k=mk('div','sp');k.append(mk('span','kq '+(r.kq==='hoan'?'hoan':'giao'),r.kq==='hoan'?'Không cứu được: đã chuyển hoàn':'Cứu được: đã giao'),document.createTextNode('  ·  báo cáo cuối '+r.ngay.slice(8,10)+'/'+r.ngay.slice(5,7)));a.append(k);}
     const b=mk('div'),sel=document.createElement('select'),note=document.createElement('input'),luu=mk('div','luu',m.at?'Ghi lúc '+vnTime(m.at).slice(0,16):'');
     for(const k of GIAO_KQ){const o=document.createElement('option');o.value=k[0];o.textContent=k[1];sel.append(o);}
