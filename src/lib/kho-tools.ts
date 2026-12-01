@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
 import { chiMucDaDong, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
-import { cached, dayGet, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
+import { cached, cleanCodes, dayGet, dayWrite, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
 /**
  * Trang kho (đóng hàng, Soát đơn, hàng hoàn, đơn hủy, Viettel Post, tồn, kiểm kê) cho các phòng AI soi chiếu số
@@ -145,4 +145,40 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       return out;
     })
   );
+  // Ghi duy nhất: thêm mã đơn vào danh sách Soát đơn (anh Tùng chốt thẳng với Hải 01/12/2026: "đẩy các đơn lên phần mềm đóng hàng").
+  // Chỉ THÊM (không thay, không xóa, không ghi chú); trang kho tự kéo về khi đồng bộ. Chỉ khóa read_write mới thấy công cụ này.
+  if (_ctx.access === "read_write") {
+    server.registerTool(
+      "mk_kho_them_don",
+      {
+        title: "Magickids: thêm đơn đã chuẩn bị vào Soát đơn (phần mềm đóng hàng)",
+        description:
+          "Thêm mã đơn (Shopee order_sn, mã TikTok, số đơn Pancake hoặc mã vận đơn) vào danh sách Soát đơn của trang kho cho một ngày (mặc định hôm nay, giờ VN). " +
+          "Chỉ thêm: mã đã có thì bỏ qua; không xóa, không thay danh sách, không ghi chú. Chỉ đưa đơn ĐÃ chuẩn bị/đẩy vận chuyển và đã được chị Hiền duyệt. " +
+          "Không ghi Shopee, Pancake hay Viettel Post. Trả về số mã thêm mới và tổng mã của ngày.",
+        inputSchema: {
+          ma_don: z.array(z.string().trim().min(5).max(40)).min(1).max(300).describe("Các mã đơn cần thêm"),
+          ngay: date.optional().describe("Ngày soát, mặc định hôm nay (giờ VN)"),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      safe(async ({ ma_don, ngay }: { ma_don: string[]; ngay?: string }) => {
+        const d = ngay ?? vnDay(Date.now());
+        const codes = cleanCodes(ma_don, 300);
+        const loai = ma_don.length - codes.length;
+        if (!codes.length) throw new Error("Không có mã đơn hợp lệ (chỉ chữ in hoa, số, - _; 5–40 ký tự).");
+        const truoc = new Set((await dayGet(d)).codes);
+        const sau = await dayWrite(d, { add: codes, nguon: "may-ai" });
+        const moi = codes.filter((c) => !truoc.has(c));
+        return {
+          ngay: d,
+          them_moi: moi.length,
+          da_co_san: codes.length - moi.length,
+          ...(loai > 0 ? { ma_khong_hop_le: loai } : {}),
+          tong_ma_trong_ngay: sau.codes.length,
+          ma_them_moi: moi,
+        };
+      })
+    );
+  }
 }
