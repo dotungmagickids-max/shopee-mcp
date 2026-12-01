@@ -22,7 +22,9 @@ import {
   uploadImages,
   uploadVideo,
 } from "./media-upload";
+import { searchPancakeOrders } from "./kho";
 import { shopSdk } from "./shopee";
+import { guardShip, isShipEndpoint, logRows, writeShipLog, type ShipLogRow } from "./ship-guard";
 import { db } from "./supabase";
 
 // Phiếu hàng về xưởng lưu qua MCP: cộng ngay vào sổ kho (anh Tùng chốt 30/11/2026).
@@ -163,6 +165,17 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
     shopIdInput: number | undefined,
     params: Record<string, unknown>
   ): Promise<CallToolResult> {
+    const { shopId, access, run } = prepare(endpointId, shopIdInput);
+    return audited(endpointId, shopId, access, async () => text(normalizeResult(await run(params))));
+  }
+
+  /** Same checks and audit as callEndpoint, but returns the raw SDK result (for the server's own lookups). */
+  async function callRaw(endpointId: string, shopId: number, params: Record<string, unknown>): Promise<any> {
+    const { access, run } = prepare(endpointId, shopId);
+    return audited(endpointId, shopId, access, () => run(params));
+  }
+
+  function prepare(endpointId: string, shopIdInput: number | undefined) {
     const entry = endpointsById.get(endpointId);
     if (!entry) {
       throw new ToolError(`Unknown endpoint "${endpointId}". Use search_endpoints to find one.`);
@@ -178,18 +191,67 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
       throw new ToolError(`The installed SDK has no method for "${endpointId}".`);
     }
 
-    return audited(endpointId, shopId, entry.access, async () =>
-      text(normalizeResult(await (method as (p: unknown) => Promise<unknown>).call(manager, params)))
-    );
+    return {
+      shopId,
+      access: entry.access,
+      run: (params: Record<string, unknown>) => (method as (p: unknown) => Promise<unknown>).call(manager, params),
+    };
+  }
+
+  /**
+   * Chặn chuẩn bị hàng (ship_order / batch_ship_order / mass_ship_order) khi đơn trên Pancake chưa "Đã xác nhận".
+   * Xem ship-guard.ts. Từ chối thì không gọi Shopee; mọi lần gọi (cho qua hay từ chối) đều ghi ship_order_log.
+   */
+  async function guardedShip(
+    endpointId: string,
+    shopIdInput: number | undefined,
+    params: Record<string, unknown>
+  ): Promise<CallToolResult> {
+    if (!canWrite) throw new ToolError(`"${endpointId}" modifies shop data and this key is read-only.`);
+    const shopId = resolveShop(shopIdInput);
+    const client = server.server.getClientVersion();
+    const who = {
+      apiKeyId: ctx.id ?? null,
+      client: [client ? `${client.name}@${client.version}` : "", ctx.label ?? ""].filter(Boolean).join(" | ").slice(0, 200) || null,
+    };
+    const log = (rows: ShipLogRow[]) =>
+      writeShipLog(rows, async (r) => {
+        const { error } = await db().from("ship_order_log").insert(r);
+        return { error };
+      });
+    const g = await guardShip(endpointId, params, {
+      searchPancake: searchPancakeOrders,
+      packagesToOrders: async (pkgs) => {
+        const res = await callRaw("order.get_package_detail", shopId, { package_number_list: pkgs.join(",") });
+        const map = new Map<string, string>();
+        for (const p of res?.response?.package_list ?? []) {
+          if (p?.package_number && p?.order_sn) map.set(String(p.package_number), String(p.order_sn));
+        }
+        return map;
+      },
+    });
+    if (!g.allowed) {
+      await log(logRows(endpointId, shopId, g.checks, "refused", who, g.checks.length ? null : g.message));
+      throw new ToolError(g.message);
+    }
+    try {
+      const result = await callEndpoint(endpointId, shopId, params);
+      await log(logRows(endpointId, shopId, g.checks, "shopee_ok", who));
+      return result;
+    } catch (err) {
+      const msg = isShopeeApiError(err) ? JSON.stringify(err.data) : String(err);
+      await log(logRows(endpointId, shopId, g.checks, "shopee_error", who, msg));
+      throw err;
+    }
   }
 
   /** Runs one Shopee operation and writes its audit_log row. */
-  async function audited(
+  async function audited<T>(
     endpointId: string,
     shopId: number,
     access: "read" | "write",
-    run: () => Promise<CallToolResult>
-  ): Promise<CallToolResult> {
+    run: () => Promise<T>
+  ): Promise<T> {
     const started = Date.now();
     let ok = false;
     let errorMessage: string | null = null;
@@ -358,7 +420,9 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
         inputSchema: callArgs,
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       },
-      safe(async ({ endpoint, shop_id, params }) => callEndpoint(endpoint, shop_id, params))
+      safe(async ({ endpoint, shop_id, params }) =>
+        isShipEndpoint(endpoint) ? guardedShip(endpoint, shop_id, params) : callEndpoint(endpoint, shop_id, params)
+      )
     );
   }
 
