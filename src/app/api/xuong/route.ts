@@ -6,7 +6,8 @@ import { pancakeStock } from "@/lib/kho";
 import { cached } from "@/lib/kho-store";
 import { checkXuongKey, docLenhGhi, docMaAnh, locAnh, loiGhi, soChoXuong, suaDuoc } from "@/lib/xuong";
 import { docAnhPhieu, docAnhVao } from "@/lib/xuong-doc-anh";
-import { tenTuVe } from "@/lib/tai-khoan";
+import { tenTuVe, vaiTroTuVe, type VaiTro } from "@/lib/tai-khoan";
+import { banChiDoc, chanDoc, chanGhi, chotNgayTra, type ChotNgayTra, type KhoChot } from "@/lib/xuong-chi-doc";
 import { congDongCat, docLenhNhap, loiNhap, nguonCongThem } from "@/lib/xuong-nhap";
 import { soKhoSauHangVe } from "@/lib/so-kho-nhap";
 import { docBan, docCauHinh, goiYChoPhieu, kiemPhuongAn, phamViTuCap, soCatTheoO } from "@/lib/phuong-an-data";
@@ -36,12 +37,18 @@ function chan(request: Request): Response | null {
  * Sổ hàng xưởng cho trang /xuong. Header bắt buộc: x-mk-key: <XUONG_API_KEY>
  *   GET /api/xuong → { at, homNay, tomTat, ghiThongTin, don[], los[] } đã bỏ giá, ghi chú nội bộ và số phiếu Pancake
  *   GET /api/xuong?anh=MA1,MA2 → { anh: { MA1: "https://…" } } ảnh đại diện theo mã hàng (đọc Pancake, lưu tạm 6 giờ); mã chưa có ảnh thì không có trong kết quả
+ *   GET /api/xuong?gon=1 → bản gọn theo lô { chiDoc, homNay, chotBat, los[] }: tên lô, mã, ngày hẹn, ngày chốt, số ngày trễ, còn phải trả. Tài khoản chỉ đọc luôn nhận bản này.
  *   GET /api/xuong?phieu=1 → { phieu: [{ id, so, nguoi, suaLuc, phieu }] } phiếu gửi đối tác đã lưu (có đơn giá vải nếu xưởng đã ghi); { chuaBat: true } khi chưa có bảng
  */
 export async function GET(request: Request) {
   const tuChoi = chan(request);
   if (tuChoi) return tuChoi;
   const sp = new URL(request.url).searchParams;
+  // Tài khoản chỉ đọc (chủ xưởng): chỉ bản gọn theo lô, không giá, không chi phí. Chặn ở máy chủ, không chỉ ẩn trên trang.
+  const vaiTro = vaiTroTuVe(request, "xuong");
+  const chanD = chanDoc(vaiTro, sp);
+  if (chanD) return json({ error: chanD }, 403);
+  if (vaiTro === "chi_doc" || sp.get("gon")) return docBanGon();
   if (sp.get("phieu")) return docDanhSachPhieu();
   if (sp.get("pa")) return docPhuongAn();
   if (sp.get("vai")) return docVai();
@@ -92,6 +99,8 @@ export async function GET(request: Request) {
  *   GET ?lenh=1&id=<phiếu đặt>                              → một lệnh: đơn đặt, kỹ thuật, phương án, vải, gia công, thành phẩm, chi phí, chứng từ, lịch, lịch sử
  *   { action: "lich_luu", phieu_dat_id, moc, hen?, thuc_te?, phu_trach?, nguoi } → mốc lịch của lệnh
  *   { action: "ct_xac_nhan", id, trang_thai: "da_xac_nhan" | "bo", ghi_vao?, nguoi } → xác nhận / bỏ ảnh chứng từ
+ *   { action: "chot_ngay_tra", lo_id, ngay_tra, ghi_chu? } → chốt ngày trả của lô (cần tài khoản riêng; người chốt lấy từ vé; migration 0049)
+ * Tài khoản chỉ đọc (vai_tro 'chi_doc'): mọi action khác trả 403.
  * Trả { ok: true } hoặc { error } tiếng Việt. Không ghi số kho đếm, không đụng Pancake.
  */
 export async function POST(request: Request) {
@@ -104,8 +113,13 @@ export async function POST(request: Request) {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
   }
   const action = (body as { action?: unknown } | null)?.action;
+  // Tài khoản chỉ đọc: chặn mọi lệnh ghi ở máy chủ, trừ chốt ngày trả.
+  const vaiTro = vaiTroTuVe(request, "xuong");
+  const chanG = chanGhi(vaiTro, action);
+  if (chanG) return json({ error: chanG }, 403);
   // Đăng nhập bằng mật khẩu riêng: tên trong vé là người thao tác, thay tên gõ tay.
   const ten = tenTuVe(request, "xuong");
+  if (action === "chot_ngay_tra") return ghiChot(body, ten, vaiTro);
   if (ten && body && typeof body === "object" && !Array.isArray(body)) (body as { nguoi?: string }).nguoi = ten;
   if (action === "phieu_luu") return luuPhieu(body);
   if (action === "phieu_xoa") return xoaPhieu(body);
@@ -868,4 +882,44 @@ async function docAnh1(body: unknown): Promise<Response> {
     console.error("[xuong] đọc ảnh lỗi:", err instanceof Error ? err.message : err);
     return json({ error: "Máy đọc ảnh đang lỗi, thử lại sau hoặc nhập tay" }, 502);
   }
+}
+
+// ---------- Bản chỉ đọc cho chủ xưởng, chốt ngày trả (migration 0049) ----------
+
+const chuaCoBangChot = (m: string) => /sx_chot_ngay_tra|mk_sx_chot_ngay_tra|schema cache|does not exist|could not find/i.test(m);
+
+async function docBanGon(): Promise<Response> {
+  try {
+    const [so, chot] = await Promise.all([
+      docSoSanXuat(),
+      // Database chưa chạy 0049 thì vẫn xem được, chỉ chưa chốt được (chotBat: false).
+      db().from("sx_chot_ngay_tra").select("id, lo_id, ngay_tra, ngay_truoc, loai, nguoi, ghi_chu, chot_luc").order("id").limit(5000)
+        .then(({ data, error }) => {
+          if (error && chuaCoBangChot(error.message ?? "")) return null;
+          if (error) throw new Error(error.message);
+          return (data ?? []) as ChotNgayTra[];
+        }),
+    ]);
+    return json(banChiDoc(soChoXuong(so, homNayVN()), chot));
+  } catch (err) {
+    console.error("[xuong] đọc bản gọn lỗi:", err);
+    return json({ error: "Máy chủ chưa đọc được sổ hàng xưởng, thử lại sau ít phút" }, 502);
+  }
+}
+
+const khoChot: KhoChot = {
+  async ghi(x) {
+    const { data, error } = await db().rpc("mk_sx_chot_ngay_tra", {
+      p_lo_id: x.loId, p_ngay_tra: x.ngayTra, p_nguoi: x.nguoi, p_vai_tro: x.vaiTro, p_ghi_chu: x.ghiChu, p_luc: x.luc,
+    });
+    if (error) throw new Error(error.message);
+    return data as ChotNgayTra;
+  },
+};
+
+async function ghiChot(body: unknown, ten: string | null, vaiTro: VaiTro): Promise<Response> {
+  const kq = await chotNgayTra(khoChot, body, ten, vaiTro);
+  if (kq.status !== 200) return json({ error: kq.error, chuaBat: kq.status === 501 ? true : undefined }, kq.status);
+  console.log(`[xuong] chốt ngày trả lô ${kq.chot.lo_id} → ${kq.chot.ngay_tra} (${kq.chot.nguoi})`);
+  return json({ ok: true, chot: kq.chot });
 }

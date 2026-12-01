@@ -9,11 +9,22 @@ import { createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqua
  * Mật khẩu chỉ lưu dạng băm scrypt (bảng tai_khoan_app, migration 0047). Đăng nhập đúng thì máy chủ trả "vé" v2 có tên người:
  *   v2.<app>.<base64url(tên)>.<hạn ms>.<chữ ký hex>
  * Chữ ký HMAC bằng mã API của chính app đó (KHO_API_KEY / XUONG_API_KEY) + "|v2": vé kho không mở được xưởng và ngược lại.
+ * Tài khoản "chỉ đọc" (vai_tro = 'chi_doc', chỉ có ở app xưởng, migration 0049) có thêm đoạn "cd" trước chữ ký:
+ *   v2.xuong.<base64url(tên)>.<hạn ms>.cd.<chữ ký hex>
+ * Chữ ký phủ cả đoạn "cd", nên bỏ đoạn đó đi để thành vé đầy đủ quyền thì chữ ký sai, vé bị từ chối.
  */
 
 export type App = "kho" | "xuong";
 export const APPS: readonly App[] = ["kho", "xuong"];
 export const laApp = (x: unknown): x is App => x === "kho" || x === "xuong";
+
+/** Vai trò của tài khoản: "day_du" (mặc định) hoặc "chi_doc" (chỉ xem; trang xưởng, ngoại lệ duy nhất là chốt ngày trả). */
+export type VaiTro = "day_du" | "chi_doc";
+/** Đọc cột vai_tro: null / thiếu cột = "day_du"; giá trị lạ → null (không cho đăng nhập). */
+export function docVaiTro(x: unknown): VaiTro | null {
+  if (x == null || x === "" || x === "day_du") return "day_du";
+  return x === "chi_doc" ? "chi_doc" : null;
+}
 
 /** Mật khẩu riêng tối thiểu 6 ký tự (anh chốt 30/11/2026: tạm thời như thế để nhận biết nhân viên). */
 export const MK_TOI_THIEU = 6;
@@ -59,6 +70,8 @@ export interface TaiKhoanRow {
   mk_hash: string;
   bat?: boolean | null;
   doi_mk_luc?: string | null;
+  /** Cột vai_tro (migration 0049); thiếu = "day_du". */
+  vai_tro?: string | null;
 }
 
 /** Mật khẩu mới khi tự đổi: tối thiểu 8 ký tự (mật khẩu tạm do Magickids đặt chỉ cần 6). */
@@ -84,8 +97,10 @@ export async function kiemMatKhauTaiKhoan(matKhau: string, row: TaiKhoanRow | nu
 // ---------- vé v2 ----------
 
 const maApp = (app: App) => (app === "kho" ? process.env.KHO_API_KEY : process.env.XUONG_API_KEY)?.trim() ?? "";
-const kyV2 = (app: App, tenB64: string, han: number) =>
-  createHmac("sha256", `${maApp(app)}|v2`).update(`${app}|v2|${tenB64}|${han}`).digest("hex");
+const kyV2 = (app: App, tenB64: string, han: number, vaiTro: VaiTro = "day_du") =>
+  createHmac("sha256", `${maApp(app)}|v2`)
+    .update(`${app}|v2|${tenB64}|${han}${vaiTro === "chi_doc" ? "|cd" : ""}`)
+    .digest("hex");
 
 const giong = (x: string, y: string) => {
   const a = Buffer.from(x);
@@ -93,23 +108,39 @@ const giong = (x: string, y: string) => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 
-/** Tạo vé cho một người. null khi app chưa có mã API (chưa bật). */
-export function taoVeV2(app: App, ten: string, now: number = Date.now()): { ve: string; han: number } | null {
+/** Tạo vé cho một người. null khi app chưa có mã API (chưa bật), hoặc khi xin vé chỉ đọc cho app không phải xưởng. */
+export function taoVeV2(app: App, ten: string, now: number = Date.now(), vaiTro: VaiTro = "day_du"): { ve: string; han: number } | null {
   if (!maApp(app)) return null;
+  if (vaiTro === "chi_doc" && app !== "xuong") return null;
   const han = now + HAN_VE_V2_MS;
   const t = Buffer.from(ten.trim().slice(0, 60), "utf8").toString("base64url");
-  return { ve: `v2.${app}.${t}.${han}.${kyV2(app, t, han)}`, han };
+  return { ve: `v2.${app}.${t}.${han}.${vaiTro === "chi_doc" ? "cd." : ""}${kyV2(app, t, han, vaiTro)}`, han };
 }
 
-/** Vé v2 còn hạn, đúng chữ ký và đúng app → tên người; sai bất cứ điều gì → null. */
-export function veV2HopLe(ve: string, app: App, now: number = Date.now()): string | null {
-  const m = /^v2\.(kho|xuong)\.([A-Za-z0-9_-]{1,120})\.(\d{13})\.([0-9a-f]{64})$/.exec(String(ve ?? ""));
+/** Vé v2 còn hạn, đúng chữ ký và đúng app → tên người và vai trò; sai bất cứ điều gì → null. */
+export function veV2(ve: string, app: App, now: number = Date.now()): { ten: string; vaiTro: VaiTro } | null {
+  const m = /^v2\.(kho|xuong)\.([A-Za-z0-9_-]{1,120})\.(\d{13})\.(?:(cd)\.)?([0-9a-f]{64})$/.exec(String(ve ?? ""));
   if (!m || m[1] !== app || !maApp(app)) return null;
+  const vaiTro: VaiTro = m[4] === "cd" ? "chi_doc" : "day_du";
+  if (vaiTro === "chi_doc" && app !== "xuong") return null;
   const han = Number(m[3]);
   if (han <= now || han > now + HAN_VE_V2_MS) return null;
-  if (!giong(m[4], kyV2(app, m[2], han))) return null;
+  if (!giong(m[5], kyV2(app, m[2], han, vaiTro))) return null;
   const ten = Buffer.from(m[2], "base64url").toString("utf8").trim();
-  return ten || null;
+  return ten ? { ten, vaiTro } : null;
+}
+
+/** Vé v2 hợp lệ → tên người; sai bất cứ điều gì → null. */
+export function veV2HopLe(ve: string, app: App, now: number = Date.now()): string | null {
+  return veV2(ve, app, now)?.ten ?? null;
+}
+
+/**
+ * Vai trò theo header x-mk-key: "chi_doc" chỉ khi là vé chỉ đọc hợp lệ; mọi trường hợp khác "day_du".
+ * Chỉ dùng SAU khi cổng mã truy cập (checkXuongKey) đã cho qua: vé sai đã bị chặn 401 ở đó.
+ */
+export function vaiTroTuVe(request: Request, app: App, now: number = Date.now()): VaiTro {
+  return veV2(request.headers.get("x-mk-key") ?? "", app, now)?.vaiTro ?? "day_du";
 }
 
 /** Tên người đăng nhập theo vé v2 trong header x-mk-key; null khi dùng mã chung hoặc vé không hợp lệ. */

@@ -4,6 +4,7 @@ import {
   bamMatKhau,
   chuanTenDangNhap,
   conKhoa,
+  docVaiTro,
   ipNguoiGoi,
   khoaIp,
   khoaTen,
@@ -19,6 +20,7 @@ import {
   type App,
   type DemSai,
   type TaiKhoanRow,
+  type VaiTro,
 } from "./tai-khoan";
 import { kiemMatKhau, taoVe } from "./xuong";
 
@@ -41,8 +43,15 @@ export interface Kho {
 }
 
 export type KetQua =
-  | { status: 200; ve: string; han: number | null; ten: string | null; can_doi_mk: boolean }
-  | { status: 400 | 401 | 429 | 502 | 503; error: string };
+  | { status: 200; ve: string; han: number | null; ten: string | null; can_doi_mk: boolean; vai_tro: VaiTro }
+  | { status: 400 | 401 | 403 | 429 | 502 | 503; error: string };
+
+/** Vai trò của dòng tài khoản dùng được cho app này; null = không cấp vé (giá trị lạ, hoặc tài khoản chỉ đọc ở app kho). */
+function vaiTroCua(app: App, row: TaiKhoanRow): VaiTro | null {
+  const v = docVaiTro(row.vai_tro);
+  return v === "chi_doc" && app !== "xuong" ? null : v;
+}
+const LOI_VAI_TRO = "Tài khoản này chưa được cấp quyền cho trang này. Báo Magickids.";
 
 /** Sai tên đăng nhập hay sai mật khẩu đều trả đúng câu này. */
 export const LOI_SAI = "Tên đăng nhập hoặc mật khẩu không đúng.";
@@ -120,9 +129,11 @@ export async function dangNhap(app: App, tenDangNhap: unknown, matKhau: unknown,
   if (coTen) {
     const row = tdn ? await kho.taiKhoan(app, tdn).catch(() => null) : null;
     if (await kiemMatKhauTaiKhoan(mk, row)) {
-      const v = taoVeV2(app, row!.ten, now)!;
       await dem.dung();
-      return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: !row!.doi_mk_luc };
+      const vaiTro = vaiTroCua(app, row!);
+      if (!vaiTro) return { status: 403, error: LOI_VAI_TRO };
+      const v = taoVeV2(app, row!.ten, now, vaiTro)!;
+      return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: !row!.doi_mk_luc, vai_tro: vaiTro };
     }
     return loiSai(dem, now);
   }
@@ -130,7 +141,7 @@ export async function dangNhap(app: App, tenDangNhap: unknown, matKhau: unknown,
   const cu = maChung(app, mk, now);
   if (cu) {
     await dem.dung();
-    return { status: 200, ve: cu.ve, han: cu.han, ten: null, can_doi_mk: false };
+    return { status: 200, ve: cu.ve, han: cu.han, ten: null, can_doi_mk: false, vai_tro: "day_du" };
   }
   return loiSai(dem, now);
 }
@@ -164,8 +175,11 @@ export async function doiMatKhau(
     return { status: 502, error: "Chưa lưu được mật khẩu mới, thử lại sau ít phút" };
   }
   await dem.dung();
-  const v = taoVeV2(app, row!.ten, now)!;
-  return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: false };
+  // Giữ đúng vai trò: người chỉ đọc đổi mật khẩu vẫn nhận vé chỉ đọc.
+  const vaiTro = vaiTroCua(app, row!);
+  if (!vaiTro) return { status: 403, error: LOI_VAI_TRO };
+  const v = taoVeV2(app, row!.ten, now, vaiTro)!;
+  return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: false, vai_tro: vaiTro };
 }
 
 const ms = (x: unknown) => (x ? Date.parse(String(x)) : NaN);
@@ -173,13 +187,11 @@ const ms = (x: unknown) => (x ? Date.parse(String(x)) : NaN);
 /** Lưu trữ thật trên Supabase (bảng tai_khoan_app, dang_nhap_sai: migration 0047, 0048). */
 export const khoSupabase: Kho = {
   async taiKhoan(app, tenDangNhap) {
-    const { data, error } = await db()
-      .from("tai_khoan_app")
-      .select("ten, mk_hash, bat, doi_mk_luc")
-      .eq("app", app)
-      .eq("ten_dang_nhap", tenDangNhap)
-      .eq("bat", true)
-      .maybeSingle();
+    const doc = (cot: string) =>
+      db().from("tai_khoan_app").select(cot).eq("app", app).eq("ten_dang_nhap", tenDangNhap).eq("bat", true).maybeSingle();
+    let { data, error } = await doc("ten, mk_hash, bat, doi_mk_luc, vai_tro");
+    // Database chưa chạy migration 0049 (chưa có cột vai_tro): đọc như cũ, mọi tài khoản là "day_du".
+    if (error && /vai_tro/.test(error.message ?? "")) ({ data, error } = await doc("ten, mk_hash, bat, doi_mk_luc"));
     if (error) throw new Error(error.message);
     return (data ?? null) as TaiKhoanRow | null;
   },

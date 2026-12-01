@@ -358,6 +358,30 @@ tbody tr:hover td{background:#fcfcfd}
   #sheet{border:0;border-radius:0;padding:0;overflow:visible}
   #sheet>*{min-width:0}
 }
+/* bản chỉ đọc cho chủ xưởng: mỗi lô một thẻ gọn, không giá */
+body.chidoc #nav,body.chidoc #bnav,body.chidoc #cards,body.chidoc #caiApp{display:none!important}
+body.chidoc .noi{padding-bottom:24px}
+.cd-loc{display:flex;gap:6px;margin:0 0 10px}
+.cd-loc button{flex:1;padding:8px 6px;font-size:15px;border-radius:999px}
+.cd-loc button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.cd-the{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.cd-the.tre{border-left:6px solid var(--red)}
+.cd-the.xong{opacity:.7}
+.cd-dau{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.cd-lo{font-size:22px;font-weight:800}
+.cd-ma{font-family:Consolas,monospace;font-weight:700;font-size:16px;margin-left:6px}
+.cd-tre{font-weight:800;white-space:nowrap}
+.cd-tre.do{color:var(--red)}
+.cd-luoi{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0 4px;font-size:15px}
+.cd-luoi span{color:var(--mut)}
+.cd-luoi b{font-variant-numeric:tabular-nums}
+.cd-nut{width:100%;margin-top:8px}
+.cd-form{margin-top:8px;border-top:1px dashed var(--line);padding-top:4px}
+.cd-form .hang{display:flex;gap:8px;margin-top:8px}
+.cd-form .hang button{flex:1}
+.cd-ls{margin-top:8px;font-size:14px}
+.cd-ls summary{cursor:pointer;color:var(--mut)}
+.cd-ls li{margin:3px 0}
 </style>
 </head>
 <body>
@@ -414,6 +438,8 @@ tbody tr:hover td{background:#fcfcfd}
    Chỉ gọi /api/xuong (GET đọc sổ đã bỏ giá, POST ghi ngày hẹn / thông tin sản xuất). Thêm ?thu=1 để chạy thử bằng số giả.
    Màn Làm phiếu (đặt vải, đặt in thêu, giao may): phiếu lưu trên máy và trên máy chủ. */
 const THU=new URLSearchParams(location.search).has('thu');
+/* ?gon=1: xem bản gọn theo lô (giống tài khoản chỉ đọc của chủ xưởng). Tài khoản chỉ đọc luôn nhận bản này từ máy chủ. */
+const GON=new URLSearchParams(location.search).has('gon');
 /* các mục của trang, chia nhóm (thanh bên máy tính, "Thêm" trên điện thoại) */
 const ICON={
   lenh:'<path d="M3 13h8V3H3zM13 21h8v-8h-8zM13 3v6h8V3zM3 21h8v-4H3z"/>',
@@ -585,11 +611,107 @@ function mockGhi(b){
   return {status:200,body:{ok:true}};
 }
 
+/* máy chủ giả cho bản gọn (chỉ đọc) và chốt ngày trả */
+const MOCKC=[];
+function mockGon(method,b){
+  if(method==='POST'){
+    const x=MOCK.los.find(l=>l.id===Number(b.lo_id));if(!x)return {status:404,body:{error:'Không có lô này trong sổ'}};
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(b.ngay_tra||''))return {status:400,body:{error:'Ngày trả phải có dạng YYYY-MM-DD'}};
+    if(b.ngay_tra<homNay())return {status:400,body:{error:'Ngày trả không được ở quá khứ'}};
+    const cu=MOCKC.filter(c=>c.lo_id===x.id).pop(),truoc=cu?cu.ngay_tra:null;
+    const c={id:MOCKC.length+1,lo_id:x.id,ngay_tra:b.ngay_tra,ngay_truoc:truoc,loai:truoc==null?'chot':truoc===b.ngay_tra?'xac_nhan':'doi',nguoi:'xuong_demo',ghi_chu:b.ghi_chu||null,chot_luc:new Date().toISOString()};
+    MOCKC.push(c);return {status:200,body:{ok:true,chot:c}};
+  }
+  const hn=homNay(),los=MOCK.los.map(x=>{
+    const ds=MOCKC.filter(c=>c.lo_id===x.id),ngayChot=ds.length?ds[ds.length-1].ngay_tra:null,conTra=Math.max(0,x.soCat-x.daGiao),xong=x.trangThai==='dong'||conTra===0,hen=x.henTra||ngayChot;
+    return {id:x.id,lo:x.lo,tenXuong:null,ma:x.ma,ngayHen:x.henTra,ngayChot,ngayTre:!hen||xong?0:Math.max(0,soNgay(hen,hn)),conTra,xong,
+      chot:ds.map(c=>({ngay:c.ngay_tra,truoc:c.ngay_truoc,loai:c.loai,nguoi:c.nguoi,luc:c.chot_luc,ghiChu:c.ghi_chu||''}))};
+  });
+  los.sort((a,b)=>Number(a.xong)-Number(b.xong)||b.ngayTre-a.ngayTre||(a.ngayHen||a.ngayChot||'9999').localeCompare(b.ngayHen||b.ngayChot||'9999'));
+  return {status:200,body:{chiDoc:true,at:Date.now(),homNay:hn,chotBat:true,los}};
+}
+
+/* ---------- bản chỉ đọc: mỗi lô một thẻ (tên lô, mã, ngày hẹn, số ngày trễ, còn phải trả) + chốt ngày trả ---------- */
+const CD={loc:'mo',mo:null,msg:'',ok:false};
+/* giờ Việt Nam (UTC+7) dạng "hh:mm dd/mm", không phụ thuộc múi giờ của máy */
+const lucVN=t=>{const ms=Date.parse(t);if(Number.isNaN(ms))return '';const v=new Date(ms+7*3600000).toISOString();return v.slice(11,16)+' '+v.slice(8,10)+'/'+v.slice(5,7);};
+function veChiDoc(){
+  const d=S.data,info=$('info'),body=$('body');
+  $('tieuDe').textContent='Tiến độ trả hàng theo lô';
+  $('cards').textContent='';body.textContent='';
+  info.textContent=S.err||(S.busy&&!d?'Đang đọc sổ…':d?('Hôm nay '+day(d.homNay,true)+' (giờ Việt Nam) · số lấy lúc '+hhmm(S.at)+(S.busy?' · đang tải lại…':'')+'. Còn phải trả = số đã cắt − số xưởng đã trả.'):'');
+  info.classList.toggle('err',!!S.err);
+  if(!d)return;
+  const mo=d.los.filter(x=>!x.xong),tre=mo.filter(x=>x.ngayTre>0);
+  const loc=mk('div','cd-loc');
+  for(const [k,t] of [['mo','Đang làm ('+mo.length+')'],['tre','Trễ ('+tre.length+')'],['all','Tất cả ('+d.los.length+')']]){
+    const b=mk('button',CD.loc===k?'on':'',t);b.type='button';b.onclick=()=>{CD.loc=k;ve();};loc.append(b);
+  }
+  body.append(loc);
+  const ds=CD.loc==='all'?d.los:CD.loc==='tre'?tre:mo;
+  if(!ds.length){body.append(mk('p','m',CD.loc==='tre'?'Không có lô nào trễ hẹn.':'Không có lô nào.'));return;}
+  for(const x of ds)body.append(theChiDoc(x,d));
+}
+function theChiDoc(x,d){
+  const the=mk('div','cd-the'+(x.ngayTre>0?' tre':'')+(x.xong?' xong':''));
+  const dau=mk('div','cd-dau'),ten=mk('div');
+  ten.append(mk('span','cd-lo',x.lo),mk('span','cd-ma',x.ma));
+  if(x.tenXuong)ten.append(mk('div','m','Xưởng gọi: '+x.tenXuong));
+  dau.append(ten,mk('div','cd-tre'+(x.ngayTre>0?' do':''),x.xong?'Xong':x.ngayTre>0?'Trễ '+x.ngayTre+' ngày':'Chưa trễ'));
+  the.append(dau);
+  const l=mk('div','cd-luoi'),dong=(k,v)=>{l.append(mk('span','',k),mk('b','',v));};
+  dong('Ngày hẹn',x.ngayHen?day(x.ngayHen,true):'Chưa hẹn');
+  dong('Số ngày trễ',x.ngayTre>0?String(x.ngayTre):'0');
+  if(x.conTra!=null)dong('Còn phải trả',num(x.conTra)+' cái');
+  const cuoi=x.chot.length?x.chot[x.chot.length-1]:null;
+  dong('Đã chốt trả',cuoi?day(cuoi.ngay,true)+' · '+cuoi.nguoi+', '+lucVN(cuoi.luc):'Chưa chốt');
+  the.append(l);
+  if(!x.xong){
+    if(CD.mo===x.id)the.append(formChot(x,d));
+    else{const b=mk('button','primary cd-nut',cuoi?'Chốt lại ngày trả':'Chốt ngày trả');b.type='button';
+      if(d.chotBat===false){b.disabled=true;b.title='Máy chủ chưa bật phần chốt ngày trả';}
+      b.onclick=()=>{CD.mo=x.id;CD.msg='';ve();};the.append(b);}
+  }
+  if(x.chot.length){
+    const ls=mk('details','cd-ls');ls.append(mk('summary','','Lịch sử chốt ('+x.chot.length+' lần)'));
+    const ul=mk('ul');
+    for(const c of [...x.chot].reverse()){
+      const viec=c.loai==='chot'?'chốt':c.loai==='xac_nhan'?'xác nhận lại':'đổi từ '+day(c.truoc,true)+' sang';
+      ul.append(mk('li','',lucVN(c.luc)+' · '+c.nguoi+' '+viec+' '+day(c.ngay,true)+(c.ghiChu?' · '+c.ghiChu:'')));
+    }
+    ls.append(ul);the.append(ls);
+  }
+  return the;
+}
+function formChot(x,d){
+  const f=mk('div','cd-form'),hn=d.homNay;
+  const goiY=[x.chot.length?x.chot[x.chot.length-1].ngay:null,x.ngayHen].find(v=>v&&v>=hn)||hn;
+  const lb=mk('label','','Ngày xưởng chốt trả');const ip=document.createElement('input');ip.type='date';ip.min=hn;ip.value=goiY;lb.htmlFor=ip.id='cdNgay';
+  const lb2=mk('label','','Ghi chú (không bắt buộc)');const gc=document.createElement('input');gc.maxLength=300;lb2.htmlFor=gc.id='cdGhi';
+  const msg=mk('div','msg'+(CD.ok?' ok':' err'),CD.msg);
+  const h=mk('div','hang'),luu=mk('button','primary','Lưu ngày chốt'),huy=mk('button','','Thôi');luu.type=huy.type='button';
+  huy.onclick=()=>{CD.mo=null;CD.msg='';ve();};
+  luu.onclick=async()=>{
+    if(!ip.value){msg.className='msg err';msg.textContent='Chọn ngày trả.';return;}
+    if(ip.value<hn){msg.className='msg err';msg.textContent='Ngày trả không được ở quá khứ.';return;}
+    luu.disabled=huy.disabled=true;msg.className='msg m';msg.textContent='Đang lưu…';
+    try{
+      const r=await goi('POST',{action:'chot_ngay_tra',lo_id:x.id,ngay_tra:ip.value,ghi_chu:gc.value.trim()||undefined});
+      if(r.status===401){S.key='';store.set('mk_xuong_key','');hoiMa('Phiên đăng nhập đã hết hạn. Đăng nhập lại.');return;}
+      if(r.status!==200){msg.className='msg err';msg.textContent=(r.body&&r.body.error)||'Máy chủ báo lỗi '+r.status+'.';luu.disabled=huy.disabled=false;return;}
+      CD.mo=null;CD.msg='';tai();
+    }catch(e){msg.className='msg err';msg.textContent='Chưa lưu được ('+loiMang(e)+'). Thử lại.';luu.disabled=huy.disabled=false;}
+  };
+  h.append(luu,huy);f.append(lb,ip,lb2,gc,msg,h);
+  return f;
+}
+
 /* ---------- gọi máy chủ ---------- */
 async function goi(method,body,query){
   if(THU){
     await new Promise(r=>setTimeout(r,200));
     if(!MOCK)MOCK=mock();
+    if(query==='gon'||(body&&body.action==='chot_ngay_tra'))return mockGon(method,body);
     if(query==='phieu'||(body&&/^phieu_/.test(body.action||'')))return mockPhieu(method,body);
     if(query==='pa'||(body&&/^pa_/.test(body.action||'')))return mockPA(method,body);
     if(query==='vai'||(body&&/^vai_/.test(body.action||'')))return mockVai(method,body);
@@ -626,8 +748,9 @@ async function tai(){
   $('gate').hidden=true;$('app').hidden=false;
   S.busy=true;S.err='';ve();
   try{
-    const r=await goi('GET');
+    const r=await goi('GET',null,GON?'gon':undefined);
     if(r.status===401){S.key='';store.set('mk_xuong_key','');S.busy=false;hoiMa('Phiên đăng nhập đã hết hạn hoặc mật khẩu đã đổi. Đăng nhập lại.');return;}
+    if(r.status===200&&r.body&&r.body.chiDoc&&Array.isArray(r.body.los)){S.chiDoc=true;S.data=r.body;S.at=Date.now();document.body.classList.add('chidoc');S.busy=false;ve();return;}
     if(r.status!==200||!r.body||!Array.isArray(r.body.los)||!Array.isArray(r.body.don))throw new Error(r.body&&r.body.error||'máy chủ không trả sổ');
     S.data=r.body;S.at=Date.now();taiAnh();
     if(r.body.ghiThongTin===false)S.chuaBat=true;
@@ -669,6 +792,7 @@ function dauThe(ma,dong){
 
 /* ---------- vẽ ---------- */
 function ve(){
+  if(S.chiDoc){veChiDoc();return;}
   const d=S.data;
   const info=$('info');
   info.textContent=S.err||(S.busy&&!d?'Đang đọc sổ hàng xưởng…':d?('Số lấy lúc '+hhmm(S.at)+(S.busy?' · đang tải lại…':'')+' · hôm nay '+day(d.homNay,true)+'. Còn phải trả = số đã cắt − số xưởng đã trả. Kho Magickids đếm lại khi nhận hàng.'):'');
@@ -2902,7 +3026,7 @@ function hienNguoi(){
   const t=THU?'':store.get('mk_xuong_dung');$('dangDung').hidden=!t;$('dangDung').textContent=t?'Đang dùng: '+t:'';
   $('btnDoiMk').hidden=!t;$('tamBar').hidden=!t||!store.get('mk_xuong_tam');
 }
-$('btnKey').onclick=()=>{if(THU)return;S.key='';store.set('mk_xuong_key','');store.set('mk_xuong_dung','');store.set('mk_xuong_tam','');hienNguoi();S.data=null;hoiMa('');};
+$('btnKey').onclick=()=>{if(THU)return;S.chiDoc=false;document.body.classList.remove('chidoc');S.key='';store.set('mk_xuong_key','');store.set('mk_xuong_dung','');store.set('mk_xuong_tam','');hienNguoi();S.data=null;hoiMa('');};
 $('btnDoiMk').onclick=$('tamBar').onclick=()=>moDoiMk(store.get('mk_xuong_tdn'));
 $('dmOk').onclick=()=>guiDoiMk('/api/doi-mat-khau','xuong',b=>{
   S.key=b.ve;store.set('mk_xuong_key',b.ve);store.set('mk_xuong_tam','');

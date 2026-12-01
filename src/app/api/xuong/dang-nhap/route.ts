@@ -21,5 +21,5 @@ export async function POST(request: Request) {
   const b = body as { ten_dang_nhap?: unknown; mat_khau?: unknown } | null;
   const kq = await xuLyDangNhap(request, "xuong", b?.ten_dang_nhap, b?.mat_khau);
   if (kq.status !== 200) return json({ error: kq.error }, kq.status);
-  return json({ ok: true, ve: kq.ve, han: kq.han, ten: kq.ten, can_doi_mk: kq.can_doi_mk });
+  return json({ ok: true, ve: kq.ve, han: kq.han, ten: kq.ten, can_doi_mk: kq.can_doi_mk, vai_tro: kq.vai_tro });
 }

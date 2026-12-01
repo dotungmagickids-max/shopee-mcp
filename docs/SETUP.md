@@ -178,6 +178,21 @@ Tên người nằm trong vé đăng nhập (hạn 60 ngày) và được ghi v�
 3. Chạy `dat-mat-khau.sql` trên Supabase. Mỗi dòng là upsert theo (`app`, `ten`): đặt `ten_dang_nhap`, mật khẩu và `doi_mk_luc = null`
    (người đó quay về mật khẩu tạm, trang sẽ nhắc đổi). Xóa file JSON sau khi xong.
 
+**Tài khoản chỉ đọc cho trang xưởng (chủ xưởng)** (migration `0049`)
+
+Tài khoản có `vai_tro = 'chi_doc'` chỉ thấy màn gọn theo lô trên `/xuong`: tên lô, mã hàng, ngày hẹn, số ngày trễ (theo giờ Việt Nam),
+còn phải trả, ngày đã chốt. Không có giá, không có chi phí. Máy chủ chặn (403) mọi lệnh ghi và mọi lệnh đọc khác của tài khoản này,
+trừ `chot_ngay_tra` (chốt ngày trả của một lô). Mỗi lần chốt thêm một dòng vào `sx_chot_ngay_tra` (người chốt lấy từ vé đăng nhập, giờ máy chủ,
+ngày chốt lần trước); không đổi ngày hẹn chính thức `sx_lo_cat.hen_tra`. Người có tài khoản đầy đủ mở `/xuong?gon=1` để xem đúng màn này.
+
+1. Chạy migration `0049_xuong_chi_doc_chot_ngay_tra.sql` trên Supabase (thêm cột `vai_tro`, bảng `sx_chot_ngay_tra`, hàm `mk_sx_chot_ngay_tra`).
+2. Ghi file JSON **ngoài repo**: `[{ "app": "xuong", "ten": "<tên hiển thị>", "ten_dang_nhap": "<tên đăng nhập>", "mat_khau": "<mật khẩu tạm>", "vai_tro": "chi_doc" }]`.
+3. `npx tsx scripts/dat-mat-khau.ts < tai-khoan.json > dat-mat-khau.sql`, rồi chạy `dat-mat-khau.sql` trên Supabase. Xóa file JSON.
+4. Gửi tên đăng nhập và mật khẩu tạm cho người đó bằng kênh riêng; lần đầu đăng nhập trang nhắc đổi mật khẩu (đổi xong vẫn là chỉ đọc).
+
+Đổi một tài khoản đã có sang chỉ đọc: `update tai_khoan_app set vai_tro = 'chi_doc', cap_nhat = now() where app = 'xuong' and ten_dang_nhap = '...';`
+Vé đã cấp trước đó vẫn mang quyền cũ tới hết hạn; muốn có hiệu lực ngay thì người đó phải đăng nhập lại (hoặc đổi `XUONG_API_KEY`).
+
 **Khóa một người:** `update tai_khoan_app set bat = false, cap_nhat = now() where app = 'kho' and ten_dang_nhap = '...';`
 Người đó không đăng nhập lại được, nhưng vé đã cấp vẫn dùng tới hết hạn (tối đa 60 ngày). Muốn cắt ngay mọi vé của một app thì đổi
 `KHO_API_KEY` / `XUONG_API_KEY` trên Vercel (mọi người của app đó phải đăng nhập lại).
