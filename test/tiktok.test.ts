@@ -18,7 +18,7 @@ delete process.env.TIKTOK_ADS_AUTH_URL;
 delete process.env.TOKEN_ENC_KEY;
 
 const { signRequest, isReadOnly, rawCall } = await import("../src/lib/tiktok/client");
-const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl, uploadPhotoDraft, photoMime, photoProxyUrl, verifyPhotoSig } = await import("../src/lib/tiktok/content");
+const { chunkPlan, uploadMime, uploadDraft, draftStatus, contentAuthUrl, uploadPhotoDraft, photoMime, photoProxyUrl, verifyPhotoSig, fitPhoto } = await import("../src/lib/tiktok/content");
 const photoRoute = await import("../src/app/api/tiktok/anh/route");
 const photoFileRoute = await import("../src/app/api/tiktok/anh/[file]/route");
 const { adsAuthUrl, exchangeAdsCode, basicReport, gmvMaxReport, listAdsAccounts, relaySignature, verifyRelay, gmvMaxVideos, gmvMaxLinkVideo } = await import("../src/lib/tiktok/ads");
@@ -391,6 +391,20 @@ describe("Content Posting: đẩy bộ ảnh vào nháp", () => {
     await assert.rejects(uploadPhotoDraft({ imageUrls: ["https://img.test/a.png"] }), /JPG hoặc WEBP/);
     await assert.rejects(uploadPhotoDraft({ imageUrls: ["https://img.test/1.jpg"], coverIndex: 1 }), /cover_index/);
     assert.equal(calls.filter((c) => c.url.pathname === "/v2/post/publish/content/init/").length, 0);
+  });
+
+  it("fitPhoto: ảnh 1500×2362 thu về trong 1080×1920, ảnh nhỏ giữ nguyên", async () => {
+    const sharp = (await import("sharp")).default;
+    const big = await sharp({ create: { width: 1500, height: 2362, channels: 3, background: "#c33" } }).jpeg().toBuffer();
+    const r = await fitPhoto({ type: "image/jpeg", buf: big });
+    const m = await sharp(r.buf).metadata();
+    assert.ok(m.width! <= 1080 && m.height! <= 1920);
+    assert.equal(m.width, 1080);
+    const small = await sharp({ create: { width: 800, height: 1000, channels: 3, background: "#33c" } }).jpeg().toBuffer();
+    assert.equal((await fitPhoto({ type: "image/jpeg", buf: small })).buf, small);
+    const wide = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: "#3c3" } }).jpeg().toBuffer();
+    const mw = await sharp((await fitPhoto({ type: "image/jpeg", buf: wide })).buf).metadata();
+    assert.equal(mw.width, 1920);
   });
 
   it("trạm /api/tiktok/anh: chữ ký đúng trả ảnh, sai chữ ký hoặc link http bị chặn", async () => {
