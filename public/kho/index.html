@@ -71,6 +71,7 @@ table.t td.sp{white-space:pre-line;min-width:140px;max-width:220px;font-size:12p
 #vNhap .cards{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}#vNhap .kpi{padding:6px 10px}
 table.t td.wrap{white-space:normal;min-width:70px;max-width:120px}
 #chuaBox table.t th{white-space:normal}#chuaBox table.t td{padding:6px 6px}
+@media(max-width:700px){#chuaBox table.t thead{display:none}#chuaBox table.t,#chuaBox table.t tbody,#chuaBox table.t tr,#chuaBox table.t td{display:block;width:auto}#chuaBox table.t tr{border:1px solid #e3b4b4;border-radius:8px;margin:0 0 8px;padding:6px;background:#fff}#chuaBox table.t td{border:0;padding:2px 4px}#chuaBox table.t td:empty{display:none}#chuaBox table.t td.num{display:none}#chuaBox table.t td.code{font-weight:700;font-size:15px}}
 table.t td.warn{color:var(--red);font-weight:700}
 table.t button{padding:4px 9px;font-size:13px;margin-right:3px}
 table.t td input{width:100%;min-width:130px;padding:4px 6px;font-size:13px}
@@ -175,6 +176,17 @@ details.log div{max-height:120px;overflow:auto;font-family:Consolas,monospace}
 .tv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .tv b{font-size:18px}
 .tv.bad b{color:var(--red)}
+/* anh Tùng 01/12/2026: tóm tắt Soát đơn gọn lại, ô nhỏ xếp lưới cho đỡ kéo */
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:0 0 4px}
+.tgrid .tv{flex-direction:column;justify-content:flex-start;gap:2px;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.tgrid .tv span{font-size:12.5px;line-height:1.25;color:#555}
+.tgrid .tv b{font-size:17px}
+.tgrid .tv.z{opacity:.55}
+.tgrid .tv.bad{border-color:#e3b4b4;background:#fffafa}
+#tienBody .tsec{margin:10px 0 5px;font-size:15px}
+#tienBody .tbig{margin:4px 0 8px;padding:8px 12px}
+#tienBody .tk{padding:3px 0}
+@media(max-width:700px){.tgrid{grid-template-columns:1fr 1fr}}
 .tgrp{margin:12px 0 4px;font-weight:700}
 .tcard{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;background:#fff;word-break:break-word}
 .tcard .c{font-family:Consolas,monospace;font-weight:700}
@@ -287,12 +299,11 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 <div class="shell">
 <nav id="nav">
   <button data-v="home"><i data-ic="pie"></i>Tổng quan</button>
-  <button data-v="tien"><i data-ic="trend"></i><span class="ll">Tiến độ đóng hàng</span><span class="sl">Tiến độ</span></button>
+  <button data-v="soat"><i data-ic="trend"></i><span class="ll">Soát đơn</span><span class="sl">Soát đơn</span></button>
   <div class="nvg"><button class="nvh" type="button"><i data-ic="box"></i>Đóng hàng<i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="xuat">Đơn cần đóng</button>
     <button data-v="rec" data-m="DH" class="on">Quay mới</button>
     <button data-v="list" data-m="DH">Danh sách video</button>
-    <button data-v="soat">Soát đơn</button>
     <button data-v="rec" data-m="HH">Quay hàng hoàn</button>
     <button data-v="list" data-m="HH">Video hàng hoàn</button>
   </div></div>
@@ -456,16 +467,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <div class="hint sxInfo" style="margin:8px 0;white-space:normal"></div>
   <div id="sxDatBody" class="sxbody"></div>
 </section>
-<section id="vTien" class="card view" hidden>
-  <h2>Tiến độ đóng hàng</h2>
-  <div class="filters">
-    <label>Ngày <input type="date" id="tDay"></label>
-    <button id="btnTienReload" class="primary">Tải lại</button>
-    <button id="btnTienCopy" hidden>Chép danh sách gửi CSKH</button>
-  </div>
-  <div class="hint" id="tienInfo" style="margin:8px 0"></div>
-  <div id="tienBody"></div>
-</section>
+<section id="vTien" class="card view" hidden></section>
 <section id="vList" class="card view" hidden>
   <h2 id="lTitle"></h2>
   <div class="filters">
@@ -567,22 +569,25 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <button id="btnSoatCsv">Xuất CSV</button>
     <button id="btnSoatClear" class="danger">Xóa danh sách ngày này</button>
   </div>
-  <div class="hint" id="soatInfo" style="margin:8px 0"></div>
-  <div class="cards" id="soatCards"></div>
-  <div id="huyBox" hidden style="border:2px solid var(--red);border-radius:10px;padding:12px;margin:10px 0 16px;background:#fff5f5">
-    <h3 style="margin:0 0 6px;font-size:16px;color:var(--red)">Đơn đã hủy sau khi đóng: lấy lại hàng, KHÔNG giao cho hãng vận chuyển</h3>
-    <div class="hint" id="huyInfo" style="margin:0 0 8px;white-space:normal"></div>
-    <div class="filters" style="margin:0 0 8px"><label><input type="checkbox" id="huyAll"> Hiện cả đơn đã xử lý</label></div>
-    <table class="t"><thead><tr><th class="num">STT</th><th>Mã đơn</th><th>Kênh</th><th>Mã kho đã quét</th><th>Đóng lúc</th><th>Hủy lúc</th><th>Hãng</th><th>Xử lý</th></tr></thead><tbody id="tbHuy"></tbody></table>
-  </div>
+  <!-- anh Tùng 01/12/2026: Tiến độ đóng hàng gộp vào Soát đơn (trùng nhau): tóm tắt ở đầu, bảng soát chi tiết ở dưới -->
+  <div id="tienWrap" style="margin:6px 0 14px"><div style="display:none"><input type="date" id="tDay"><button id="btnTienReload">Tải lại</button></div><div class="hint" id="tienInfo" style="margin:4px 0"></div><button id="btnTienCopy" hidden>Chép danh sách gửi CSKH</button><div id="tienBody"></div></div>
   <div id="chuaBox" hidden style="border:1px solid #e3b4b4;border-radius:10px;padding:12px;margin:10px 0 16px;background:#fffafa">
-    <h3 style="margin:0 0 6px;font-size:15px">Đơn chưa đóng: lý do và việc cần xử lý</h3>
+    <h3 style="margin:0 0 6px;font-size:16px">Đơn chưa đóng: ghi lý do chưa đi được đơn và việc cần xử lý</h3>
     <div class="hint" id="chuaInfo" style="margin:0 0 8px"></div>
     <div id="chuaKenh" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px"></div>
     <div id="chuaSum" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px"></div>
     <div class="filters" style="margin:0 0 8px"><button id="btnChuaCopy" class="primary">Chép danh sách gửi CSKH</button><button id="btnChuaCsv">Xuất CSV đơn chưa đóng</button><label><input type="checkbox" id="cAll"> Hiện cả đơn đã xử lý</label></div>
     <table class="t"><thead><tr><th class="num">STT</th><th>Mã đơn</th><th>Ngày</th><th>Kênh</th><th>Trạng thái trên Pancake</th><th>Sản phẩm</th><th>Lý do chưa đóng</th><th>Xử lý</th><th></th></tr></thead><tbody id="tbChua"></tbody></table>
     <datalist id="dlLyDo"><option value="Hết hàng, thiếu hàng"><option value="Chờ hàng về (đặt trước)"><option value="Không tìm thấy hàng trên kệ"><option value="Hàng lỗi"><option value="Chờ khách xác nhận"><option value="Khách hẹn giao sau"><option value="Khách hủy"><option value="Chưa in tem"><option value="Chưa kịp đóng"></datalist>
+  </div>
+  <h3 class="tsec" style="margin-top:6px">Bảng soát chi tiết</h3>
+  <div class="hint" id="soatInfo" style="margin:8px 0"></div>
+  <div class="cards" id="soatCards" hidden></div>  <!-- 01/12: số đã gộp lên tóm tắt đầu trang -->
+  <div id="huyBox" hidden style="border:2px solid var(--red);border-radius:10px;padding:12px;margin:10px 0 16px;background:#fff5f5">
+    <h3 style="margin:0 0 6px;font-size:16px;color:var(--red)">Đơn đã hủy sau khi đóng: lấy lại hàng, KHÔNG giao cho hãng vận chuyển</h3>
+    <div class="hint" id="huyInfo" style="margin:0 0 8px;white-space:normal"></div>
+    <div class="filters" style="margin:0 0 8px"><label><input type="checkbox" id="huyAll"> Hiện cả đơn đã xử lý</label></div>
+    <table class="t"><thead><tr><th class="num">STT</th><th>Mã đơn</th><th>Kênh</th><th>Mã kho đã quét</th><th>Đóng lúc</th><th>Hủy lúc</th><th>Hãng</th><th>Xử lý</th></tr></thead><tbody id="tbHuy"></tbody></table>
   </div>
   <h3 id="soatHead" style="margin:14px 0 6px;font-size:15px"></h3>
   <table class="t" id="tSoat"><thead><tr><th class="num">STT</th><th>Mã đơn chuẩn bị</th><th>Mã đã đóng (kho quét)</th><th>Giờ đóng</th><th>Soát sản phẩm</th><th>Kết quả</th><th>Lý do</th><th>Xử lý</th><th></th></tr></thead><tbody id="tbSoat"></tbody></table>
@@ -2253,6 +2258,7 @@ function go(view,mode){
     if(S.viewOnly){banner('Máy này đang ở chế độ chỉ xem. Muốn quay thì tải lại trang và bấm "Bắt đầu ca làm".','warn');return;}
     setMode(mode||S.mode);
   }
+  if(view==='tien')view='soat';   /* Tiến độ đóng hàng đã gộp vào Soát đơn */
   S.view=view;if(view==='list')S.listMode=mode||S.listMode||'DH';
   $('vRec').hidden=view!=='rec';$('vHome').hidden=view!=='home';$('vList').hidden=view!=='list';$('vTien').hidden=view!=='tien';$('vSoat').hidden=view!=='soat';$('vXuat').hidden=view!=='xuat';$('vHoan').hidden=view!=='hoan';$('vNhap').hidden=view!=='nhap';$('vGiao').hidden=view!=='giao';
   $('vVe').hidden=view!=='xve';$('vNq').hidden=view!=='nhapquet';$('vCk').hidden=view!=='cankho';$('vSk').hidden=!/^sk/.test(view);$('vSxlo').hidden=view!=='sxlo';$('vSxve').hidden=view!=='sxve';$('vSxdat').hidden=view!=='sxdat';
@@ -2843,7 +2849,7 @@ async function startRemote(){
     keyLS.set(S.settings.apiKey||'');hienNguoiKho();
     try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
     $('gate').hidden=true;$('gate').style.display='none';
-    chips();go(location.hash==='#sx'?'sxlo':S.lite||innerWidth<700?'tien':'home');
+    chips();go(location.hash==='#sx'?'sxlo':S.lite||innerWidth<700?'soat':'home');
     banner('Đang XEM TỪ XA: số liệu lấy từ máy chủ, tự làm mới 2 phút một lần. Không mở được video (video nằm ở máy kho).','ok');
   }catch(e){
     msg.textContent='Chưa xem từ xa được: '+(e.message==='HTTP 401'?'sai mã truy cập. Bấm lại nút trên để dán mã khác.':(e.message||e.name));
@@ -3815,6 +3821,7 @@ function renderSoat(){
   SOAT.oldRows=oldRows;
   const oldOpen=oldRows.filter(r=>{const st=(r.notes[r.key]||{}).state;return st!=='xong'&&st!=='huy';}).length;
   $('soatInfo').textContent=SOAT.err||(data.codes.length?'Danh sách chuẩn bị cập nhật lúc '+(data.updatedAt?vnTime(data.updatedAt):'–')+'. Bấm "Tải lại" để lấy số mới từ máy khác.'+(SOAT.cloudErr&&!S.remote?' CHƯA LẤY ĐƯỢC ĐƠN MÁY KHÁC ĐÃ ĐÓNG ('+SOAT.cloudErr+'): số "Đã đóng" có thể thiếu.':''):'Ngày này chưa có danh sách đơn chuẩn bị. Bấm "Dán danh sách đơn chuẩn bị".');
+  SOAT.kpi={other,oldDone,oldOpen,oldErr:!!(SOAT.oldErr&&!oldRows.length)};
   const cards=$('soatCards');cards.textContent='';
   const kpi=(label,val,cls)=>{const c=document.createElement('div');c.className='kpi '+(cls||'');const b=document.createElement('b');b.textContent=val;const s=document.createElement('span');s.textContent=label;c.append(b,s);cards.append(c);};
   kpi('Đơn chuẩn bị',data.codes.length);kpi('Đã đóng trong ngày',done);
@@ -3865,7 +3872,7 @@ async function tienHoanTai(){
   try{const [m,e]=await Promise.all([hoanMarksLoad(),nhapLoad()]);TH.marks=m||{};TH.entries=e||[];TH.err='';}
   catch(x){TH.err=x.message||x.name;}
   finally{TH.at=Date.now();TH.busy=false;}
-  if(S.view==='tien')renderTien();
+  if(S.view==='soat'||S.view==='tien')renderTien();
 }
 function renderTien(){
   const el=$('tienBody');if(!el)return;
@@ -3876,7 +3883,7 @@ function renderTien(){
   const vday=SOAT.vday||[],last=vday.length?vday[vday.length-1].startedAt:0;
   const list=SOAT.err?[]:chuaList(),open=list.filter(x=>!x.state);
   const left=list.filter(x=>!CHUA.info.has(x.code)).length;
-  $('btnTienCopy').hidden=!open.length;
+  $('btnTienCopy').hidden=true;
   $('tienInfo').textContent=SOAT.err||((SOAT.at?'Số lấy lúc '+vnTime(SOAT.at).slice(11,16)+'.':'')+(S.remote?' Tự làm mới 2 phút một lần.':'')
     +(SOAT.cloudErr&&!S.remote?' CHƯA LẤY ĐƯỢC ĐƠN MÁY KHÁC ĐÃ ĐÓNG ('+SOAT.cloudErr+'): số "đã đóng" có thể thiếu.':'')
     +(CHUA.busy?' Đang tra sản phẩm, còn '+left+' đơn…':'')+(CHUA.err?' CHƯA TRA ĐƯỢC SẢN PHẨM ('+CHUA.err+'): bấm "Tải lại".':''));
@@ -3908,10 +3915,14 @@ function renderTien(){
   const thieu=vday.filter(v=>/^Thiếu/.test(v.check||'')).length,sai=vday.filter(v=>/sai/.test(v.check||'')).length;
   const xong=list.filter(x=>x.state==='xong').length,huy=list.filter(x=>x.state==='huy').length,chuaLyDo=open.filter(x=>x.why==='Chưa ghi lý do').length;
   el.append(mk('h3','tsec','Vấn đề trong ngày'));
-  const line=(label,val,bad)=>{const r=mk('div','tv'+(bad?' bad':''));r.append(mk('span','',label),mk('b','',val));el.append(r);};
+  let G=mk('div','tgrid');el.append(G);
+  const line=(label,val,bad)=>{const z=val===0||/^0 /.test(String(val));const r=mk('div','tv'+(bad?' bad':'')+(z&&!bad?' z':''));r.append(mk('span','',label),mk('b','',val));G.append(r);};
   line('Đơn chưa đóng còn phải xử lý',open.length,open.length>0);
-  const cuOpen=open.filter(x=>x.cu).length;if(cuOpen)line('Trong đó đơn cũ từ các ngày trước',cuOpen,true);
   if(chuaLyDo)line('Trong đó kho chưa ghi lý do',chuaLyDo,true);
+  const K=SOAT.kpi||{};
+  line('Đơn cũ (ngày trước) chưa xử lý xong',K.oldErr?'?':(K.oldOpen||0),!!(K.oldOpen||K.oldErr));
+  if(tot)line('Đơn trong danh sách đã đóng từ ngày khác',K.other||0);
+  if(K.oldDone)line('Đơn tồn ngày trước, đóng hôm nay',K.oldDone);
   if(xong||huy)line('Đơn chưa đóng đã xử lý xong / đơn hủy',xong+' / '+huy);
   if(tot)line('Đóng ngoài danh sách',ngoai,ngoai>0);
   line('Lấy hàng lệch (kho lấy mã khác đơn)',LECH.err?'?':lech,lech>0||!!LECH.err);
@@ -3922,6 +3933,7 @@ function renderTien(){
   el.append(mk('h3','tsec','Hàng hoàn trong ngày'));
   if(!TH.marks){el.append(mk('div','hint',TH.err?'Chưa tải được hàng hoàn ('+TH.err+').':canStore()?'Đang tải hàng hoàn…':'Máy này chưa mở thư mục video hoặc chưa đăng nhập nên chưa xem được hàng hoàn.'));}
   else{
+    G=mk('div','tgrid');el.append(G);
     const ve=Object.values(TH.marks).filter(m=>m&&m.state&&m.at&&dayStr(new Date(m.at))===day);
     const huyLai=ve.filter(m=>/^Đơn hủy/.test(m.note||'')).length;
     line('Kiện hoàn ghi về / cập nhật trong ngày',ve.length);
@@ -3934,8 +3946,8 @@ function renderTien(){
     const rows=nhapRows(TH.marks,TH.entries||[]),thieu=rows.filter(r=>r.thieu>0);
     line('Còn chờ nhập kho (mọi kiện đã về)',thieu.reduce((s,r)=>s+r.thieu,0)+' cái · '+thieu.length+' mã',thieu.length>0);
   }
-  /* 5. đơn chưa đóng theo lý do */
-  if(open.length){
+  /* 5. đơn chưa đóng theo lý do: từ 01/12 nằm ở khung ghi lý do ngay dưới (gộp Soát đơn), không lặp lại */
+  if(false&&open.length){
     el.append(mk('h3','tsec','Đơn chưa đóng theo lý do'));
     for(const [why,xs] of chuaGroups(open)){
       el.append(mk('div','tgrp'+(why==='Chưa ghi lý do'?' twarn':''),why+': '+xs.length+' đơn'));
@@ -4223,7 +4235,7 @@ function renderChua(){
     const row=tb.insertRow();if(x.state)row.style.opacity='.55';const cell=(t,cls)=>{const c=row.insertCell();c.textContent=t;c.className=cls||'';return c;};
     cell(i+1,'num');cell(x.code,'code');cell(x.cu?dm(x.day)+' (cũ)':'',x.cu?'warn':'');cell(x.nhom+(x.kenh&&x.kenh!==x.nhom?' ('+x.kenh+')':''),'wrap');cell(x.tt,'wrap'+(/hủy|Không tra ra/i.test(x.tt)?' warn':''));cell((x.sp||'').split(', ').join(String.fromCharCode(10)),'code sp');
     for(const f of ['lyDo','xuLy']){
-      const inp=document.createElement('input');inp.value=x[f];inp.style.minWidth='130px';
+      const inp=document.createElement('input');inp.value=x[f];inp.style.minWidth=innerWidth<700?'0':'130px';inp.style.width=innerWidth<700?'100%':'';
       if(f==='lyDo'){inp.setAttribute('list','dlLyDo');inp.placeholder=x.hint||'Lý do';}else inp.placeholder='CSKH / kho cần làm gì';
       inp.onchange=()=>{const val=inp.value.trim();
         save(x,cur=>{cur.notes[x.r.key]=Object.assign({},cur.notes[x.r.key],{[f]:val});})            /* bảng chính ở dưới hiện cùng ghi chú */
@@ -4236,7 +4248,7 @@ function renderChua(){
     else{btn('Xong',()=>mark(x,'xong'));btn('Đơn hủy',()=>mark(x,'huy'));}
   });
 }
-const chuaPaint=()=>{if(S.view==='soat')renderChua();else if(S.view==='tien')renderTien();};
+const chuaPaint=()=>{if(S.view==='soat'){renderChua();renderTien();}};
 /* tra sản phẩm, kênh, trạng thái của các đơn chưa đóng (chỉ đọc Pancake; mỗi mã tra một lần) */
 async function chuaLoad(){
   if(CHUA.busy||!checkOn()||SOAT.err)return;
@@ -4500,7 +4512,7 @@ $('btnPickDir').onclick=async()=>{
 };
 $('mDH').onclick=()=>go('rec','DH');$('mHH').onclick=()=>go('rec','HH');
 $('btnView').onclick=startView;$('btnRemote').onclick=startRemote;
-setInterval(()=>{if(S.remote&&!document.querySelector('dialog[open]'))remoteVideos().then(()=>S.view==='tien'?soatReload(false):refresh()).catch(()=>{});},120000);
+setInterval(()=>{if(S.remote&&!document.querySelector('dialog[open]'))remoteVideos().then(()=>S.view==='soat'?soatReload(false):refresh()).catch(()=>{});},120000);
 $('btnXuatLoad').onclick=()=>xuatLoad(false);
 setInterval(xuatTick,30000);addEventListener('beforeprint',()=>{XUAT.printing=true;});addEventListener('afterprint',()=>{XUAT.printing=false;});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')xuatTick();});
