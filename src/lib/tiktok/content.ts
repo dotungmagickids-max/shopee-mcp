@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "../supabase";
 import { decryptToken, encryptToken } from "../token-crypto";
 
@@ -240,4 +241,111 @@ export async function draftStatus(publishId: string, channel?: string) {
   const user = await resolveContentUser(channel);
   const accessToken = await tokenFor(user.open_id);
   return api("/v2/post/publish/status/fetch/", accessToken, { body: { publish_id: publishId } });
+}
+
+// ---------------------------------------------------------------------------
+// Bộ ảnh (Photo Mode) vào hộp nháp: /v2/post/publish/content/init/, post_mode MEDIA_UPLOAD.
+// TikTok chỉ kéo ảnh (PULL_FROM_URL) từ tên miền / tiền tố URL đã xác minh trong app,
+// nên ảnh đi qua trạm /api/tiktok/anh trên magickids.vn (link có chữ ký, không thành proxy mở).
+// Scope dùng chung video.upload. Ảnh: JPEG hoặc WEBP, ≤ 20 MB, tối đa 35 ảnh.
+
+
+export const PHOTO_MAX = 35;
+const PHOTO_TYPES = ["image/jpeg", "image/jpg", "image/webp"];
+
+function photoKey(): string {
+  return process.env.TIKTOK_PHOTO_SIGN_KEY || cfg().secret;
+}
+
+export function photoSig(src: string): string {
+  return createHmac("sha256", photoKey()).update(`tiktok-anh:${src}`).digest("base64url").slice(0, 32);
+}
+
+export function verifyPhotoSig(src: string, sig: string): boolean {
+  const a = Buffer.from(photoSig(src));
+  const b = Buffer.from(sig ?? "");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Gốc tên miền đã xác minh với TikTok (mặc định https://magickids.vn). */
+export function photoBase(): string {
+  return (process.env.TIKTOK_PHOTO_BASE_URL || "https://magickids.vn").replace(/\/$/, "");
+}
+
+export function photoProxyUrl(src: string): string {
+  const u = Buffer.from(src).toString("base64url");
+  return `${photoBase()}/api/tiktok/anh?u=${u}&s=${photoSig(src)}`;
+}
+
+/** Loại ảnh TikTok nhận; không rõ thì đoán theo đuôi. null = không nhận (PNG, GIF, HTML…). */
+export function photoMime(contentType: string, url = ""): string | null {
+  const t = contentType.split(";")[0].trim().toLowerCase();
+  if (PHOTO_TYPES.includes(t)) return t === "image/jpg" ? "image/jpeg" : t;
+  if (t && t !== "application/octet-stream" && t !== "binary/octet-stream") return null;
+  const ext = url.split("?")[0].split(".").pop()?.toLowerCase();
+  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+  if (ext === "webp") return "image/webp";
+  return "image/jpeg";
+}
+
+/** Tải ảnh gốc (dùng cho trạm /api/tiktok/anh và bước kiểm trước khi gửi TikTok). */
+export async function fetchPhoto(src: string): Promise<{ type: string; buf: Buffer }> {
+  const res = await fetch(src, { redirect: "follow" });
+  if (!res.ok) throw new Error(`Không tải được ảnh (HTTP ${res.status}): ${src}`);
+  const type = photoMime(res.headers.get("content-type") ?? "", src);
+  if (!type) throw new Error(`Ảnh phải là JPG hoặc WEBP (link trả ${res.headers.get("content-type")}): ${src}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 20 * MB) throw new Error(`Ảnh quá 20 MB: ${src}`);
+  if (buf.length < 100) throw new Error(`Link không phải file ảnh: ${src}`);
+  return { type, buf };
+}
+
+/** Đẩy bộ ảnh (1–35 ảnh JPG/WEBP, link công khai) vào hộp nháp kênh. Trả publish_id. */
+export async function uploadPhotoDraft(opts: {
+  imageUrls: string[];
+  title?: string;
+  description?: string;
+  coverIndex?: number;
+  channel?: string;
+  note?: string;
+  createdBy?: string;
+}) {
+  const urls = opts.imageUrls.map((u) => u.trim()).filter(Boolean);
+  if (!urls.length) throw new Error("Cần ít nhất 1 ảnh.");
+  if (urls.length > PHOTO_MAX) throw new Error(`Tối đa ${PHOTO_MAX} ảnh một bộ.`);
+  const cover = opts.coverIndex ?? 0;
+  if (cover < 0 || cover >= urls.length) throw new Error(`cover_index phải từ 0 đến ${urls.length - 1}.`);
+  const user = await resolveContentUser(opts.channel);
+  const accessToken = await tokenFor(user.open_id);
+  // Kiểm từng ảnh trước để báo lỗi rõ (TikTok chỉ báo chung chung khi kéo ảnh hỏng).
+  let total = 0;
+  for (const u of urls) total += (await fetchPhoto(u)).buf.length;
+
+  const init = (await api("/v2/post/publish/content/init/", accessToken, {
+    body: {
+      post_info: {
+        ...(opts.title ? { title: opts.title.slice(0, 90) } : {}),
+        ...(opts.description ? { description: opts.description.slice(0, 4000) } : {}),
+      },
+      source_info: { source: "PULL_FROM_URL", photo_cover_index: cover, photo_images: urls.map(photoProxyUrl) },
+      post_mode: "MEDIA_UPLOAD",
+      media_type: "PHOTO",
+    },
+  })) as { publish_id?: string };
+  if (!init.publish_id) throw new Error("TikTok không trả publish_id.");
+
+  await db()
+    .from("tiktok_content_jobs")
+    .insert({
+      open_id: user.open_id,
+      publish_id: init.publish_id,
+      source_url: urls[0],
+      note: opts.note ?? null,
+      status: "uploaded",
+      detail: { kind: "photo", images: urls.length, size: total, urls },
+      created_by: opts.createdBy ?? null,
+    })
+    .then(undefined, () => undefined);
+
+  return { channel: user.display_name ?? user.open_id, publish_id: init.publish_id, images: urls.length, size_mb: +(total / MB).toFixed(1) };
 }
