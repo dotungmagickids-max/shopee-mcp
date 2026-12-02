@@ -298,7 +298,27 @@ export async function fetchPhoto(src: string): Promise<{ type: string; buf: Buff
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > 20 * MB) throw new Error(`Ảnh quá 20 MB: ${src}`);
   if (buf.length < 100) throw new Error(`Link không phải file ảnh: ${src}`);
-  return { type, buf };
+  return fitPhoto({ type, buf });
+}
+
+/** TikTok Photo Mode nhận tối đa 1080×1920 (dọc) / 1920×1080 (ngang); lớn hơn báo picture_size_check_failed. */
+export const PHOTO_MAX_W = 1080;
+export const PHOTO_MAX_H = 1920;
+
+/** Thu nhỏ ảnh vượt khung về vừa khung (giữ tỉ lệ, JPEG q90). Không đọc được ảnh thì trả nguyên. */
+export async function fitPhoto(p: { type: string; buf: Buffer }): Promise<{ type: string; buf: Buffer }> {
+  try {
+    const sharp = (await import("sharp")).default;
+    const meta = await sharp(p.buf).metadata();
+    const w = meta.width ?? 0;
+    const h = meta.height ?? 0;
+    const [maxW, maxH] = w > h ? [PHOTO_MAX_H, PHOTO_MAX_W] : [PHOTO_MAX_W, PHOTO_MAX_H];
+    if (!w || !h || (w <= maxW && h <= maxH)) return p;
+    const out = await sharp(p.buf).rotate().resize({ width: maxW, height: maxH, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    return { type: "image/jpeg", buf: out };
+  } catch {
+    return p;
+  }
 }
 
 /** Đẩy bộ ảnh (1–35 ảnh JPG/WEBP, link công khai) vào hộp nháp kênh. Trả publish_id. */
