@@ -15,6 +15,7 @@
  * Tên khách không được gửi đi (chỉ ghi "Khách").
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { giongKhoa } from "../che-khoa";
 import type { DongCuoc, KetQuaNgay, Tin } from "./tinh";
 
 export interface TinCoChu extends Tin {
@@ -178,7 +179,9 @@ export function canCham(c: Pick<DongCuoc, "khachCuoiLuc" | "nvCuoiLuc">, chamLuc
 export function cauHinhAi(model?: string): CauHinhAi | null {
   const baseUrl = process.env.CSKH_AI_BASE_URL?.trim().replace(/\/+$/, "") ?? "";
   const huongDanRieng = process.env.CSKH_AI_HUONG_DAN?.trim() ?? "";
-  const m = (model || process.env.CSKH_AI_MODEL || "").trim();
+  const m0 = (model || process.env.CSKH_AI_MODEL || "").trim();
+  // Khóa dán nhầm vào ô tên model (02/12/2026) thì bỏ, dùng model mặc định, không để khóa đi ra ngoài.
+  const m = giongKhoa(m0) ? "" : m0;
   if (!baseUrl) {
     const khoa = process.env.CSKH_AI_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim();
     return khoa ? { ben: "claude", baseUrl: "", khoa, model: m || MODEL_CLAUDE_MAC_DINH, huongDanRieng } : null;
