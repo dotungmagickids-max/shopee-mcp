@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
 import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
+import { lenhNhap } from "./kho-lenh-nhap";
 import { cached, cleanCodes, cleanDoi, dayGet, dayWrite, doiGhi, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
 /**
@@ -145,6 +146,24 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       return out;
     })
   );
+  // Lệnh nhập cả 2 bên cho phiếu hàng xưởng về (anh Tùng 03/12/2026): soát sổ kho + soạn phiếu nhập Pancake. Chỉ đọc.
+  server.registerTool(
+    "mk_kho_lenh_nhap",
+    {
+      title: "Magickids: lệnh nhập cả 2 bên cho phiếu hàng xưởng về (sổ kho + phiếu nhập Pancake)",
+      description:
+        "Cho một phiếu hàng về (id ở mk_sx_arrivals): (1) sổ kho phần mềm đóng hàng đã cộng nhap_xuong đủ theo số kho đếm chưa " +
+        "(sổ tự cộng khi phiếu có kho_dem + nguoi_ky, chốt trên trang kho hoặc mk_sx_arrival_save; cộng theo phần chênh nên không cộng hai lần); " +
+        "(2) phiếu nhập Pancake: đã có chưa (số phiếu trên phiếu hàng về, hoặc phiếu Pancake gần đây có ghi chú chứa '[hang-ve:<id>]'), " +
+        "chưa có thì soạn sẵn lenh_pos_purchase_write (variation_id, số kho đếm, giá nhập gần nhất, ghi chú có dấu chống trùng). " +
+        "CHỈ ĐỌC: không ghi sổ kho, không tạo phiếu Pancake. Phòng Vận hành tạo phiếu Pancake bằng pos_purchase_write theo luật duyệt hiện hành (anh chốt 02/12: Thu Hà tự nhập theo số kho đếm), " +
+        "rồi ghi số phiếu bằng mk_sx_arrival_save { id, pancake }.",
+      inputSchema: { id: z.coerce.number().int().positive().describe("id phiếu hàng về") },
+      annotations: ro,
+    },
+    safe(async ({ id }: { id: number }) => lenhNhap(id))
+  );
+
   // Ghi: thêm mã đơn vào danh sách Soát đơn (anh Tùng chốt thẳng với Hải 01/12/2026: "đẩy các đơn lên phần mềm đóng hàng"),
   // và ghi món đổi của đơn (mk_kho_ghi_doi). Trang kho tự kéo về khi đồng bộ. Chỉ khóa read_write mới thấy hai công cụ này.
   if (_ctx.access === "read_write") {
