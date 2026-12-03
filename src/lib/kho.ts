@@ -1032,6 +1032,42 @@ export async function vtpMailPush(ngay: string, rowsIn: unknown, khau: VtpKhau =
   return { saved: rows.length, matched: rows.length - notFound.length, notFound };
 }
 
+/**
+ * Lượt kiểm trang Viettel Post của phòng Vận hành (anh Tùng 04/12/2026: "kiểm tra và ghi vào phần mềm thôi").
+ * Thêm hoặc cập nhật từng đơn vào mục "Viettel Post giao có vấn đề", KHÔNG thay danh sách của báo cáo mail:
+ * mỗi đơn thấy trên trang gắn vào ngày báo cáo mail mới nhất (hiện là đang mở); đơn đã có giữ ngày thấy đầu, sản phẩm, kết quả CSKH.
+ * Chỉ nhận mã PKE, vấn đề, lý do: không nhận tên, SĐT, địa chỉ, tiền thu hộ. Số đơn Pancake tự tra theo mã (chỉ đọc).
+ */
+export async function vtpTrangPush(rowsIn: unknown, now = Date.now()): Promise<{ saved: number; moi: number; matched: number; notFound: string[] }> {
+  // Chỉ nhận mã vận đơn Viettel Post (PKE…), tránh ghi nhầm mã khác vào mục này.
+  const rows = cleanVtpRows(rowsIn, 100).filter((r) => /^PKE\d{6,20}$/.test(r.ma));
+  const { docs: old, last } = await vtpMailGet("giao");
+  const ngay = last?.ngay ?? new Date(now + 7 * 3600_000).toISOString().slice(0, 10);
+  const docs: Record<string, VtpMailDoc> = {};
+  const notFound: string[] = [];
+  let moi = 0;
+  await pool(rows, 4, async (row) => {
+    const cu = old[row.ma];
+    let orders: any[] | null = null;
+    if (!cu?.id) {
+      try {
+        orders = (await getJson("orders", { search: row.ma, page_size: 10, page_number: 1 }))?.data ?? [];
+      } catch {
+        orders = null;
+      }
+    }
+    if (!cu) moi++;
+    // Trang Viettel Post còn hiện đơn này nghĩa là đơn còn vấn đề: gắn vào ngày báo cáo mới nhất để hiện là đang mở.
+    const doc = vtpMailDoc(row, ngay, cu, orders, now);
+    doc.kiem = now;
+    if (!cu) doc.nguon = "trang";
+    docs[row.ma] = doc;
+    if (!doc.id) notFound.push(row.ma);
+  });
+  await vtpMailSave(ngay, docs, "giao", { giuMeta: !!last });
+  return { saved: rows.length, moi, matched: rows.length - notFound.length, notFound };
+}
+
 /** Một đơn đã hủy gần đây (Pancake, gồm cả đơn sàn đồng bộ về). Không có tên, SĐT, địa chỉ khách, không có tiền. */
 export interface HuyRow {
   id: string;
