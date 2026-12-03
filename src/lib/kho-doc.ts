@@ -291,3 +291,55 @@ export function tomTatKiemKe(entries: KiemKe[], stock: StockRow[] | null, toiDa 
     ...(stock ? { phan_loai_lech: lech.length, lech: lech.slice(0, toiDa) } : { lech: "chưa đọc được tồn Pancake" }),
   };
 }
+
+/** Một dòng tồn theo sổ kho (docTon). */
+export interface SoKhoRow {
+  sku: string;
+  kiem: string;
+  dot_kiem?: string | null;
+  moc_nguon?: string | null;
+  moc_luc?: string | null;
+  ton: number | null;
+  cach_ly?: number;
+}
+
+/**
+ * Tồn theo sổ kho (trang Quản lý kho, cột "Đã kiểm") so với tồn Pancake.
+ * Phân loại "Đã kiểm" (kiem = da_chuan_hoa) có số kho đếm làm mốc: từ kiểm giấy 29/11 hoặc chốt kiểm trên tab Tổng kiểm kho.
+ * Số kiểm giấy không nằm trong sổ đếm của tab (kiem_ke), nên kiem_ke có thể ra 0 dù trang ghi "Đã kiểm".
+ * `ma`: lọc theo mã hàng, trả mọi phân loại. Không lọc: chỉ trả phân loại đã kiểm còn lệch Pancake, lệch nhiều trước.
+ */
+export function tomTatSoKho(rows: SoKhoRow[], stock: StockRow[] | null, ma?: string[], toiDa = 300): Record<string, unknown> {
+  const loc = (ma ?? []).map((m) => normSku(m)).filter(Boolean);
+  const ton = new Map((stock ?? []).map((r) => [r[0], r[1]] as const));
+  const chon = loc.length ? rows.filter((r) => loc.some((m) => r.sku.startsWith(m))) : rows;
+  const dong = chon.map((r) => {
+    const pk = ton.has(r.sku) ? ton.get(r.sku)! : null;
+    return {
+      ma: r.sku,
+      da_kiem: r.kiem === "da_chuan_hoa",
+      dot_kiem: r.dot_kiem ?? null,
+      nguon_moc: r.moc_nguon ?? null,
+      ton_so: r.ton,
+      ...(r.cach_ly ? { cach_ly: r.cach_ly } : {}),
+      ton_pancake: pk,
+      lech: r.ton != null && pk != null ? r.ton - pk : null,
+    };
+  });
+  const daKiem = dong.filter((d) => d.da_kiem);
+  const dot = new Map<string, number>();
+  for (const d of daKiem) dot.set(d.dot_kiem ?? "không rõ", (dot.get(d.dot_kiem ?? "không rõ") ?? 0) + 1);
+  const out: Record<string, unknown> = {
+    phan_loai: dong.length,
+    phan_loai_da_kiem: daKiem.length,
+    da_kiem_theo_dot: Object.fromEntries([...dot].sort()),
+    ...(stock ? {} : { ton_pancake: "chưa đọc được tồn Pancake" }),
+  };
+  if (loc.length) out.theo_phan_loai = dong.slice(0, toiDa);
+  else {
+    const lech = daKiem.filter((d) => d.lech).sort((a, b) => Math.abs(b.lech ?? 0) - Math.abs(a.lech ?? 0));
+    out.phan_loai_da_kiem_lech = lech.length;
+    out.lech = lech.slice(0, toiDa);
+  }
+  return out;
+}
