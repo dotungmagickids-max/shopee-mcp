@@ -8,7 +8,8 @@ import { db } from "./supabase";
  *   Bên 1, sổ kho phần mềm đóng hàng (loai nhap_xuong): tự cộng khi phiếu có số kho đếm + người ký nhận
  *     (chốt trên trang kho, hoặc mk_sx_arrival_save có kho_dem + nguoi_ky). Cộng theo phần chênh nên gọi lại không cộng hai lần.
  *   Bên 2, phiếu nhập Pancake: công cụ này CHỈ ĐỌC và soạn sẵn nội dung phiếu (variation_id, số kho đếm, giá nhập gần nhất).
- *     Phòng AI tạo phiếu bằng pos_purchase_write (create) SAU KHI anh duyệt, rồi ghi số phiếu vào phiếu hàng về
+ *     Phòng Vận hành tạo phiếu bằng pos_purchase_write (create) theo luật duyệt hiện hành (anh chốt 02/12: Thu Hà tự nhập
+ *     theo số kho đếm), rồi ghi số phiếu vào phiếu hàng về
  *     (mk_sx_arrival_save id + pancake) để lần sau công cụ báo "đã nhập".
  * Chống trùng Pancake: phiếu hàng về đã có số phiếu Pancake, hoặc trong các phiếu nhập Pancake gần nhất có ghi chú chứa
  * dấu "[hang-ve:<id>]", thì không soạn phiếu mới.
@@ -72,7 +73,7 @@ export function lapLenhNhap(
       `. Tổng ${tongDem} (số kho đếm, ${phieu.nguoi_ky} ký nhận). Giá nhập gần nhất. ${dauPhieu(phieu.id)}`;
     pancake = {
       trang_thai: "can_tao",
-      ghi_chu: "Soạn sẵn phiếu nhập. CHỈ tạo sau khi anh duyệt (popup). Tạo xong ghi số phiếu Pancake vào phiếu hàng về.",
+      ghi_chu: "Soạn sẵn phiếu nhập theo số kho đếm. Tạo bằng pos_purchase_write theo luật duyệt hiện hành, tạo xong ghi số phiếu Pancake vào phiếu hàng về.",
       tong_so_luong: tongDem,
       tong_tien_nhap: items.reduce((s, x) => s + x.quantity * x.imported_price, 0),
       lenh_pos_purchase_write: { action: "create", shop_id: 608127, purchase: { status: 1, warehouse_id: khoIds[0], note: note.slice(0, 1000), items } },
@@ -87,7 +88,7 @@ export function lapLenhNhap(
     dong,
     cac_buoc: [
       "1. Sổ kho: tự cộng khi phiếu được ký nhận (xem so_kho).",
-      "2. Pancake: trang_thai 'can_tao' → đưa anh duyệt trên popup (số lượng, tổng tiền nhập) → gọi pos_purchase_write đúng lenh_pos_purchase_write.",
+      "2. Pancake: trang_thai 'can_tao' → gọi pos_purchase_write đúng lenh_pos_purchase_write (theo luật duyệt hiện hành của phòng Vận hành).",
       "3. Tạo xong: mk_sx_arrival_save { id, pancake: <số phiếu Pancake>, nguon } để khóa chống trùng; gọi lại mk_kho_lenh_nhap phải ra 'da_nhap'.",
     ],
   };

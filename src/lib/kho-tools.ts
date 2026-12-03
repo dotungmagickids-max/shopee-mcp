@@ -156,7 +156,7 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
         "(sổ tự cộng khi phiếu có kho_dem + nguoi_ky, chốt trên trang kho hoặc mk_sx_arrival_save; cộng theo phần chênh nên không cộng hai lần); " +
         "(2) phiếu nhập Pancake: đã có chưa (số phiếu trên phiếu hàng về, hoặc phiếu Pancake gần đây có ghi chú chứa '[hang-ve:<id>]'), " +
         "chưa có thì soạn sẵn lenh_pos_purchase_write (variation_id, số kho đếm, giá nhập gần nhất, ghi chú có dấu chống trùng). " +
-        "CHỈ ĐỌC: không ghi sổ kho, không tạo phiếu Pancake. Tạo phiếu Pancake bằng pos_purchase_write sau khi anh duyệt, " +
+        "CHỈ ĐỌC: không ghi sổ kho, không tạo phiếu Pancake. Phòng Vận hành tạo phiếu Pancake bằng pos_purchase_write theo luật duyệt hiện hành (anh chốt 02/12: Thu Hà tự nhập theo số kho đếm), " +
         "rồi ghi số phiếu bằng mk_sx_arrival_save { id, pancake }.",
       inputSchema: { id: z.coerce.number().int().positive().describe("id phiếu hàng về") },
       annotations: ro,
