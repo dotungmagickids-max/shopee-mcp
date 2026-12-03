@@ -1,6 +1,6 @@
 import { normSku } from "./autopilot/pancake";
 import type { GiaoRow, HoanRow, HuyRow, StockRow, XuatOrder } from "./kho";
-import type { DayDoc, KiemKe, LayLech, NhapHoan, VideoRow } from "./kho-store";
+import type { DayDoc, DoiDon, KiemKe, LayLech, MonDoi, NhapHoan, VideoRow } from "./kho-store";
 
 /**
  * Số của trang kho (đóng hàng, soát đơn, hàng hoàn, đơn hủy, tồn) rút gọn cho các phòng AI đọc qua MCP.
@@ -92,14 +92,15 @@ export function tomTatDongHang(inp: DongHangInput): Record<string, unknown> {
   // Soát đơn: danh sách đơn chuẩn bị của ngày so với video đã đóng.
   if (inp.day) {
     const chua: Array<Record<string, unknown>> = [];
+    const coDoi: Array<Record<string, unknown>> = [];
     let daDong = 0;
     for (const ma of inp.day.codes) {
       const hit = tim(idx, [ma]);
+      const n = inp.day.notes[ma] ?? {};
+      const doi = monDoi(n.doi);
+      if (doi) coDoi.push({ ma, da_dong: !!hit, ...doi });
       if (hit) daDong++;
-      else {
-        const n = inp.day.notes[ma] ?? {};
-        chua.push({ ma, ly_do: n.lyDo || null, xu_ly: n.xuLy || null });
-      }
+      else chua.push({ ma, ly_do: n.lyDo || null, xu_ly: n.xuLy || null, ...(doi ? { doi: doi.doi } : {}) });
     }
     out.soat_don = {
       tong_trong_danh_sach: inp.day.codes.length,
@@ -107,6 +108,8 @@ export function tomTatDongHang(inp: DongHangInput): Record<string, unknown> {
       chua_dong: chua.length,
       danh_sach_chua_dong: chua.slice(0, toiDa),
       ...(chua.length > toiDa ? { con_nua: chua.length - toiDa } : {}),
+      // Đơn có sản phẩm đổi (mk_kho_ghi_doi), cả đơn đã đóng để soát kho đóng đúng món chưa.
+      don_co_doi: coDoi.slice(0, toiDa),
     };
   } else out.soat_don = "chưa có danh sách Soát đơn của ngày này";
 
@@ -140,6 +143,18 @@ export function tomTatDongHang(inp: DongHangInput): Record<string, unknown> {
 
   if (inp.tra?.length) out.tra_ma = traMa(inp.tra, idx);
   return out;
+}
+
+/** "ĐỔI: A → B ×1; C → D ×2" (rỗng nếu không có món đổi). Trang kho hiện cùng dạng. */
+export function doiText(doi: DoiDon | null | undefined): string {
+  const mon = Array.isArray(doi?.mon) ? doi!.mon : [];
+  return mon.length ? "ĐỔI: " + mon.map((m) => `${m.tu} → ${m.sang} ×${m.so_luong}`).join("; ") : "";
+}
+
+/** Món đổi của một đơn cho AI đọc: danh sách { tu, sang, so_luong } kèm dòng "ĐỔI: …", ghi chú, ai ghi, lúc nào. null nếu không có. */
+export function monDoi(doi: DoiDon | null | undefined): { doi: MonDoi[]; doi_text: string; doi_ghi_chu: string | null; doi_nguoi: string | null; doi_luc: string | null } | null {
+  if (!doi || !Array.isArray(doi.mon) || !doi.mon.length) return null;
+  return { doi: doi.mon, doi_text: doiText(doi), doi_ghi_chu: doi.ghi_chu || null, doi_nguoi: doi.nguoi || null, doi_luc: vnTime(doi.luc) };
 }
 
 /** Tra từng mã (mã đơn, mã vận đơn, số đơn Pancake): đã có video đóng hàng chưa, lúc nào, máy nào. */

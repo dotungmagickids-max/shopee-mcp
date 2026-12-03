@@ -162,10 +162,68 @@ const fail = (what: string, error: { message: string } | null) => {
   if (error) throw new Error(`${what}: ${error.message}`);
 };
 
+/** Một món đổi của đơn: kho lấy `so_luong` cái mã phân loại `sang` thay cho mã `tu` của đơn. */
+export interface MonDoi {
+  tu: string;
+  sang: string;
+  so_luong: number;
+}
+
+/** Sản phẩm đổi của một đơn trong Soát đơn (quy trình "Check đơn thiếu hàng"): AI ghi sau khi khách đồng ý. */
+export interface DoiDon {
+  mon: MonDoi[];
+  ghi_chu: string;
+  nguoi: string;   // tên khóa / phòng ghi (không phải khách)
+  luc: number;     // ms
+}
+
+/** Ghi chú một đơn trong Soát đơn: lý do, xử lý, tình trạng do kho ghi; `doi` do AI ghi. */
+export interface SoatNote {
+  lyDo?: string;
+  xuLy?: string;
+  state?: string;
+  note?: string;
+  at?: number;
+  doi?: DoiDon;
+  [k: string]: unknown;
+}
+
+const SKU = /^[A-Z0-9_.-]{2,60}$/;
+
+/**
+ * Kiểm danh sách món đổi: mã viết hoa, bỏ khoảng trắng; số lượng nguyên 1–99; tối đa 20 món.
+ * Món sai thì báo lỗi cả danh sách (không ghi nửa vời).
+ */
+export function cleanDoi(v: unknown): { mon: MonDoi[]; loi: string[] } {
+  const list = Array.isArray(v) ? v : [];
+  const loi: string[] = [];
+  const mon: MonDoi[] = [];
+  if (list.length > 20) loi.push("tối đa 20 món đổi mỗi đơn");
+  list.slice(0, 20).forEach((x: any, i) => {
+    const tu = normSku(str(x?.tu, 60));
+    const sang = normSku(str(x?.sang, 60));
+    const sl = Number(x?.so_luong ?? 1);
+    if (!SKU.test(tu)) loi.push(`món ${i + 1}: mã cũ "tu" không hợp lệ`);
+    else if (!SKU.test(sang)) loi.push(`món ${i + 1}: mã mới "sang" không hợp lệ`);
+    else if (tu === sang) loi.push(`món ${i + 1}: mã cũ và mã mới giống nhau (${tu})`);
+    else if (!Number.isInteger(sl) || sl < 1 || sl > 99) loi.push(`món ${i + 1}: số lượng phải là số nguyên 1–99`);
+    else mon.push({ tu, sang, so_luong: sl });
+  });
+  return { mon, loi };
+}
+
+/** Ghi chú mới của đơn sau khi ghi món đổi: giữ nguyên lý do / xử lý / tình trạng của kho. doi null hoặc rỗng = xóa món đổi. */
+export function apDoi(note: SoatNote | null | undefined, doi: DoiDon | null): SoatNote {
+  const o: SoatNote = { ...(note ?? {}) };
+  if (doi && doi.mon.length) o.doi = doi;
+  else delete o.doi;
+  return o;
+}
+
 export interface DayDoc {
   ngay: string;
   codes: string[];
-  notes: Record<string, Record<string, string>>;
+  notes: Record<string, SoatNote>;
   resetAt: number;
   updatedAt: number;
 }
@@ -220,6 +278,25 @@ export async function dayWrite(ngay: string, body: { add?: unknown; set?: unknow
   if (body.clearNotes) fail("kho_ghi_chu", (await db().from("kho_ghi_chu").delete().eq("pham_vi", `soat:${ngay}`)).error);
   if (body.notes && typeof body.notes === "object") await notesMerge(`soat:${ngay}`, body.notes as Record<string, unknown>);
   return dayGet(ngay);
+}
+
+/**
+ * Ghi (hoặc xóa khi `mon` rỗng) sản phẩm đổi của một đơn trong Soát đơn ngày `ngay`. Lưu vào ghi chú soát của đơn
+ * (kho_ghi_chu, pham_vi soat:<ngay>, trường `doi`), giữ nguyên lý do / xử lý / tình trạng kho đã ghi.
+ * Mã đơn phải có trong danh sách của ngày, không thì báo lỗi. Trang kho ghi ghi chú chỉ gửi lyDo/xuLy/state nên không xóa mất `doi`.
+ */
+export async function doiGhi(ngay: string, maDon: string, mon: MonDoi[], ghiChu: string, nguoi: string, now = Date.now()): Promise<{ ma: string; truoc: DoiDon | null; sau: DoiDon | null }> {
+  const ma = normSku(maDon);
+  const day = await dayGet(ngay);
+  if (!day.codes.includes(ma)) {
+    throw new Error(`Mã đơn ${ma} không có trong Soát đơn ngày ${ngay} (${day.codes.length} mã). Thêm đơn bằng mk_kho_them_don trước, hoặc kiểm lại ngày.`);
+  }
+  const cu = day.notes[ma] ?? {};
+  const doi: DoiDon | null = mon.length ? { mon, ghi_chu: str(ghiChu, 300).trim(), nguoi: str(nguoi, 60).trim(), luc: now } : null;
+  const moi = apDoi(cu, doi);
+  moi.at = now;
+  fail("kho_ghi_chu", (await db().from("kho_ghi_chu").upsert({ pham_vi: `soat:${ngay}`, khoa: ma, du_lieu: moi, cap_nhat: new Date(now).toISOString() })).error);
+  return { ma, truoc: cu.doi ?? null, sau: doi };
 }
 
 /** Tình trạng kiện hoàn (đúng đủ / thiếu / lỗi / sai, ghi chú) của 90 ngày gần nhất. */
