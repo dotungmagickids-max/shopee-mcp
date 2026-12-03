@@ -3,8 +3,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
-import { chiMucDaDong, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
-import { cached, cleanCodes, dayGet, dayWrite, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
+import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
+import { cached, cleanCodes, cleanDoi, dayGet, dayWrite, doiGhi, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
 /**
  * Trang kho (đóng hàng, Soát đơn, hàng hoàn, đơn hủy, Viettel Post, tồn, kiểm kê) cho các phòng AI soi chiếu số
@@ -145,8 +145,8 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       return out;
     })
   );
-  // Ghi duy nhất: thêm mã đơn vào danh sách Soát đơn (anh Tùng chốt thẳng với Hải 01/12/2026: "đẩy các đơn lên phần mềm đóng hàng").
-  // Chỉ THÊM (không thay, không xóa, không ghi chú); trang kho tự kéo về khi đồng bộ. Chỉ khóa read_write mới thấy công cụ này.
+  // Ghi: thêm mã đơn vào danh sách Soát đơn (anh Tùng chốt thẳng với Hải 01/12/2026: "đẩy các đơn lên phần mềm đóng hàng"),
+  // và ghi món đổi của đơn (mk_kho_ghi_doi). Trang kho tự kéo về khi đồng bộ. Chỉ khóa read_write mới thấy hai công cụ này.
   if (_ctx.access === "read_write") {
     server.registerTool(
       "mk_kho_them_don",
@@ -177,6 +177,49 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
           ...(loai > 0 ? { ma_khong_hop_le: loai } : {}),
           tong_ma_trong_ngay: sau.codes.length,
           ma_them_moi: moi,
+        };
+      })
+    );
+
+    // Ghi sản phẩm đổi của một đơn trong Soát đơn (quy trình "Check đơn thiếu hàng": AI tìm mã thay thế, nhắn khách,
+    // khách đồng ý thì ghi món đổi để kho đóng đúng). Chỉ ghi phần mềm kho; không sửa đơn Shopee / Pancake.
+    server.registerTool(
+      "mk_kho_ghi_doi",
+      {
+        title: "Magickids: ghi sản phẩm đổi của đơn trong Soát đơn (phần mềm đóng hàng)",
+        description:
+          "Ghi món đổi cho MỘT đơn đã có trong Soát đơn của ngày (mặc định hôm nay, giờ VN) để kho đóng đúng món: mỗi món { tu: mã phân loại cũ, sang: mã phân loại mới, so_luong }. " +
+          "Trang kho hiện 'ĐỔI: <cũ> → <mới> ×n' ở đơn đó. Gọi lại sẽ THAY toàn bộ món đổi cũ của đơn; `doi` rỗng = xóa món đổi. " +
+          "Mã đơn chưa có trong Soát đơn ngày đó thì báo lỗi (thêm bằng mk_kho_them_don trước). Chỉ ghi khi khách đã đồng ý đổi. " +
+          "Không sửa đơn Shopee, Pancake hay Viettel Post: đơn Pancake phải sửa riêng. Không ghi tên, SĐT khách vào ghi_chu.",
+        inputSchema: {
+          ma_don: z.string().trim().min(4).max(40).describe("Mã đơn đúng như trong Soát đơn"),
+          doi: z
+            .array(
+              z.object({
+                tu: z.string().trim().min(2).max(60).describe("Mã phân loại cũ (khách đặt)"),
+                sang: z.string().trim().min(2).max(60).describe("Mã phân loại mới kho sẽ đóng"),
+                so_luong: z.coerce.number().int().min(1).max(99).default(1),
+              })
+            )
+            .max(20)
+            .describe("Danh sách món đổi; mảng rỗng = xóa món đổi của đơn"),
+          ghi_chu: z.string().max(300).optional().describe("Ghi chú ngắn cho kho (vd 'khách đồng ý qua chat 10:15')"),
+          ngay: date.optional().describe("Ngày soát, mặc định hôm nay (giờ VN)"),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      safe(async ({ ma_don, doi, ghi_chu, ngay }: { ma_don: string; doi: Array<{ tu: string; sang: string; so_luong?: number }>; ghi_chu?: string; ngay?: string }) => {
+        const d = ngay ?? vnDay(Date.now());
+        const { mon, loi } = cleanDoi(doi);
+        if (loi.length) throw new Error(`Món đổi chưa hợp lệ, chưa ghi gì: ${loi.join("; ")}`);
+        const r = await doiGhi(d, ma_don, mon, ghi_chu ?? "", _ctx.label || "may-ai");
+        return {
+          ngay: d,
+          ma_don: r.ma,
+          ...(r.sau ? { da_ghi: doiText(r.sau), so_mon: r.sau.mon.length, ghi_chu: r.sau.ghi_chu || null } : { da_xoa_mon_doi: true }),
+          truoc_do: r.truoc ? doiText(r.truoc) : null,
+          luc: vnTime(r.sau?.luc ?? Date.now()),
         };
       })
     );

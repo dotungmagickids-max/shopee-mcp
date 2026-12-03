@@ -82,7 +82,7 @@ table.t td.sp{white-space:pre-line;min-width:140px;max-width:220px;font-size:12p
 #vNhap .cards{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}#vNhap .kpi{padding:6px 10px}
 table.t td.wrap{white-space:normal;min-width:70px;max-width:120px}
 #chuaBox table.t th{white-space:normal}#chuaBox table.t td{padding:4px 6px}
-#chuaBox .dmeta{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:400;font-size:12px;color:#666;white-space:normal}#chuaBox .dmeta.warn{color:var(--red)}#chuaBox td.sp{font-size:12px;line-height:1.3}
+#chuaBox .dmeta{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:400;font-size:12px;color:#666;white-space:normal}#chuaBox .dmeta.warn{color:var(--red)}.doi{display:block;margin-top:3px;color:#fff;background:#c0392b;border-radius:4px;padding:2px 6px;font-weight:700;font-size:13px;white-space:normal}#chuaBox td.sp{font-size:12px;line-height:1.3}
 @media(max-width:700px){#chuaBox table.t thead{display:none}#chuaBox table.t,#chuaBox table.t tbody,#chuaBox table.t tr,#chuaBox table.t td{display:block;width:auto}#chuaBox table.t tr{border:1px solid #e3b4b4;border-radius:8px;margin:0 0 8px;padding:6px;background:#fff}#chuaBox table.t td{border:0;padding:2px 4px}#chuaBox table.t td:empty{display:none}#chuaBox table.t td.num{display:none}#chuaBox table.t td.code{font-weight:700;font-size:15px}}
 table.t td.warn{color:var(--red);font-weight:700}
 table.t button{padding:4px 9px;font-size:13px;margin-right:3px}
@@ -2011,6 +2011,9 @@ function renderCheck(){
   const n=checkCount(c);
   h.textContent=(c.order.source||'Đơn')+' · '+(c.order.status_name||'')+' · đã quét '+n.got+'/'+n.need+(c.wrong?' · sai '+c.wrong:'');
   if(n.got===n.need)el.className='full';
+  /* đơn có món đổi trong Soát đơn (mk_kho_ghi_doi): nhắc người đóng lấy đúng món mới */
+  if(!hh){const ks=[c.code,c.order&&c.order.id].filter(Boolean).map(norm),ns=[SOAT.data.notes||{}].concat((SOAT.old||[]).map(o=>o.notes||{}));
+    for(const k of ks){const nn=ns.map(x=>x[k]).find(x=>doiTxt(x));if(nn){const d=doiEl(nn);d.style.fontSize='16px';d.style.margin='6px 0';el.append(d);break;}}}
   for(const it of c.items){
     const r=document.createElement('div');r.className='it'+(it.scanned>=it.quantity?' done':'');
     const im=document.createElement('img');if(it.image)im.src=it.image;im.alt='';
@@ -3945,7 +3948,7 @@ function renderSoat(){
     i++;if(only&&(r.st==='Đã đóng'||r.st==='CHƯA ĐÓNG'))continue;
     const row=tb.insertRow();row.className=r.cls;
     const cell=(txt,cls)=>{const c=row.insertCell();c.textContent=txt;c.className=cls||'';return c;};
-    cell(i,'num');cell(r.c||'–','code');cell(r.v?r.v.code:'','code');
+    cell(i,'num');{const c=cell(r.c||'–','code');const d=doiEl(data.notes[r.key]);if(d)c.append(d);}cell(r.v?r.v.code:'','code');
     cell(r.v?vnTime(r.v.startedAt).slice(11,16):'');
     cell(r.v?(r.v.check||'–'):'',r.v&&/^Thiếu|sai/.test(r.v.check||'')?'warn':'');
     cell(r.old?r.st+' (tồn ngày '+dm(r.old)+')':r.st,r.cls==='bad'?'warn':'');
@@ -4263,6 +4266,9 @@ function chuaKenh(code,source){
 }
 const kenhRank=k=>{const i=KENH_ORDER.indexOf(k);return i<0?9:i;};
 const chuaView=()=>chuaList().filter(x=>!CHUA.kenh||x.nhom===CHUA.kenh);
+/* món đổi AI ghi qua mk_kho_ghi_doi (quy trình Check đơn thiếu hàng): "ĐỔI: <cũ> → <mới> ×n"; kho đóng theo món mới */
+const doiTxt=n=>{const m=n&&n.doi&&Array.isArray(n.doi.mon)?n.doi.mon:[];return m.length?'ĐỔI: '+m.map(x=>x.tu+' → '+x.sang+' ×'+(x.so_luong||1)).join('; '):'';};
+function doiEl(n){const t=doiTxt(n);if(!t)return null;const d=document.createElement('span');d.className='doi';d.textContent=t+(n.doi.ghi_chu?' · '+n.doi.ghi_chu:'');d.title='Ghi bởi '+(n.doi.nguoi||'?')+(n.doi.luc?' lúc '+vnTime(n.doi.luc):'');return d;}
 const chuaRows=()=>(SOAT.oldRows||[]).concat((SOAT.rows||[]).filter(r=>r.st==='CHƯA ĐÓNG'));   /* đơn cũ của các ngày trước đứng đầu */
 /* lý do máy tự thấy được: đơn đã hủy, không tra ra đơn, hoặc danh sách "Đơn cần đóng" báo thiếu hàng */
 function chuaHint(code){
@@ -4279,7 +4285,7 @@ function chuaList(){
     const n=(r.old?r.notes:notes)[r.key]||{},i=CHUA.info.get(r.c),ok=i&&i.state==='ok',hint=chuaHint(r.c);
     return {r,idx,day:r.old||SOAT.day,cu:!!r.old,nhom:chuaKenh(r.c,ok?i.order.source:''),code:r.c,kenh:ok?(i.order.source||''):'',tt:ok?(i.order.status_name||''):(i&&i.state==='notfound'?'Không tra ra':i&&i.state==='err'?'Chưa tra được':''),
       sp:ok?i.items.map(it=>(norm(it.display_id)||norm(it.barcode)||it.name||'?')+' x'+(Math.max(1,+it.quantity||1))).join(', '):'',
-      lyDo:n.lyDo||'',xuLy:n.xuLy||'',hint,why:n.lyDo||hint||'Chưa ghi lý do',auto:!n.lyDo&&!!hint,state:n.state==='xong'||n.state==='huy'?n.state:''};
+      lyDo:n.lyDo||'',xuLy:n.xuLy||'',note:n,doi:doiTxt(n),hint,why:n.lyDo||hint||'Chưa ghi lý do',auto:!n.lyDo&&!!hint,state:n.state==='xong'||n.state==='huy'?n.state:''};
   }).sort((a,b)=>kenhRank(a.nhom)-kenhRank(b.nhom)||a.nhom.localeCompare(b.nhom)||a.idx-b.idx);
 }
 /* nút lọc theo kênh: số trên nút là đơn còn phải xử lý / tổng đơn chưa đóng của kênh đó */
@@ -4337,7 +4343,7 @@ function renderChua(){
     cell(i+1,'num');
     /* anh Tùng 01/12/2026: gộp mã đơn, kênh, ngày cũ, trạng thái vào một ô cho bảng vừa một màn hình */
     {const c=cell('','code dcell');const a=document.createElement('div');a.textContent=x.code;const m=document.createElement('div');m.className='dmeta'+(x.cu||/hủy|Không tra ra/i.test(x.tt||'')?' warn':'');m.textContent=[x.nhom+(x.kenh&&x.kenh!==x.nhom?' ('+x.kenh+')':''),x.cu?'đơn cũ '+dm(x.day):'',x.tt].filter(Boolean).join(' · ');c.append(a,m);}
-    cell((x.sp||'').split(', ').join(String.fromCharCode(10)),'code sp');
+    {const c=cell((x.sp||'').split(', ').join(String.fromCharCode(10)),'code sp');const d=doiEl(x.note);if(d)c.append(d);}
     for(const f of ['lyDo','xuLy']){
       const inp=document.createElement('input');inp.value=x[f];inp.style.minWidth='0';inp.style.width='100%';inp.style.boxSizing='border-box';
       if(f==='lyDo'){inp.setAttribute('list','dlLyDo');inp.placeholder=x.hint||'Lý do';}else inp.placeholder='CSKH / kho cần làm gì';
@@ -4375,7 +4381,7 @@ function chuaText(){
     L.push('','===== '+k.toUpperCase()+': '+part.length+' đơn =====');
     for(const [why,xs] of chuaGroups(part)){
       L.push('■ '+why+': '+xs.length+' đơn');
-      xs.forEach((x,i)=>L.push((i+1)+'. '+x.code+(x.cu?' · đơn cũ ngày '+dm(x.day):'')+(x.sp?' · '+x.sp:'')+(x.auto?' · (lý do máy tự thấy, kho chưa xác nhận)':'')+(x.xuLy?' · Cần xử lý: '+x.xuLy:'')));
+      xs.forEach((x,i)=>L.push((i+1)+'. '+x.code+(x.cu?' · đơn cũ ngày '+dm(x.day):'')+(x.sp?' · '+x.sp:'')+(x.auto?' · (lý do máy tự thấy, kho chưa xác nhận)':'')+(x.doi?' · '+x.doi:'')+(x.xuLy?' · Cần xử lý: '+x.xuLy:'')));
     }
   }
   return L.join('\n');
