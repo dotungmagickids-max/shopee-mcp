@@ -82,6 +82,21 @@ describe("kho-doc", () => {
     assert.deepEqual(out.loi_doc_don, ["Shopee: lỗi"]);
   });
 
+  it("chưa kiểm được tồn thì di_duoc = null, không ghi đi được (đơn 261201R54MKE0J 03/12)", () => {
+    const out = tomTatDongHang({
+      ngay: "2026-01-10",
+      now: NOW,
+      video: [],
+      day: null,
+      orders: [don("SPCHUAKIEM", NOW - 3600_000, { stockUnchecked: ["BD26011XANHTHAN170"] }), don("SPDU", NOW - 3600_000)],
+    }) as any;
+    const [a, b] = out.shopee_chua_dong.danh_sach_qua_han;
+    assert.equal(a.di_duoc, null);
+    assert.match(a.ly_do_chua_di, /Chưa kiểm được tồn.*BD26011XANHTHAN170/);
+    assert.equal(b.di_duoc, true);
+    assert.equal(b.ly_do_chua_di, null);
+  });
+
   it("đơn hủy sau khi đóng", () => {
     const idx = chiMucDaDong([video("VTP123", "2026-01-09T03:00:00Z")]);
     const rows: HuyRow[] = [

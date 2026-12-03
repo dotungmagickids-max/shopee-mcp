@@ -119,8 +119,9 @@ export function tomTatDongHang(inp: DongHangInput): Record<string, unknown> {
       shop: o.shop,
       han_gui: vnTime(o.shipBy),
       da_chuan_bi_hang: !!o.arranged,
-      di_duoc: o.eligible,
-      ly_do_chua_di: o.eligible ? null : o.reason || null,
+      // Chưa kiểm được tồn thì không ghi "đi được": null = chưa biết.
+      di_duoc: o.eligible && o.stockUnchecked?.length ? null : o.eligible,
+      ly_do_chua_di: !o.eligible ? o.reason || null : o.stockUnchecked?.length ? `Chưa kiểm được tồn (Pancake lỗi): ${o.stockUnchecked.join(", ")}` : null,
     });
     const quaHan = shopee.filter((o) => (o.shipBy as number) < inp.now && !tim(idx, [o.id]));
     const denHan = shopee.filter((o) => (o.shipBy as number) >= inp.now && (o.shipBy as number) <= cuoiNgay && !tim(idx, [o.id]));

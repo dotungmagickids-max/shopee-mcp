@@ -115,6 +115,13 @@ function pancake(): { key: string; shopId: string } {
   return { key, shopId: process.env.PANCAKE_SHOP_ID?.trim() || "608127" };
 }
 
+let RETRY_MS = [1000, 2000, 4000];
+/** Chỉ cho test: bỏ thời gian chờ khi hỏi lại. */
+export function setPancakeRetryDelays(ms: number[]): void {
+  RETRY_MS = ms;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function getJson(path: string, params: Record<string, string | number | Array<string | number>>): Promise<any> {
   const { key, shopId } = pancake();
   const qs = new URLSearchParams({ api_key: key });
@@ -122,7 +129,13 @@ async function getJson(path: string, params: Record<string, string | number | Ar
     if (Array.isArray(v)) for (const x of v) qs.append(k, String(x));
     else qs.set(k, String(v));
   }
-  const res = await fetch(`${BASE}/shops/${shopId}/${path}?${qs}`, { headers: { Accept: "application/json" } });
+  // Pancake báo bận (429) hoặc lỗi máy chủ thì đợi rồi hỏi lại, tối đa 3 lần
+  // (03/12/2026: 429 làm phần mềm không kiểm được tồn, đơn hết hàng bị ghi "đi được").
+  let res = await fetch(`${BASE}/shops/${shopId}/${path}?${qs}`, { headers: { Accept: "application/json" } });
+  for (let i = 0; i < RETRY_MS.length && (res.status === 429 || res.status >= 500); i++) {
+    await sleep(RETRY_MS[i]);
+    res = await fetch(`${BASE}/shops/${shopId}/${path}?${qs}`, { headers: { Accept: "application/json" } });
+  }
   // Không đưa URL (có api_key) vào thông báo lỗi.
   if (!res.ok) throw new Error(`Pancake POS HTTP ${res.status}`);
   const body: any = await res.json();
@@ -257,6 +270,8 @@ export interface XuatOrder {
    * Shopee: đã bấm "chuẩn bị hàng". Viettel Post: Pancake "Đã gửi hàng" nhưng bưu tá chưa nhận.
    */
   arranged?: boolean;
+  /** Các mã chưa đọc được tồn (Pancake lỗi): chưa biết đơn đủ hàng hay không. */
+  stockUnchecked?: string[];
 }
 
 export function carrierGroup(name: string | null | undefined): string {
@@ -483,12 +498,19 @@ async function shopeeWaiting(now: number, errors: string[]): Promise<XuatOrder[]
   return per.flat();
 }
 
-async function actualStock(skus: string[]): Promise<Map<string, number>> {
+/** Tồn thực theo mã. Mã đọc lỗi (sau khi đã hỏi lại) cho vào failed, không làm hỏng cả lượt. */
+async function actualStock(skus: string[], failed: Set<string>): Promise<Map<string, number>> {
   const stock = new Map<string, number>();
-  for (const batch of chunk(skus, 8)) {
+  for (const batch of chunk(skus, 4)) {
     await Promise.all(
       batch.map(async (sku) => {
-        const body = await getJson("products/variations", { search: sku, page_size: 20, page_number: 1 });
+        let body: any;
+        try {
+          body = await getJson("products/variations", { search: sku, page_size: 20, page_number: 1 });
+        } catch {
+          failed.add(sku);
+          return;
+        }
         const v = (body?.data ?? []).find((x: any) => normSku(x?.display_id) === sku);
         if (!v) return;
         const wh: any[] = v.variations_warehouses ?? [];
@@ -573,6 +595,20 @@ export function applyPushedStock(orders: XuatOrder[], left: Map<string, number>)
   }
 }
 
+/**
+ * Đơn chưa kiểm được tồn (Pancake lỗi, cả lượt hoặc riêng mã của đơn): ghi stockUnchecked để báo cáo
+ * không ghi "đi được" khi thật ra chưa biết (03/12/2026: đơn 261201R54MKE0J hết hàng vẫn ghi đủ hàng).
+ * Không đổi eligible để danh sách đóng hàng của kho giữ như cũ.
+ */
+export function markUnchecked(orders: XuatOrder[], stock: Map<string, number> | null, failed: Set<string>): void {
+  for (const o of orders) {
+    if (!o.eligible) continue;
+    if (o.channel === "TikTok" && !o.arranged) continue; // TikTok chưa gửi hàng không kiểm tồn
+    const miss = o.items.filter((it) => it.sku && (!stock || failed.has(it.sku))).map((it) => it.sku);
+    if (miss.length) o.stockUnchecked = [...new Set(miss)];
+  }
+}
+
 export async function ordersToPack(): Promise<{ at: number; orders: XuatOrder[]; errors: string[]; unknownSkus: string[]; canArrange: boolean }> {
   const now = Date.now();
   const errors: string[] = [];
@@ -581,18 +617,20 @@ export async function ordersToPack(): Promise<{ at: number; orders: XuatOrder[];
   for (const o of shopee) for (const it of o.items) if (it.sku) skus.add(it.sku);
   for (const o of cand) if (!/tik\s*tok/i.test(String(o?.order_sources_name ?? "")) || Number(o?.status) === 2) for (const it of shapePancakeXuat(o, null)!.items) if (it.sku) skus.add(it.sku);
   let stock: Map<string, number> | null = null;
+  const failed = new Set<string>();
   try {
-    stock = await actualStock([...skus]);
+    stock = await actualStock([...skus], failed);
   } catch (err) {
     errors.push(`Pancake tồn kho: ${err instanceof Error ? err.message : String(err)} (chưa kiểm được đơn nào thiếu hàng)`);
   }
+  if (failed.size) errors.push(`Pancake tồn kho: chưa đọc được ${failed.size} mã (${[...failed].slice(0, 10).join(", ")}${failed.size > 10 ? ", …" : ""}), đơn có các mã này ghi "chưa kiểm được tồn"`);
   const unknown = new Set<string>();
   if (stock) {
     // Mã Shopee chưa thấy trên Pancake: thử cách viết màu tương đương rồi đổi mã của món đó sang mã Pancake.
     const missing = [...new Set(shopee.flatMap((o) => o.items.map((it) => it.sku)).filter((k) => k && !stock!.has(k)))];
     const alts = new Map(missing.map((k) => [k, altSkus(k)] as const));
     try {
-      const more = await actualStock([...new Set([...alts.values()].flat())]);
+      const more = await actualStock([...new Set([...alts.values()].flat())], new Set());
       for (const [k, v] of more) stock.set(k, v);
     } catch {
       /* không thử được mã tương đương thì coi như chưa kiểm được */
@@ -602,11 +640,12 @@ export async function ordersToPack(): Promise<{ at: number; orders: XuatOrder[];
         if (!it.sku || stock.has(it.sku)) continue;
         const hit = (alts.get(it.sku) ?? []).find((k) => stock!.has(k));
         if (hit) it.sku = hit;
-        else unknown.add(it.sku);
+        else if (!failed.has(it.sku)) unknown.add(it.sku);
       }
   }
   const pancake = cand.map((o) => shapePancakeXuat(o, stock)!);
   if (stock) applyPushedStock(pancake, applyShopeeStock(shopee, stock));
+  markUnchecked([...shopee, ...pancake], stock, failed);
   const orders = [...shopee, ...pancake].sort((x, y) => (x.created ?? 0) - (y.created ?? 0));
   return { at: now, orders, errors, unknownSkus: [...unknown].sort(), canArrange: arrangeAllowed() };
 }

@@ -1,7 +1,7 @@
 /** Tra đơn cho bàn đóng hàng: chọn đúng đơn theo mã kho quét và rút gọn sản phẩm. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { altSkus, productCategories, applyPushedStock, applyShopeeStock, arrangeBody, blockReason, carrierGroup, checkKhoKey, endOfTodayVN, exchangeKind, guessSku, labelGroups, mergeVtpReturns, shapeOrder, reportAgeDays, shapeGiao, shapeHuy, shapePancakeReturn, shapePancakeXuat, shapeShopeeReturn, shapeShopeeXuat, shapeVtpMail, vtpMailDoc, vtpWaitingPickup } from "../src/lib/kho";
+import { altSkus, productCategories, applyPushedStock, applyShopeeStock, arrangeBody, blockReason, carrierGroup, checkKhoKey, endOfTodayVN, exchangeKind, guessSku, labelGroups, markUnchecked, mergeVtpReturns, shapeOrder, reportAgeDays, shapeGiao, shapeHuy, shapePancakeReturn, shapePancakeXuat, shapeShopeeReturn, shapeShopeeXuat, shapeVtpMail, vtpMailDoc, vtpWaitingPickup } from "../src/lib/kho";
 
 const info = (display_id: string, barcode: string, mau: string, size: string) => ({
   name: "Áo dài tay ADT25002",
@@ -135,6 +135,26 @@ describe("Shopee chỉ chuẩn bị đơn có hàng", () => {
     assert.match(late.reason, /cần 2, còn 1/);
     assert.equal(pre.eligible, false);
     assert.equal(unknown.eligible, true);
+  });
+});
+
+describe("chưa đọc được tồn Pancake", () => {
+  const mk = (id: string, sku: string, x: object = {}) => ({ id, channel: "Shopee" as const, shop: "Magickids", carrier: "SPX Express", group: "SPX", urgent: false, shipBy: 1, created: 1, eligible: true, reason: "", items: [{ sku, product: "BD26011", name: "", detail: "", quantity: 1, image: "" }], ...x });
+  it("cả lượt lỗi: mọi đơn còn đi được ghi chưa kiểm; đơn đã chặn và TikTok chưa gửi thì bỏ qua", () => {
+    const a = mk("A", "BD26011XANHTHAN170");
+    const blocked = mk("B", "X", { eligible: false, reason: "giao sau" });
+    const tt = { ...mk("T", "Y"), channel: "TikTok" as const };
+    markUnchecked([a, blocked, tt], null, new Set());
+    assert.deepEqual((a as any).stockUnchecked, ["BD26011XANHTHAN170"]);
+    assert.equal((blocked as any).stockUnchecked, undefined);
+    assert.equal((tt as any).stockUnchecked, undefined);
+  });
+  it("chỉ vài mã lỗi: chỉ đơn có mã đó ghi chưa kiểm", () => {
+    const a = mk("A", "BD26011XANHTHAN170");
+    const b = mk("B", "BD26011GHI130");
+    markUnchecked([a, b], new Map([["BD26011GHI130", 30]]), new Set(["BD26011XANHTHAN170"]));
+    assert.deepEqual((a as any).stockUnchecked, ["BD26011XANHTHAN170"]);
+    assert.equal((b as any).stockUnchecked, undefined);
   });
 });
 
