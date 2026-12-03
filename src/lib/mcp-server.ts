@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { banGhi, so } from "./zod-nhan";
 import type { ApiKeyContext } from "./api-keys";
 import { catalog } from "./catalog.generated";
 import type { CatalogEntry, CatalogParam } from "./catalog-types";
@@ -141,8 +142,7 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
   );
 
   const canWrite = ctx.access === "read_write";
-  const shopIdArg = z
-    .number()
+  const shopIdArg = so()
     .int()
     .optional()
     .describe("Shop to act on. May be omitted when the key has exactly one shop (see list_shops).");
@@ -326,8 +326,7 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
   const callArgs = {
     endpoint: z.string().describe("Endpoint id from search_endpoints, e.g. 'order.get_order_list'"),
     shop_id: shopIdArg,
-    params: z
-      .record(z.string(), z.unknown())
+    params: banGhi()
       .default({})
       .describe("Request parameters as documented by describe_endpoint (timestamps in unix seconds)"),
   };

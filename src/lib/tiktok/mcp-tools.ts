@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { banGhi, dung, so, tuDo } from "../zod-nhan";
 import type { ApiKeyContext } from "../api-keys";
 import { db } from "../supabase";
 import { isReadOnly, listAccounts, tiktokCall, tiktokConfigured, type HttpMethod } from "./client";
@@ -22,8 +23,8 @@ const target = {
 };
 const request = {
   path: z.string().describe("API path incl. version, e.g. /order/202309/orders/search or /product/202309/products/{id}"),
-  query: z.record(z.string(), z.any()).optional().describe("Query params (app_key, timestamp, sign, shop_cipher are added automatically)"),
-  body: z.any().optional().describe("JSON body for POST/PUT/DELETE"),
+  query: banGhi().optional().describe("Query params (app_key, timestamp, sign, shop_cipher are added automatically)"),
+  body: tuDo().optional().describe("JSON body for POST/PUT/DELETE"),
 };
 
 /** TikTok Shop tools (app "Magickids Gateway"). Every call writes audit_log with endpoint "tiktok:<METHOD> <path>". */
@@ -101,10 +102,10 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
       title: "TikTok Shop: search orders",
       description: "Orders created in a time window (Order Search API 202309). Times are unix seconds. Returns one page; pass next_page_token for more.",
       inputSchema: {
-        create_time_ge: z.number().int().describe("Unix seconds, inclusive"),
-        create_time_lt: z.number().int().describe("Unix seconds, exclusive"),
+        create_time_ge: so().int().describe("Unix seconds, inclusive"),
+        create_time_lt: so().int().describe("Unix seconds, exclusive"),
         order_status: z.string().optional().describe("e.g. AWAITING_SHIPMENT, IN_TRANSIT, DELIVERED, COMPLETED, CANCELLED"),
-        page_size: z.number().int().min(1).max(100).default(50),
+        page_size: so().int().min(1).max(100).default(50),
         next_page_token: z.string().optional(),
         shop: target.shop,
       },
@@ -130,7 +131,7 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
       description: "Products of the shop (Search Products API 202502), one page at a time.",
       inputSchema: {
         status: z.string().optional().describe("ALL, DRAFT, PENDING, FAILED, ACTIVATE, SELLER_DEACTIVATED, PLATFORM_DEACTIVATED, FREEZE, DELETED"),
-        page_size: z.number().int().min(1).max(100).default(50),
+        page_size: so().int().min(1).max(100).default(50),
         next_page_token: z.string().optional(),
         shop: target.shop,
       },
@@ -228,10 +229,10 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
       inputSchema: {
         start_date: dateArg,
         end_date: dateArg,
-        by_day: z.boolean().default(false),
+        by_day: dung().default(false),
         account: z.string().optional().describe("Advertiser id or name; omit if only one"),
-        page: z.number().int().min(1).default(1),
-        include_zero: z.boolean().default(false).describe("Also list campaigns with no spend/impressions (hidden by default)"),
+        page: so().int().min(1).default(1),
+        include_zero: dung().default(false).describe("Also list campaigns with no spend/impressions (hidden by default)"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -252,10 +253,10 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
         start_date: dateArg,
         end_date: dateArg,
         by: z.enum(["campaign", "product"]).default("campaign"),
-        by_day: z.boolean().default(false),
+        by_day: dung().default(false),
         account: z.string().optional().describe("Advertiser id or name; omit if only one"),
-        page: z.number().int().min(1).default(1),
-        include_zero: z.boolean().default(false).describe("Also list campaigns/products with no cost, orders or GMV (hidden by default)"),
+        page: so().int().min(1).default(1),
+        include_zero: dung().default(false).describe("Also list campaigns/products with no cost, orders or GMV (hidden by default)"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -287,8 +288,8 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
         start_date: dateArg,
         end_date: dateArg,
         store_id: z.string().optional().describe("TikTok Shop id; omit for the authorized shop"),
-        max_cost_ratio: z.number().min(0.01).max(1).default(0.07).describe("Target ad cost / revenue (default 7%)"),
-        min_orders: z.number().int().min(1).default(5).describe("Min ad orders to suggest splitting out"),
+        max_cost_ratio: so().min(0.01).max(1).default(0.07).describe("Target ad cost / revenue (default 7%)"),
+        min_orders: so().int().min(1).default(5).describe("Min ad orders to suggest splitting out"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -311,7 +312,7 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
         keyword: z.string().optional().describe("Caption text or TikTok post id (19+ digits)"),
         store_id: z.string().optional().describe("TikTok Shop id; omit to use the first GMV Max store of the ad account"),
         account: z.string().optional().describe("Advertiser id or name; omit if only one"),
-        page: z.number().int().min(1).default(1),
+        page: so().int().min(1).default(1),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -370,7 +371,7 @@ export function registerTikTokTools(server: McpServer, ctx: ApiKeyContext): void
         image_urls: z.array(z.string()).min(1).max(35).describe("Public direct links to JPG/WEBP images, in display order"),
         title: z.string().max(90).optional().describe("Post title (≤ 90 chars)"),
         description: z.string().max(4000).optional().describe("Caption with hashtags (≤ 4000 chars)"),
-        cover_index: z.number().int().min(0).optional().describe("Index of the cover image, default 0"),
+        cover_index: so().int().min(0).optional().describe("Index of the cover image, default 0"),
         channel: z.string().optional().describe("Channel name or open_id; omit if only one"),
         note: z.string().max(500).optional().describe("Internal note, e.g. product code"),
       },
