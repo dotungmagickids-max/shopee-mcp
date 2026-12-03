@@ -143,6 +143,13 @@ async function getJson(path: string, params: Record<string, string | number | Ar
   return body;
 }
 
+/** Đơn Pancake thô tìm theo mã (mã đơn sàn, mã vận đơn…). Pancake tìm gần đúng: người gọi phải tự khớp nguyên mã. */
+export async function searchPancakeOrders(code: string): Promise<any[]> {
+  const body = await getJson("orders", { search: code, page_size: 10, page_number: 1 });
+  if (!Array.isArray(body?.data)) throw new Error("Pancake POS trả dữ liệu đơn không đúng dạng");
+  return body.data;
+}
+
 export async function lookupOrder(code: string): Promise<KhoOrder | { found: false }> {
   const body = await getJson("orders", { search: code, page_size: 10, page_number: 1 });
   return shapeOrder(body?.data ?? [], code);

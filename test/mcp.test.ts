@@ -11,6 +11,8 @@ process.env.SUPABASE_URL = "https://supabase.test";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role";
 process.env.SHOPEE_PARTNER_ID = "1000";
 process.env.SHOPEE_PARTNER_KEY = "partner-key";
+process.env.PANCAKE_API_KEY = "pancake-test-key";
+process.env.PANCAKE_SHOP_ID = "1";
 
 const READ_KEY = "smcp_readkey";
 const RW_KEY = "smcp_rwkey";
@@ -23,6 +25,9 @@ let audit: Row[];
 let authRequests: Row[];
 let shopeeCalls: { path: string; method: string; query: URLSearchParams; body: unknown }[];
 let rpcCalls: { fn: string; args: Row }[];
+let shipLog: Row[];
+let pancakeOrders: Row[];
+let pancakeCalls: URLSearchParams[];
 
 function reset() {
   apiKeys = [
@@ -37,6 +42,17 @@ function reset() {
   authRequests = [];
   shopeeCalls = [];
   rpcCalls = [];
+  shipLog = [];
+  pancakeOrders = [];
+  pancakeCalls = [];
+}
+
+/** Pancake POS giả: GET /shops/:id/orders?search=… trả đơn có mã chứa chuỗi tìm. */
+function fakePancake(url: URL): Response {
+  pancakeCalls.push(url.searchParams);
+  if (!url.pathname.endsWith("/orders")) return json({ success: false, message: "not found" }, 404);
+  const q = url.searchParams.get("search") ?? "";
+  return json({ success: true, data: pancakeOrders.filter((o) => String(o.id).includes(q)) });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -63,7 +79,7 @@ async function fakeSupabase(url: URL, init: RequestInit): Promise<Response> {
     return json({ fn, ok: true });
   }
   const rows =
-    { api_keys: apiKeys, shopee_tokens: tokens, audit_log: audit, auth_requests: authRequests }[table] ?? [];
+    { api_keys: apiKeys, shopee_tokens: tokens, audit_log: audit, auth_requests: authRequests, ship_order_log: shipLog }[table] ?? [];
   const method = init.method ?? "GET";
   const wantsObject = new Headers(init.headers).get("accept")?.includes("vnd.pgrst.object");
   if (method === "GET") {
@@ -150,6 +166,7 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
   if (url.hostname === "supabase.test") return fakeSupabase(url, init);
   if (url.hostname === "partner.shopeemobile.com") return fakeShopee(url, init);
   if (url.hostname === "files.test") return fakeFiles(url);
+  if (url.hostname === "pos.pages.fm") return fakePancake(url);
   throw new Error(`Unexpected fetch to ${url}`);
 }) as typeof fetch;
 
@@ -290,6 +307,69 @@ describe("/api/mcp", () => {
     });
     assert.ok(result.isError);
     assert.match(result.content[0].text, /Unknown endpoint/);
+  });
+
+  it("refuses ship_order without calling Shopee when Pancake is not Đã xác nhận, and logs it", async () => {
+    pancakeOrders = [{ id: "991201FAKE0011", status: 11, order_sources_name: "Shopee" }];
+    const result = await callTool(RW_KEY, "call_write_endpoint", {
+      endpoint: "logistics.ship_order",
+      shop_id: 111,
+      params: { order_sn: "991201FAKE0011", pickup: { address_id: 1, pickup_time_id: "t" } },
+    });
+    assert.ok(result.isError);
+    assert.match(result.content[0].text, /991201FAKE0011: trạng thái Pancake: 11 \(Chờ hàng\)/);
+    assert.match(result.content[0].text, /chỉ chuẩn bị đơn khi Pancake ở Đã xác nhận/);
+    assert.equal(shopeeCalls.length, 0);
+    assert.equal(pancakeCalls[0].get("search"), "991201FAKE0011");
+    assert.deepEqual(
+      shipLog.map((r) => [r.order_sn, r.pancake_status, r.result, r.api_key_id]),
+      [["991201FAKE0011", 11, "refused", "k2"]]
+    );
+  });
+
+  it("refuses a whole batch_ship_order if one order is not Đã xác nhận", async () => {
+    pancakeOrders = [
+      { id: "991201FAKE0001", status: 1, order_sources_name: "Shopee" },
+      { id: "991201FAKE0000", status: 0, order_sources_name: "Shopee" },
+    ];
+    const result = await callTool(RW_KEY, "call_write_endpoint", {
+      endpoint: "logistics.batch_ship_order",
+      shop_id: 111,
+      params: { order_list: [{ order_sn: "991201FAKE0001" }, { order_sn: "991201FAKE0000" }] },
+    });
+    assert.ok(result.isError);
+    assert.match(result.content[0].text, /991201FAKE0000: trạng thái Pancake: 0 \(Mới\)/);
+    assert.equal(shopeeCalls.length, 0);
+    assert.equal(shipLog.length, 2);
+  });
+
+  it("forwards ship_order when Pancake is Đã xác nhận and logs the Shopee result", async () => {
+    pancakeOrders = [{ id: "991201FAKE0001", status: 1, order_sources_name: "Shopee" }];
+    const result = await callTool(RW_KEY, "call_write_endpoint", {
+      endpoint: "logistics.ship_order",
+      shop_id: 111,
+      params: { order_sn: "991201FAKE0001", dropoff: {} },
+    });
+    assert.ok(!result.isError, result.content[0].text);
+    assert.equal(shopeeCalls.at(-1)?.path, "/logistics/ship_order");
+    assert.deepEqual(shipLog.map((r) => [r.order_sn, r.pancake_status, r.result]), [["991201FAKE0001", 1, "shopee_ok"]]);
+  });
+
+  it("refuses ship_order when the Pancake lookup fails (fail closed)", async () => {
+    const saved = process.env.PANCAKE_API_KEY;
+    delete process.env.PANCAKE_API_KEY;
+    try {
+      const result = await callTool(RW_KEY, "call_write_endpoint", {
+        endpoint: "logistics.ship_order",
+        shop_id: 111,
+        params: { order_sn: "991201FAKE0001", dropoff: {} },
+      });
+      assert.ok(result.isError);
+      assert.match(result.content[0].text, /không tra được Pancake \(Chưa đặt PANCAKE_API_KEY\)/);
+      assert.equal(shopeeCalls.length, 0);
+    } finally {
+      process.env.PANCAKE_API_KEY = saved;
+    }
   });
 
   it("sends write requests with the documented body shape", async () => {
