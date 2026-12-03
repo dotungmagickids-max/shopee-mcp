@@ -143,6 +143,9 @@ async function getJson(path: string, params: Record<string, string | number | Ar
   return body;
 }
 
+/** Đọc Pancake POS (chỉ GET) cho các module kho khác, có hỏi lại khi 429/5xx. */
+export const pancakeGet = (path: string, params: Record<string, string | number | Array<string | number>>) => getJson(path, params);
+
 export async function lookupOrder(code: string): Promise<KhoOrder | { found: false }> {
   const body = await getJson("orders", { search: code, page_size: 10, page_number: 1 });
   return shapeOrder(body?.data ?? [], code);
