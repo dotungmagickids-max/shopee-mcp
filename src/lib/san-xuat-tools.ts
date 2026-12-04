@@ -537,6 +537,51 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
       })
   );
 
+  /* Bảng theo khâu 4 cột (anh Tùng 04/12/2026): checklist sản xuất và công nợ / đã thanh toán. Migration 0079, repo sao lưu. */
+  server.registerTool(
+    "mk_sx_khong_lam_save",
+    {
+      title: "Sản xuất: công đoạn mã không làm",
+      description:
+        "Set which processing steps a product code does NOT have (in = print, theu = embroidery, giat = wash), so the production " +
+        "checklist shows 'không làm' instead of 'chưa xong'. Replaces the whole list; empty list = all steps done.",
+      inputSchema: {
+        ma_hang: maHang,
+        khong_lam: z.array(z.enum(["in", "theu", "giat"])).max(3).describe("Công đoạn KHÔNG làm; [] = làm đủ"),
+        nguon,
+      },
+      annotations: add,
+    },
+    async (v) => call("mk_sx_khong_lam_save", { p_agent: agent, p_ma_hang: v.ma_hang, p_khong_lam: v.khong_lam, p_nguon: v.nguon })
+  );
+  server.registerTool(
+    "mk_sx_thanh_toan_save",
+    {
+      title: "Sản xuất: đã thanh toán tiền xưởng",
+      description:
+        "Mark a production order (phiếu đặt) as paid to the factory (ngay = payment date) or clear it back to 'công nợ' (ngay = null). " +
+        "ONLY the Finance room (Tài chính, Uyển Như) calls this (owner decided 04/12/2026); other rooms only read the label. " +
+        "Record who confirmed in nguoi and the evidence in nguon.",
+      inputSchema: {
+        phieu_dat_id: z.coerce.number().int().positive(),
+        ngay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().describe("Ngày thanh toán YYYY-MM-DD; null = bỏ, về công nợ"),
+        nguoi: z.string().trim().max(80).optional().describe("Người xác nhận đã thanh toán"),
+        nguon,
+        ghi_chu: z.string().max(300).optional(),
+      },
+      annotations: add,
+    },
+    async (v) =>
+      call("mk_sx_thanh_toan_save", {
+        p_agent: agent,
+        p_phieu_dat_id: v.phieu_dat_id,
+        p_ngay: v.ngay,
+        p_nguoi: v.nguoi ?? null,
+        p_nguon: v.nguon,
+        p_ghi_chu: v.ghi_chu ?? null,
+      })
+  );
+
   const soTuy = z.preprocess((v) => (v === null || v === "" ? undefined : v), z.coerce.number().min(0).max(1_000_000_000).optional());
   server.registerTool(
     "mk_sx_vai_save",
