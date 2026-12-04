@@ -111,7 +111,7 @@ export async function POST(request: Request) {
   if (action === "phieu_xoa") return xoaPhieu(body);
   if (action === "kt_luu") return luuKyThuat(body);
   if (action === "ch_luu") return luuThongSoCat(body);
-  if (action === "tep_luu" || action === "tep_huy") return ghiTep(action, body);
+  if (action === "tep_luu" || action === "tep_huy" || action === "tep_gan_lo") return ghiTep(action, body);
   if (action === "ghichu_them" || action === "ghichu_xoa" || action === "lo_chot") return ghiChuDon(action, body);
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
   if (typeof action === "string" && action.startsWith("vai_")) return ghiVai(action, body);
@@ -312,7 +312,9 @@ async function ghiChuDon(action: string, body: unknown): Promise<Response> {
 
 // ---------- Tệp kỹ thuật theo mã: rập .PDS, sơ đồ cắt .MRK, tài liệu (migration 0075 ở repo sao lưu) ----------
 
-const DUOI_TEP = /\.(pds|mrk|dxf|plt|pdf|jpe?g|png|webp|xlsx?|docx?)$/i;
+const DUOI_TEP = /\.(pds|mrk|dxf|plt|pdf|jpe?g|png|webp|xlsx?|docx?|zip)$/i;
+/** Loại tệp hồ sơ kỹ thuật (anh Tùng 04/12/2026: rập, tiêu chuẩn kỹ thuật, thông số trước khi cắt; mỗi lần cắt một file cắt). */
+const LOAI_TEP = new Set(["rap", "tckt", "thong_so", "so_do", "tai_lieu"]);
 const TEP_TOI_DA = 3_000_000;
 
 async function docTep(ma: string | null): Promise<Response> {
@@ -341,8 +343,10 @@ async function taiTep(id: number): Promise<Response> {
 }
 
 /**
- *   { action: "tep_luu", ma_hang, ten_file, noi_dung_b64, nguoi } → lưu tệp (tối đa 3 MB); .PDS/.MRK tự đọc số Optitex
+ *   { action: "tep_luu", ma_hang, ten_file, noi_dung_b64, nguoi, loai?, lo_id? } → lưu tệp (tối đa 3 MB); .PDS/.MRK tự đọc số Optitex.
+ *     loai: rap | tckt | thong_so | so_do | tai_lieu (bỏ trống thì đoán theo đuôi file); lo_id: lô cắt của file cắt (chỉ loai so_do).
  *   { action: "tep_huy", id, nguoi }
+ *   { action: "tep_gan_lo", id, lo_id (null = bỏ gắn), nguoi } → gắn file cắt đã có vào lô cắt cùng mã
  */
 async function ghiTep(action: string, body: unknown): Promise<Response> {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -355,19 +359,33 @@ async function ghiTep(action: string, body: unknown): Promise<Response> {
       const { error } = await db().rpc("mk_sx_tep_huy", { p_agent: "trang_xuong", p_id: id, p_nguoi: nguoi });
       return error ? loiPa("xóa tệp", error) : json({ ok: true });
     }
+    if (action === "tep_gan_lo") {
+      const id = Number(b.id);
+      const lo = b.lo_id === null || b.lo_id === "" || b.lo_id === undefined ? null : Number(b.lo_id);
+      if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Thiếu tệp" }, 400);
+      if (lo !== null && (!Number.isSafeInteger(lo) || lo <= 0)) return json({ error: "Lô cắt không hợp lệ" }, 400);
+      const { data, error } = await db().rpc("mk_sx_tep_gan_lo", { p_agent: "trang_xuong", p_id: id, p_lo_id: lo, p_nguoi: nguoi });
+      return error ? loiPa("gắn file cắt vào lô", error) : json({ ok: true, data });
+    }
     const ma = typeof b.ma_hang === "string" ? b.ma_hang.replace(/\s/g, "").toUpperCase() : "";
     if (!/^[A-Z]{2,4}[0-9]{5}$/.test(ma)) return json({ error: "Mã hàng không hợp lệ" }, 400);
     const ten = typeof b.ten_file === "string" ? b.ten_file.replace(/[\/\u0000-\u001f]/g, "_").trim().slice(0, 200) : "";
-    if (!ten || !DUOI_TEP.test(ten)) return json({ error: "Chỉ nhận file rập .PDS, sơ đồ .MRK, .DXF, .PLT, PDF, ảnh, Excel, Word" }, 400);
+    if (!ten || !DUOI_TEP.test(ten)) return json({ error: "Chỉ nhận file rập .PDS, sơ đồ .MRK, .DXF, .PLT, .ZIP, PDF, ảnh, Excel, Word" }, 400);
     if (typeof b.noi_dung_b64 !== "string" || !b.noi_dung_b64) return json({ error: "File trống" }, 400);
     const buf = Buffer.from(b.noi_dung_b64, "base64");
     if (!buf.length) return json({ error: "File trống" }, 400);
     if (buf.length > TEP_TOI_DA) return json({ error: "File quá 3 MB" }, 400);
-    const loai = /\.pds$/i.test(ten) ? "rap" : /\.mrk$/i.test(ten) ? "so_do" : "tai_lieu";
-    const thongTin = loai === "tai_lieu" ? null : docOptitex(new Uint8Array(buf), ten);
+    const doan = /\.pds$/i.test(ten) ? "rap" : /\.mrk$/i.test(ten) ? "so_do" : "tai_lieu";
+    const loai = typeof b.loai === "string" && LOAI_TEP.has(b.loai) ? b.loai : doan;
+    const loId = b.lo_id === null || b.lo_id === "" || b.lo_id === undefined ? null : Number(b.lo_id);
+    if (loId !== null && (!Number.isSafeInteger(loId) || loId <= 0)) return json({ error: "Lô cắt không hợp lệ" }, 400);
+    if (loId !== null && loai !== "so_do") return json({ error: "Chỉ file cắt mới gắn với lô cắt" }, 400);
+    // Chỉ đọc số Optitex khi đúng đuôi .PDS / .MRK (file .zip, .docx… để nguyên).
+    const thongTin = /\.(pds|mrk)$/i.test(ten) ? docOptitex(new Uint8Array(buf), ten) : null;
     const { data, error } = await db().rpc("mk_sx_tep_luu", {
       p_agent: "trang_xuong", p_ma_hang: ma, p_loai: loai, p_ten_file: ten, p_kieu: typeof b.kieu === "string" ? b.kieu.slice(0, 100) : null,
       p_noi_dung_b64: buf.toString("base64"), p_sha256: createHash("sha256").update(buf).digest("hex"), p_thong_tin: thongTin, p_nguoi: nguoi,
+      ...(loId !== null ? { p_lo_id: loId } : {}),
     });
     if (error) return loiPa("lưu tệp", error);
     return json({ ok: true, data });

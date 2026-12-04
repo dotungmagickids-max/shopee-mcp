@@ -292,6 +292,8 @@ tbody tr:hover td{background:#fcfcfd}
 .tep-dong{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px dashed #eaecf0}
 .tep-dong>div:first-child{min-width:0}.tep-dong .loc{flex:none;margin:0}
 .tep-tom{font-size:12.5px;color:#344054;margin-top:3px}
+.sec-tep{display:flex;justify-content:space-between;align-items:center;gap:8px}.sec-tep .sec{margin:0}
+.o-tep{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:8px}.o-tep.chua{border-color:#fedf89;background:#fffcf5}.o-tep .top{display:flex;justify-content:space-between;gap:8px}.o-tep .nut-tai{margin-top:6px;padding:6px 12px;font-size:13px}
 .nut-tai{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:8px 14px;border:1px dashed var(--accent);border-radius:10px;color:var(--accent);font-weight:600;font-size:13.5px;cursor:pointer;background:#f6fef9}
 @media(max-width:600px){.tep-dong{flex-direction:column}}
 .cho-lam{background:#f9fafb;border:1px dashed #d0d5dd;border-radius:12px;padding:14px;color:#475467;font-size:14px}
@@ -2535,7 +2537,12 @@ const tenLoHT=h=>h.ma_hang+' · '+tenLo(h.lo);
 const KT={f:null,msg:null};
 /* ---------- tệp kỹ thuật theo mã: rập .PDS, sơ đồ cắt .MRK, tài liệu ---------- */
 const TP={data:null,busy:false,dang:null,msg:null};
-const TEN_LOAI_TEP={rap:'Rập',so_do:'Sơ đồ cắt',tai_lieu:'Tài liệu'};
+const TEN_LOAI_TEP={rap:'Rập',tckt:'Tiêu chuẩn kỹ thuật',thong_so:'Thông số sản phẩm',so_do:'File cắt',tai_lieu:'Tài liệu'};
+/* 3 tệp bắt buộc của mã, làm trước khi cắt (anh Tùng 04/12/2026) */
+const TEP_BAT_BUOC=[['rap','Rập','.pds,.dxf,.plt,.pdf,.zip','File rập .PDS (Optitex), .DXF, .PLT hoặc PDF'],
+  ['tckt','Tiêu chuẩn kỹ thuật','.docx,.doc,.pdf,.jpg,.jpeg,.png,.xlsx,.xls','Word, PDF hoặc ảnh (vd TCKT BD25053.docx)'],
+  ['thong_so','Thông số sản phẩm','.xlsx,.xls,.pdf,.docx,.doc,.jpg,.jpeg,.png','Bảng thông số theo size: Excel, PDF hoặc ảnh']];
+const DUOI_FILE_CAT='.mrk,.zip,.plt,.dxf,.pdf';
 async function taiTepDs(buoc){
   if(TP.busy||(TP.data&&!buoc))return;TP.busy=true;
   try{const r=await goi('GET',null,'tep');TP.data=r.status===200?(r.body.tep||[]):(TP.data||[]);}catch(e){TP.data=TP.data||[];}
@@ -2548,13 +2555,13 @@ function tomTatTep(t){
   if(i.loai==='so_do')return (i.mau_tu_ten?'Màu '+i.mau_tu_ten+' · ':'')+'khổ '+num(i.kho_cm)+' cm · dài '+String(Math.round(i.dai_cm)/100).replace('.',',')+' m · tỉ lệ '+Object.entries(i.ty_le).map(([k,v])=>k+':'+v).join(' ')+' = '+i.so_ao_mot_lop+' sp/lớp'+(i.hieu_suat_pct!=null?' · hiệu suất '+String(i.hieu_suat_pct).replace('.',',')+'%':'');
   return '';
 }
-async function taiLenTep(ma,files){
+async function taiLenTep(ma,files,loai,loId){
   if(!S.ten){TP.msg={k:'err',t:'Ghi tên người thao tác trước.'};ve();return;}
-  TP.dang=ma;TP.msg=null;ve();let ok=0;const loi=[];
+  TP.dang=ma+'|'+(loai||'')+'|'+(loId||'');TP.msg=null;ve();let ok=0;const loi=[];
   for(const fl of files){
     if(fl.size>3000000){loi.push(fl.name+': quá 3 MB');continue;}
     const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(fl);});
-    try{const k=await goi('POST',{action:'tep_luu',nguoi:S.ten,ma_hang:ma,ten_file:fl.name,kieu:fl.type||null,noi_dung_b64:b64});
+    try{const k=await goi('POST',Object.assign({action:'tep_luu',nguoi:S.ten,ma_hang:ma,ten_file:fl.name,kieu:fl.type||null,noi_dung_b64:b64},loai?{loai}:{},loId?{lo_id:loId}:{}));
       if(k.status===200&&k.body&&k.body.ok){ok++;if(k.body.data&&k.body.data.da_co)loi.push(fl.name+': đã có từ trước');}else loi.push(fl.name+': '+(k.body&&k.body.error||'lỗi '+k.status));}
     catch(e){loi.push(fl.name+': '+loiMang(e));}
   }
@@ -2579,17 +2586,51 @@ function soDoThanhBan(ma,t){
 }
 function khoiTep(ma){
   const w=mk('div','khoi-tep'),ds=(TP.data||[]).filter(t=>t.ma_hang===ma);
-  w.append(mk('div','sec','Tệp rập, sơ đồ cắt ('+ds.length+')'));
-  for(const t of ds){const r=mk('div','tep-dong'),tt=mk('div');
+  const dongTep=t=>{const r=mk('div','tep-dong'),tt=mk('div');
     tt.append(mk('b','',TEN_LOAI_TEP[t.loai]+' · '+t.ten_file),mk('div','m',Math.max(1,Math.round(t.kich_thuoc/1024))+' KB · '+t.nguoi+' · '+day(String(t.ghi_luc).slice(0,10),true)));
     const tom=tomTatTep(t);if(tom)tt.append(mk('div','tep-tom',tom));
     const nut=mk('div','loc'),bT=mk('button','','Tải về');bT.type='button';bT.onclick=()=>taiVeTep(t);nut.append(bT);
     if(t.loai==='so_do'&&t.thong_tin&&t.thong_tin.so_ao_mot_lop){const bB=mk('button','primary','Dùng làm bàn cắt');bB.type='button';bB.onclick=()=>soDoThanhBan(ma,t);nut.append(bB);}
     const bX=mk('button','','Xóa');bX.type='button';bX.onclick=async()=>{if(!confirm('Xóa tệp '+t.ten_file+'?'))return;const k=await goi('POST',{action:'tep_huy',id:t.id,nguoi:S.ten||'khong_ro'});if(k.status!==200)alert(k.body&&k.body.error||'Chưa xóa được');await taiTepDs(true);};nut.append(bX);
-    r.append(tt,nut);w.append(r);}
-  const lb=mk('label','nut-tai'),inp=mk('input');inp.type='file';inp.multiple=true;inp.accept='.pds,.mrk,.dxf,.plt,.pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx,.doc,.docx';inp.hidden=true;
-  inp.onchange=()=>{if(inp.files&&inp.files.length)taiLenTep(ma,[...inp.files]);};
-  lb.append(inp,document.createTextNode(TP.dang===ma?'Đang tải lên…':'⬆ Tải file rập (.PDS), sơ đồ (.MRK), PDF, ảnh lên'));w.append(lb);
+    r.append(tt,nut);return r;};
+  const nutTai=(nhanNut,accept,loai,loId)=>{const lb=mk('label','nut-tai'),inp=mk('input');inp.type='file';inp.multiple=true;inp.accept=accept;inp.hidden=true;
+    inp.onchange=()=>{if(inp.files&&inp.files.length)taiLenTep(ma,[...inp.files],loai,loId);};
+    lb.append(inp,document.createTextNode(TP.dang===ma+'|'+(loai||'')+'|'+(loId||'')?'Đang tải lên…':nhanNut));return lb;};
+  /* 1. Ba tệp làm trước khi cắt */
+  const thieu=TEP_BAT_BUOC.filter(([l])=>!ds.some(t=>t.loai===l));
+  const h1=mk('div','sec-tep');h1.append(mk('span','sec','Hồ sơ trước khi cắt'),mk('span',thieu.length?'amber':'ok',thieu.length?'Thiếu '+thieu.map(x=>x[1]).join(', '):'Đủ 3/3'));w.append(h1);
+  for(const [l,ten,accept,goiY] of TEP_BAT_BUOC){
+    const o=mk('div','o-tep'+(ds.some(t=>t.loai===l)?' co':' chua')),c=ds.filter(t=>t.loai===l);
+    const dau=mk('div','top');dau.append(mk('b','',ten),mk('span',c.length?'ok':'amber',c.length?'Đã có':'Chưa có'));o.append(dau);
+    if(!c.length)o.append(mk('div','m',goiY));
+    for(const t of c)o.append(dongTep(t));
+    o.append(nutTai(c.length?'⬆ Tải bản mới':'⬆ Tải '+ten.toLowerCase(),accept,l,null));w.append(o);}
+  /* 2. File cắt riêng cho từng lần cắt (lô cắt) */
+  const los=((S.data&&S.data.los)||[]).filter(x=>x.ma===ma).sort((a,b)=>String(a.ngayCat||'9').localeCompare(String(b.ngayCat||'9'))||String(a.lo).localeCompare(String(b.lo)));
+  const catDs=ds.filter(t=>t.loai==='so_do');
+  w.append(mk('div','sec','File cắt theo từng lần cắt'));
+  if(!los.length)w.append(mk('div','m','Mã này chưa có lô cắt nào. Có lô cắt thì mỗi lô tải file cắt riêng.'));
+  for(const x of los){
+    const c=catDs.filter(t=>t.lo_id===x.id),o=mk('div','o-tep'+(c.length?' co':' chua'));
+    const dau=mk('div','top');dau.append(mk('b','','Lô '+tenLo(x.lo)+(x.ngayCat?' · cắt '+day(x.ngayCat):'')+(x.soCat?' · '+num(x.soCat)+' cái':'')),mk('span',c.length?'ok':'amber',c.length?c.length+' file cắt':'Chưa có file cắt'));o.append(dau);
+    for(const t of c)o.append(dongTep(t));
+    o.append(nutTai('⬆ Tải file cắt lô '+tenLo(x.lo)+' (.MRK, .ZIP)',DUOI_FILE_CAT,'so_do',x.id));w.append(o);}
+  /* file cắt cũ chưa gắn lô: chọn lô để gắn */
+  const chuaGan=catDs.filter(t=>t.lo_id==null);
+  if(chuaGan.length){
+    w.append(mk('div','sec','File cắt chưa gắn lô ('+chuaGan.length+')'));
+    for(const t of chuaGan){const r=dongTep(t);
+      if(los.length){const sl=document.createElement('select');sl.append(new Option('Gắn vào lô…',''));for(const x of los)sl.append(new Option('Lô '+tenLo(x.lo),String(x.id)));
+        sl.onchange=async()=>{if(!sl.value)return;if(!S.ten){alert('Ghi tên người thao tác trước.');sl.value='';return;}
+          const k=await goi('POST',{action:'tep_gan_lo',id:t.id,lo_id:Number(sl.value),nguoi:S.ten});if(k.status!==200)alert(k.body&&k.body.error||'Chưa gắn được');await taiTepDs(true);};
+        r.querySelector('.loc').prepend(sl);}
+      w.append(r);}
+  }
+  /* tài liệu khác */
+  const khac=ds.filter(t=>t.loai==='tai_lieu');
+  w.append(mk('div','sec','Tài liệu khác ('+khac.length+')'));
+  for(const t of khac)w.append(dongTep(t));
+  w.append(nutTai('⬆ Tải tài liệu khác (PDF, ảnh, Excel, Word)','.pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx,.doc,.docx,.zip','tai_lieu',null));
   return w;
 }
 function mockTep(method,b,query){
@@ -2597,8 +2638,9 @@ function mockTep(method,b,query){
   if(method==='GET'&&String(query).startsWith('tep_tai=')){const t=T.ds.find(x=>x.id===Number(String(query).split('=')[1]));return t?{status:200,body:{ten_file:t.ten_file,kieu:t.kieu,noi_dung_b64:t.b64}}:{status:400,body:{error:'Không có tệp'}};}
   if(method==='GET')return {status:200,body:{tep:T.ds.filter(t=>!t.huy).map(t=>Object.assign({},t,{b64:undefined}))}};
   if(b.action==='tep_huy'){const t=T.ds.find(x=>x.id===b.id);if(t)t.huy=true;return {status:200,body:{ok:true}};}
-  const loai=/\.pds$/i.test(b.ten_file)?'rap':/\.mrk$/i.test(b.ten_file)?'so_do':'tai_lieu';
-  T.ds.unshift({id:T.id++,ma_hang:b.ma_hang,loai,ten_file:b.ten_file,kieu:b.kieu,kich_thuoc:Math.round(b.noi_dung_b64.length*0.75),nguoi:b.nguoi,ghi_luc:new Date().toISOString(),thong_tin:null,b64:b.noi_dung_b64});
+  if(b.action==='tep_gan_lo'){const t=T.ds.find(x=>x.id===b.id);if(t)t.lo_id=b.lo_id;return {status:200,body:{ok:true}};}
+  const loai=b.loai||(/\.pds$/i.test(b.ten_file)?'rap':/\.mrk$/i.test(b.ten_file)?'so_do':'tai_lieu');
+  T.ds.unshift({id:T.id++,lo_id:b.lo_id||null,ma_hang:b.ma_hang,loai,ten_file:b.ten_file,kieu:b.kieu,kich_thuoc:Math.round(b.noi_dung_b64.length*0.75),nguoi:b.nguoi,ghi_luc:new Date().toISOString(),thong_tin:null,b64:b.noi_dung_b64});
   return {status:200,body:{ok:true,data:{da_co:false}}};
 }
 function veKT(body){
