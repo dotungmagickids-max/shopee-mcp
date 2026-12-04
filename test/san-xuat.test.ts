@@ -268,7 +268,7 @@ describe("công cụ MCP mk_sx_*", () => {
     assert.deepEqual([...tools("read_write").keys()], [
       "mk_sx_progress", "mk_sx_arrivals", "mk_sx_orders", "mk_sx_pa_list", "mk_sx_vai_list", "mk_sx_hanh_trinh", "mk_sx_tong_quan", "mk_sx_lenh", "mk_sx_canh_bao",
       "mk_sx_order_save", "mk_sx_lot_save", "mk_sx_lot_reschedule", "mk_sx_lot_info", "mk_sx_arrival_save", "mk_sx_moc_save",
-      "mk_sx_pa_duyet", "mk_sx_ky_thuat_save", "mk_sx_vai_save", "mk_sx_dat_vai_save", "mk_sx_nhan_vai_save", "mk_sx_vai_huy",
+      "mk_sx_pa_duyet", "mk_sx_ky_thuat_save", "mk_sx_khong_lam_save", "mk_sx_thanh_toan_save", "mk_sx_vai_save", "mk_sx_dat_vai_save", "mk_sx_nhan_vai_save", "mk_sx_vai_huy",
       "mk_sx_gc_giao", "mk_sx_gc_nhan", "mk_sx_qc_save", "mk_sx_chi_phi_save", "mk_sx_s4_huy",
       "mk_sx_lich_save", "mk_sx_chung_tu_nhan", "mk_sx_chung_tu_xac_nhan",
     ]);
