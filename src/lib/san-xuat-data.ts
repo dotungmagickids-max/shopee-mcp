@@ -47,8 +47,11 @@ export async function docSoSanXuat(): Promise<SoSanXuat> {
         )
         .order("id")
     ),
-    docPhieu("so_pdh, ").catch((err: unknown) => {
-      if (/so_pdh/.test(err instanceof Error ? err.message : String(err))) return docPhieu("");
+    // ngay_muon_nhan có từ migration 0081 (04/12/2026); database chưa chạy 0081 thì đọc như trước.
+    docPhieu("so_pdh, ngay_muon_nhan, ").catch((err: unknown) => {
+      const m = err instanceof Error ? err.message : String(err);
+      if (/ngay_muon_nhan/.test(m)) return docPhieu("so_pdh, ").catch(() => docPhieu(""));
+      if (/so_pdh/.test(m)) return docPhieu("");
       throw err;
     }),
     // Mốc số lượng (M1, 30/11). Database chưa có bảng thì coi như chưa có mốc nào.

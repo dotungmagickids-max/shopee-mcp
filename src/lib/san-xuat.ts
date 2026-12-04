@@ -64,6 +64,8 @@ export interface PhieuDat {
   ghi_chu?: string | null;
   /** Số phiếu đặt hàng (PĐH-…) (M1, 30/11). */
   so_pdh?: string | null;
+  /** Ngày Magickids muốn nhận hàng (0081, 04/12/2026); khác hẹn trả của lô (ngày xưởng hẹn). */
+  ngay_muon_nhan?: string | null;
   dong: { mau: string; size: string; so_luong: number }[];
   /** Mốc số lượng hiện hành của phiếu (bảng chỉ thêm sx_so_luong_moc). Không có khi database chưa có bảng. */
   moc?: MocSoLuong[];

@@ -116,6 +116,7 @@ export async function POST(request: Request) {
   if (typeof action === "string" && action.startsWith("pa_")) return phuongAn(action, body);
   if (typeof action === "string" && action.startsWith("vai_")) return ghiVai(action, body);
   if (action === "lich_luu" || action === "ct_xac_nhan") return ghiLenh(action, body);
+  if (action === "don_sua") return suaDon(body);
   if (action === "gc_giao" || action === "gc_nhan" || action === "qc_luu" || action === "cp_luu" || action === "s4_huy") return ghiGiaCong(action, body);
   if (action === "cat" || action === "giao" || action === "giao_sua") return nhapPhieu(body);
   if (action === "doc_anh") return docAnh1(body);
@@ -773,6 +774,55 @@ async function ghiLenh(action: string, body: unknown): Promise<Response> {
     return error ? loiPa(action, error) : json({ ok: true, data });
   } catch (err) {
     console.error(`[xuong] ${action} lỗi:`, err);
+    return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
+  }
+}
+
+/**
+ * Nút "Sửa đơn" trên thẻ bảng xưởng (anh Tùng duyệt demo 04/12/2026 "Duyệt, làm thật"):
+ *   { action: "don_sua", phieu_dat_id, nguoi, ly_do, dong?: [{ mau, size, so }], ngay_dat?, ngay_nhan? }
+ *   - dong: số đặt hiện hành màu × size (thay cả bảng); số đặt GỐC giữ nguyên (mk_sx_order_save).
+ *   - ngay_dat: ngày đặt. ngay_nhan: ngày Magickids muốn nhận hàng (cột ngay_muon_nhan, migration 0081). Không sửa hẹn trả
+ *     của lô (ngày xưởng hẹn) và không sửa mốc lịch giao_hang.
+ *   - ly_do bắt buộc, ghi vào nguồn của nhật ký sửa (sx_nhat_ky) để xem lịch sử ai sửa gì.
+ */
+async function suaDon(body: unknown): Promise<Response> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nguoi = typeof b.nguoi === "string" ? b.nguoi.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  if (!nguoi) return json({ error: "Ghi tên người thao tác" }, 400);
+  const lyDo = typeof b.ly_do === "string" ? b.ly_do.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  if (lyDo.length < 3) return json({ error: "Ghi lý do sửa đơn" }, 400);
+  const id = Number(b.phieu_dat_id);
+  if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Thiếu phiếu đặt" }, 400);
+  const ngay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const ngayDat = ngay(b.ngay_dat);
+  const ngayNhan = ngay(b.ngay_nhan);
+  let dong: { mau: string; size: string; so_luong: number }[] | null = null;
+  if (b.dong !== undefined && b.dong !== null) {
+    if (!Array.isArray(b.dong) || !b.dong.length || b.dong.length > 300) return json({ error: "Bảng số đặt không hợp lệ" }, 400);
+    dong = [];
+    for (const x of b.dong as Record<string, unknown>[]) {
+      const so = Number(x?.so);
+      if (!Number.isInteger(so) || so < 0 || so > 1_000_000) return json({ error: "Số đặt phải là số nguyên không âm" }, 400);
+      dong.push({ mau: String(x?.mau ?? "").trim().slice(0, 40), size: String(x?.size ?? "").trim().slice(0, 20), so_luong: so });
+    }
+  }
+  if (!dong && !ngayDat && !ngayNhan) return json({ error: "Chưa sửa gì" }, 400);
+  const tomTat = typeof b.tom_tat === "string" ? b.tom_tat.replace(/\s+/g, " ").trim().slice(0, 250) : "";
+  // Nguồn nhật ký đọc được ngay ở lịch sử: "người · sửa 150: 28 → 30 · tổng X · \"lý do\"".
+  const nguon = `Trang xưởng: ${nguoi} · ${tomTat || "sửa đơn"} · "${lyDo}"`.slice(0, 500);
+  try {
+    const p = await db().from("sx_phieu_dat").select("ma_hang, dot").eq("id", id).maybeSingle();
+    if (p.error) return loiPa("đọc phiếu đặt", p.error);
+    if (!p.data) return json({ error: "Không có phiếu đặt này" }, 400);
+    const { error } = await db().rpc("mk_sx_order_save", {
+      p_agent: "trang_xuong", p_ma_hang: p.data.ma_hang, p_nguon: nguon, p_dot: p.data.dot ?? "",
+      p_lines: dong, p_ngay_dat: ngayDat, ...(ngayNhan ? { p_ngay_muon_nhan: ngayNhan } : {}),
+    });
+    if (error) return loiPa("sửa phiếu đặt", error);
+    return json({ ok: true });
+  } catch (err) {
+    console.error("[xuong] sửa đơn lỗi:", err);
     return json({ error: "Máy chủ chưa ghi được, thử lại sau ít phút" }, 502);
   }
 }
