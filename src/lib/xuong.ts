@@ -135,6 +135,8 @@ export interface XuongDon {
   chapNhanNguoi: string | null;
   chapNhanLuc: string | null;
   ngayDat: string | null;
+  /** Ngày Magickids muốn nhận hàng (0081); null khi chưa ghi. Khác hẹn trả của lô. */
+  ngayMuonNhan: string | null;
   duKienCat: string | null;
   /** Ngày cắt sớm nhất trong các lô của đơn; null khi chưa lô nào ghi ngày cắt. */
   ngayCat: string | null;
@@ -284,6 +286,7 @@ function gomDon(p: PhieuDat | null, lo1: LoCat | null, ts: TienDoLo[]): XuongDon
     chapNhanNguoi: nhan.nguoi,
     chapNhanLuc: nhan.luc,
     ngayDat: p?.ngay_dat ?? null,
+    ngayMuonNhan: p?.ngay_muon_nhan ?? null,
     duKienCat: p?.ngay_du_kien_cat ?? null,
     ngayCat: ts.map((t) => t.lo.ngay_cat).filter((x): x is string => !!x).sort()[0] ?? null,
     tongDat,

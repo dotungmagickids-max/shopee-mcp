@@ -782,7 +782,8 @@ async function ghiLenh(action: string, body: unknown): Promise<Response> {
  * Nút "Sửa đơn" trên thẻ bảng xưởng (anh Tùng duyệt demo 04/12/2026 "Duyệt, làm thật"):
  *   { action: "don_sua", phieu_dat_id, nguoi, ly_do, dong?: [{ mau, size, so }], ngay_dat?, ngay_nhan? }
  *   - dong: số đặt hiện hành màu × size (thay cả bảng); số đặt GỐC giữ nguyên (mk_sx_order_save).
- *   - ngay_dat: ngày đặt. ngay_nhan: ngày muốn nhận hàng = hẹn của mốc "giao_hang" (sx_lich), không sửa hẹn trả của lô.
+ *   - ngay_dat: ngày đặt. ngay_nhan: ngày Magickids muốn nhận hàng (cột ngay_muon_nhan, migration 0081). Không sửa hẹn trả
+ *     của lô (ngày xưởng hẹn) và không sửa mốc lịch giao_hang.
  *   - ly_do bắt buộc, ghi vào nguồn của nhật ký sửa (sx_nhat_ky) để xem lịch sử ai sửa gì.
  */
 async function suaDon(body: unknown): Promise<Response> {
@@ -807,22 +808,18 @@ async function suaDon(body: unknown): Promise<Response> {
     }
   }
   if (!dong && !ngayDat && !ngayNhan) return json({ error: "Chưa sửa gì" }, 400);
-  const nguon = `Trang xưởng: ${nguoi} · sửa đơn · lý do: ${lyDo}`;
+  const tomTat = typeof b.tom_tat === "string" ? b.tom_tat.replace(/\s+/g, " ").trim().slice(0, 250) : "";
+  // Nguồn nhật ký đọc được ngay ở lịch sử: "người · sửa 150: 28 → 30 · tổng X · \"lý do\"".
+  const nguon = `Trang xưởng: ${nguoi} · ${tomTat || "sửa đơn"} · "${lyDo}"`.slice(0, 500);
   try {
     const p = await db().from("sx_phieu_dat").select("ma_hang, dot").eq("id", id).maybeSingle();
     if (p.error) return loiPa("đọc phiếu đặt", p.error);
     if (!p.data) return json({ error: "Không có phiếu đặt này" }, 400);
-    if (dong || ngayDat) {
-      const { error } = await db().rpc("mk_sx_order_save", {
-        p_agent: "trang_xuong", p_ma_hang: p.data.ma_hang, p_nguon: nguon, p_dot: p.data.dot ?? "",
-        p_lines: dong, p_ngay_dat: ngayDat,
-      });
-      if (error) return loiPa("sửa phiếu đặt", error);
-    }
-    if (ngayNhan) {
-      const { error } = await db().rpc("mk_sx_lich_save", { p_agent: "trang_xuong", p_phieu_dat_id: id, p_moc: "giao_hang", p_nguon: nguon, p_hen: ngayNhan });
-      if (error) return loiPa("ghi ngày muốn nhận hàng", error);
-    }
+    const { error } = await db().rpc("mk_sx_order_save", {
+      p_agent: "trang_xuong", p_ma_hang: p.data.ma_hang, p_nguon: nguon, p_dot: p.data.dot ?? "",
+      p_lines: dong, p_ngay_dat: ngayDat, ...(ngayNhan ? { p_ngay_muon_nhan: ngayNhan } : {}),
+    });
+    if (error) return loiPa("sửa phiếu đặt", error);
     return json({ ok: true });
   } catch (err) {
     console.error("[xuong] sửa đơn lỗi:", err);

@@ -99,6 +99,7 @@ export const orderSaveInput = {
   ngay_dat: date.optional(),
   gia: z.coerce.number().min(0).max(100_000_000).optional().describe("Giá đ/cái"),
   ngay_du_kien_cat: date.optional(),
+  ngay_muon_nhan: date.optional().describe("Ngày Magickids muốn nhận hàng (khác hẹn trả của lô, là ngày xưởng hẹn)"),
   trang_thai: z.enum(["cho_cat", "da_cat", "huy"]).optional().describe("da_cat = xưởng không cắt thêm cho phiếu này"),
   ghi_chu: z.string().max(2000).optional(),
 };
@@ -331,6 +332,7 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
         p_ngay_du_kien_cat: v.ngay_du_kien_cat ?? null,
         p_trang_thai: v.trang_thai ?? null,
         p_ghi_chu: v.ghi_chu ?? null,
+        ...(v.ngay_muon_nhan ? { p_ngay_muon_nhan: v.ngay_muon_nhan } : {}),
       });
     }
   );
