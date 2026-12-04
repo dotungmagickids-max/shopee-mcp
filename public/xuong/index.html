@@ -727,7 +727,10 @@ function ve(){
   kpi(t.conTra!=null?t.conTra:t.conNo,'cái xưởng còn phải trả (đã cắt, chưa trả)');
   kpi(t.loTre,'lô trễ hẹn trả',t.loTre>0);
   if(S.tab==='don'&&t.loTre>0){const k=cards.lastChild;k.classList.add('bam');k.title='Bấm để xem các đơn có lô trễ hẹn';k.onclick=()=>{try{store.set('mk_xuong_kieu_don','ds');}catch(e){}S.loc.don='tre';S.thang='';ve();};}
-  kpi(t.phieuChoCat,'phiếu chờ cắt'+(t.choCat?' · '+num(t.choCat)+' cái':''));
+  /* ô chờ cắt khớp với bảng theo khâu (Hạ Vy 04/12/2026): phiếu đã chốt số mà chưa có phương án cắt tính riêng là "đơn đặt" */
+  {const dsx=d.don.filter(laDatSX),cho=d.don.filter(p=>p.choCat>0&&!laDatSX(p));
+   if(dsx.length)kpi(cho.length,'phiếu còn phần chưa cắt'+(cho.length?' · '+num(cho.reduce((a,p)=>a+p.choCat,0))+' cái':'')+' · đơn đặt sản xuất '+dsx.length+' phiếu · '+num(dsx.reduce((a,p)=>a+(p.tongDat||0),0))+' cái');
+   else kpi(t.phieuChoCat,'phiếu chờ cắt'+(t.choCat?' · '+num(t.choCat)+' cái':''));}
   if(S.tab==='don')veDon(d,body);
   if(S.tab==='sua')veSua(d,body);
   if(S.tab==='cat')veCat(d,body);
@@ -801,6 +804,11 @@ function nhanLoTheoPhieu(x){return tenLo(x.lo);}
 const lopNhan=k=>k==='late'?'late':k==='ok'?'ok':k==='warn'?'amber':'m';
 
 /* kiểu xem tab Đơn: bảng kanban theo trạng thái (mặc định) hoặc danh sách */
+/* Phiếu thuộc cột "Đơn đặt sản xuất" (anh Tùng 04/12/2026): chưa cắt và lệnh đang ở giai đoạn cho_phuong_an (đã chốt số, chưa có phương án cắt). */
+function laDatSX(p){
+  if(p.trangThai!=='cho_cat'||p.id==null||!LN.tq||!LN.tq.lenh)return false;
+  return LN.tq.lenh.some(x=>x.id===p.id&&x.giai_doan==='cho_phuong_an');
+}
 const COT_DON=[['dat_sx','Đơn đặt sản xuất','amber'],['cho_cat','Chờ cắt','amber'],['da_cat','Đã cắt','m'],['dang_tra','Đang trả','m'],['xong','Xong','ok']];
 function veDon(d,body){
   taiGN();
@@ -823,8 +831,6 @@ function veDon(d,body){
     const kb=mk('div','kanban');
     /* Cột "Đơn đặt sản xuất" (anh Tùng 04/12/2026): phiếu đã chốt số, chưa có phương án cắt (giai đoạn cho_phuong_an của lệnh sản xuất). */
     if(!LN.tq&&!LN.busy&&!LN.err)taiLenh('tq').then(()=>{if(S.tab==='don'&&LN.tq)ve();});
-    const choPA=new Set(((LN.tq&&LN.tq.lenh)||[]).filter(x=>x.giai_doan==='cho_phuong_an').map(x=>x.id));
-    const laDatSX=p=>p.trangThai==='cho_cat'&&p.id!=null&&choPA.has(p.id);
     for(const [k,ten,lop] of COT_DON){
       const ds=k==='dat_sx'?dd.filter(laDatSX):k==='cho_cat'?dd.filter(p=>p.trangThai==='cho_cat'&&!laDatSX(p)):dd.filter(p=>p.trangThai===k);
       const cot=mk('section','cot cot-'+k),hd=mk('div','cot-dau');
