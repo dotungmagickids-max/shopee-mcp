@@ -293,7 +293,7 @@ tbody tr:hover td{background:#fcfcfd}
 .tep-dong>div:first-child{min-width:0}.tep-dong .loc{flex:none;margin:0}
 .tep-tom{font-size:12.5px;color:#344054;margin-top:3px}
 .sec-tep{display:flex;justify-content:space-between;align-items:center;gap:8px}.sec-tep .sec{margin:0}
-.tep-hang{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.tep-o{font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid;cursor:pointer;background:#fff;white-space:nowrap}.tep-o.chua{color:#b42318;border-color:#fda29b;background:#fef3f2}.tep-o.co{color:#067647;border-color:#75e0a7;background:#ecfdf3}.tep-o.phu{color:#475467;border-color:#d0d5dd}.tep-o.canh{color:#b54708;border-color:#fedf89;background:#fffaeb}.tep-o.mo{box-shadow:0 0 0 2px #2e90fa33}.tep-mo{margin-top:6px;border:1px solid var(--line);border-radius:10px;padding:4px 12px 10px}
+.tep-hang{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}.tep-nhan{font-size:12px;color:#667085;min-width:92px}.tep-o{font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid;cursor:pointer;background:#fff;white-space:nowrap}.tep-o.chua{color:#b42318;border-color:#fda29b;background:#fef3f2}.tep-o.co{color:#067647;border-color:#75e0a7;background:#ecfdf3}.tep-o.phu{color:#475467;border-color:#d0d5dd}.tep-o.canh{color:#b54708;border-color:#fedf89;background:#fffaeb}.tep-o.mo{box-shadow:0 0 0 2px #2e90fa33}.tep-mo{margin-top:6px;border:1px solid var(--line);border-radius:10px;padding:4px 12px 10px}
 .o-tep{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:8px}.o-tep.chua{border-color:#fedf89;background:#fffcf5}.o-tep .top{display:flex;justify-content:space-between;gap:8px}.o-tep .nut-tai{margin-top:6px;padding:6px 12px;font-size:13px}
 .nut-tai{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:8px 14px;border:1px dashed var(--accent);border-radius:10px;color:var(--accent);font-weight:600;font-size:13.5px;cursor:pointer;background:#f6fef9}
 @media(max-width:600px){.tep-dong{flex-direction:column}}
@@ -2603,19 +2603,24 @@ function khoiTep(ma){
   const catDs=ds.filter(t=>t.loai==='so_do');
   /* các ô: [khóa, nhãn, danh sách file, accept, loai, loId] */
   const o=[...TEP_BAT_BUOC.map(([l,ten,acc])=>['b:'+l,ten==='Tiêu chuẩn kỹ thuật'?'TCKT':ten==='Thông số sản phẩm'?'Thông số':ten,ds.filter(t=>t.loai===l),acc,l,null]),
-    ...los.map(x=>['l:'+x.id,'File cắt '+tenLo(x.lo),catDs.filter(t=>t.lo_id===x.id),DUOI_FILE_CAT,'so_do',x.id])];
-  const hang=mk('div','tep-hang');
+    ...los.map(x=>['l:'+x.id,'Lô '+tenLo(x.lo),catDs.filter(t=>t.lo_id===x.id),DUOI_FILE_CAT,'so_do',x.id])];
+  /* 2 hàng (anh Tùng 04/12/2026): hàng 1 = 3 tệp trước khi cắt; hàng 2 = file cắt từng lần cắt (+ tài liệu khác) */
+  const hang1=mk('div','tep-hang'),hang2=mk('div','tep-hang');
+  hang1.append(mk('span','tep-nhan','Trước khi cắt'));hang2.append(mk('span','tep-nhan','File cắt'));
+  if(!los.length)hang2.append(mk('span','m','chưa có lô cắt'));
   for(const [k,nhan,c,acc,l,loId] of o){
+    const hang=k.startsWith('l:')?hang2:hang1;
     const dang=TP.dang===ma+'|'+l+'|'+(loId||'');
     const b=mk('button','tep-o '+(c.length?'co':'chua')+(TP_MO[ma]===k?' mo':''),(dang?'… ':c.length?'✓ ':'✕ ')+nhan+(c.length>1?' ('+c.length+')':''));b.type='button';
     b.title=c.length?c.map(t=>t.ten_file).join(', ')+' · bấm để xem, tải về, tải bản mới':'Chưa có · bấm để tải file lên';
     b.onclick=()=>{if(!c.length){chonFile(acc,l,loId);return;}TP_MO[ma]=TP_MO[ma]===k?null:k;ve();};
     hang.append(b);}
+  const hang=hang2;
   const khac=ds.filter(t=>t.loai==='tai_lieu'),chuaGan=catDs.filter(t=>t.lo_id==null);
   const bK=mk('button','tep-o phu'+(TP_MO[ma]==='khac'?' mo':''),'+ Tài liệu'+(khac.length?' ('+khac.length+')':''));bK.type='button';
   bK.onclick=()=>{if(!khac.length){chonFile('.pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx,.doc,.docx,.zip','tai_lieu',null);return;}TP_MO[ma]=TP_MO[ma]==='khac'?null:'khac';ve();};hang.append(bK);
   if(chuaGan.length){const bG=mk('button','tep-o canh'+(TP_MO[ma]==='gan'?' mo':''),'File cắt chưa gắn lô ('+chuaGan.length+')');bG.type='button';bG.onclick=()=>{TP_MO[ma]=TP_MO[ma]==='gan'?null:'gan';ve();};hang.append(bG);}
-  w.append(hang);
+  w.append(hang1,hang2);
   /* phần mở ra khi bấm ô xanh */
   const mo=TP_MO[ma];
   if(mo){const ct=mk('div','tep-mo');
