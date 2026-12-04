@@ -210,6 +210,7 @@ tbody tr:hover td{background:#fcfcfd}
 .cklist{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px}.ck-b{font-size:10.5px;padding:3px 1px;border-radius:6px;white-space:nowrap;text-align:center;overflow:hidden;text-overflow:clip;min-width:0}
 .ck-x{background:#d1fadf;color:#067647;font-weight:600}.ck-c{background:#f2f4f7;color:#475467}.ck-k{background:#fff;color:#98a2b3;border:1px dashed #d0d5dd;text-decoration:line-through}
 .so-phai{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}.tre-do{color:#b42318;font-weight:600;font-size:12.5px}
+.lan-tra{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.lan-b{font-size:11.5px;background:#eff8ff;color:#175cd3;padding:2px 6px;border-radius:6px;white-space:nowrap;font-variant-numeric:tabular-nums}.tong-tra{margin-top:4px;font-size:12.5px}
 .tt{font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;margin-left:6px;white-space:nowrap}.tt-no{background:#fef0c7;color:#93370d}.tt-da{background:#ecfdf3;color:#067647}
 .card.gon .bar{height:5px;margin:8px 0 0}
 .card.gon .d{padding:10px 12px;font-size:13.5px}
@@ -1101,8 +1102,14 @@ function theDon(d,p,conTra,gon){
         const L=d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo)&&x.trangThai!=='dong');
         const hen=L.map(x=>x.henTra).filter(Boolean).sort()[0],tre=Math.max(0,...L.map(x=>(x.conTra!=null?x.conTra:x.conNo)>0?x.ngayTre||0:0));
         const b=mk('div',tre>0?'tre-do':'m',hen?'Hẹn trả '+day(hen)+(tre>0?' · trễ '+tre+' ngày':''):'Chưa có ngày hẹn trả');
-        const c=mk('div','m','Đã về '+num(p.daGiao)+'/'+num(p.daCat));
-        sum=[dauThe(p.ma,[a,b,c]),bar];
+        /* các lần trả: ngày và số mỗi lần (gộp các lô cùng ngày), dòng tổng (anh Tùng 04/12/2026) */
+        const theoNgay=new Map();for(const x of L)for(const v of (x.lanVe||[]))if(v.ngay){const n=String(v.ngay).slice(0,10);theoNgay.set(n,(theoNgay.get(n)||0)+(v.giao||v.khoDem||0));}
+        const lan=[...theoNgay.entries()].sort((u,v)=>u[0]<v[0]?-1:1);
+        const ds=mk('div','lan-tra');
+        if(lan.length)lan.forEach(([n,so],i)=>ds.append(mk('span','lan-b',(i+1)+'. '+day(n)+' · '+num(so))));
+        else ds.append(mk('span','m','Chưa có lần trả nào'));
+        const c=mk('div','m tong-tra','Tổng đã trả '+num(p.daGiao)+'/'+num(p.daCat)+(lan.length?' · '+lan.length+' lần':''));
+        sum=[dauThe(p.ma,[a,b]),ds,c,bar];
       }else if(cot==='xong'){
         const tt=(lenhCua(p)||{}).thanh_toan;
         const a=mk('div','top');a.append(mk('span','code',p.ma+' · '+nhanDon(p)),mk('span','tt '+(tt?'tt-da':'tt-no'),tt?'Đã thanh toán'+(tt.ngay?' '+day(tt.ngay):''):'Công nợ'));
