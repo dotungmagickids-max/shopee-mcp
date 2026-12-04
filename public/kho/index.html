@@ -2384,7 +2384,8 @@ function renderHome(noLoad){
   the('Kiểm kho (Cân kho)','book','cankho',(line,note)=>{
     const so=HOME.d.so,c=HOME.d.cho;
     if(so&&so.rows){
-      const ma=new Map();for(const r of so.rows){const k=maCua(norm(r.sku));const o=ma.get(k)||{kiem:true,ton:0};if(r.kiem!=='da_chuan_hoa')o.kiem=false;o.ton+=+r.ton||0;ma.set(k,o);}
+      /* mã phân loại tồn 0 (thêm vào sổ sau lần kiểm, chưa có hàng) không làm cả mẫu thành "chưa kiểm" — anh Tùng duyệt 04/12/2026 10:24 */
+      const ma=new Map();for(const r of so.rows){const k=maCua(norm(r.sku));const o=ma.get(k)||{kiem:true,ton:0};if(r.kiem!=='da_chuan_hoa'&&(+r.ton||0)!==0)o.kiem=false;o.ton+=+r.ton||0;ma.set(k,o);}
       const ck=[...ma.values()].filter(o=>!o.kiem&&o.ton>0);
       line('Mẫu đã kiểm chuẩn',[...ma.values()].filter(o=>o.kiem).length,false,true);
       line('Mẫu còn phải kiểm',ck.length+' mẫu · '+fmt(ck.reduce((s,o)=>s+o.ton,0))+' cái',ck.length>0);
