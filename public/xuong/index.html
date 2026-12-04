@@ -205,6 +205,8 @@ tbody tr:hover td{background:#fcfcfd}
 .card.gon .m{font-size:12.5px}
 .owe-nho{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .so-gon{font-size:12.5px;color:#344054;margin-top:6px;font-variant-numeric:tabular-nums}
+.ngay-tt{font-size:12.5px;color:#344054;margin-top:2px;font-variant-numeric:tabular-nums}
+.ngay-tt.m{color:#667085}
 .card.gon .bar{height:5px;margin:8px 0 0}
 .card.gon .d{padding:10px 12px;font-size:13.5px}
 .kpi.bam{cursor:pointer}.kpi.bam:hover{border-color:var(--red)}
@@ -1001,6 +1003,27 @@ function khoiChotGhiChu(d,p){
   return w;
 }
 /* một thẻ đơn; gon = thẻ nhỏ trong bảng kanban */
+/* Dòng ngày chuyển trạng thái trên thẻ kanban (anh Tùng 04/12/2026):
+   Đã cắt → "Cắt dd/mm"; Đang trả / Xong → "Cắt dd/mm · trả từ dd/mm (n lần)" và dòng các lần trả "Trả: dd/mm số · …".
+   Ngày cắt lấy ngày cắt sớm nhất các lô; lần trả lấy từ các phiếu xưởng giao của các lô (gộp cùng ngày). */
+function ngayTrangThai(d,p){
+  if(p.trangThai==='cho_cat')return [];
+  const LL=d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo));
+  const theoNgay=new Map();
+  for(const x of LL)for(const v of (x.lanVe||[]))if(v.ngay)theoNgay.set(v.ngay,(theoNgay.get(v.ngay)||0)+(v.giao||0));
+  const lan=[...theoNgay.entries()].sort((a,b)=>a[0]<b[0]?-1:1);
+  const dong1=[p.ngayCat?'Cắt '+day(p.ngayCat):'Chưa ghi ngày cắt'];
+  if(lan.length&&p.trangThai!=='da_cat'){
+    dong1.push(p.trangThai==='xong'?'trả '+day(lan[0][0])+(lan.length>1?' → xong '+day(lan[lan.length-1][0]):''):'trả từ '+day(lan[0][0]));
+    dong1.push(lan.length+' lần');
+  }
+  const out=[mk('div','ngay-tt',dong1.join(' · '))];
+  if(p.trangThai!=='da_cat'&&(lan.length>1||(lan.length&&p.trangThai==='dang_tra'))){
+    const gan=lan.slice(-4);
+    out.push(mk('div','ngay-tt m','Trả: '+(lan.length>4?'… ':'')+gan.map(([n,s])=>day(n)+' '+num(s)).join(' · ')));
+  }
+  return out;
+}
 function theDon(d,p,conTra,gon){
   {
     const top=mk('div','top');
@@ -1019,9 +1042,11 @@ function theDon(d,p,conTra,gon){
       if(conTra>0)t1.append(mk('span','owe-nho',num(conTra)));
       const pdh=dongPdh(p);
       const phu=mk('div','m',[pdh,p.ngayDat?'đặt '+day(p.ngayDat,true):'',p.choCat>0&&p.duKienCat?'dự kiến cắt '+day(p.duKienCat,true):''].filter(Boolean).join(' · ')||'Lô cũ, chưa có phiếu đặt');
+      /* ngày chuyển trạng thái (anh Tùng 04/12/2026): cắt ngày nào, trả từ ngày nào, các lần trả */
+      const ngTT=ngayTrangThai(d,p);
       const so=mk('div','so-gon',[oDat[0]==='—'?'':oDat[0]+' đặt',p.daCat?num(p.daCat)+' cắt':'',p.daGiao?num(p.daGiao)+' trả':'',p.khoDem?num(p.khoDem)+' kho đếm':''].filter(Boolean).join(' · '));
       const bar=mk('div','bar'),i=document.createElement('i');i.style.width=(p.daCat>0?Math.min(100,Math.round(p.daGiao*100/p.daCat)):0)+'%';bar.append(i);
-      sum=[dauThe(p.ma,[t1,phu]),so];if(p.daCat>0)sum.push(bar);
+      sum=[dauThe(p.ma,[t1,phu,...ngTT]),so];if(p.daCat>0)sum.push(bar);
     }else sum=[dauThe(p.ma,[top,top2]),o4([oDat,[num(p.daCat),'đã cắt'],[num(p.daGiao),'xưởng đã trả'],[num(p.khoDem),'kho đã đếm']])];
     const det=[];
     const moc=[];
