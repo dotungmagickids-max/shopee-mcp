@@ -205,7 +205,8 @@ tbody tr:hover td{background:#fcfcfd}
 .card.gon .m{font-size:12.5px}
 .owe-nho{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .so-gon{font-size:12.5px;color:#344054;margin-top:6px;font-variant-numeric:tabular-nums}
-.gon{position:relative}.gon>summary{position:relative}.but-sua{position:absolute;top:8px;right:8px;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d0d5dd;background:#fff;color:#475467;font-size:13px;border-radius:6px;cursor:pointer;line-height:1}.but-sua:hover{background:#f2f4f7}
+.gon{position:relative}.gon>summary{position:relative}.top.co-sua{display:flex;align-items:center;gap:6px;justify-content:flex-start}.top.co-sua>.code{margin-right:auto;min-width:0}.top.co-sua>.but-sua{position:static;flex:none}
+.but-sua{position:absolute;top:8px;right:8px;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d0d5dd;background:#fff;color:#475467;font-size:13px;border-radius:6px;cursor:pointer;line-height:1}.but-sua:hover{background:#f2f4f7}
 .muon-nhan{font-size:12px}.link-nho{border:0;background:none;color:#475467;font-size:12.5px;padding:4px 0;cursor:pointer;text-decoration:underline}
 .hop-nen{position:fixed;inset:0;background:rgba(16,24,40,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto}
 .hop-sua{background:#fff;border-radius:14px;max-width:680px;width:100%;padding:16px 18px;box-shadow:0 12px 32px rgba(16,24,40,.25)}.hop-tieu{font-size:17px;font-weight:700}
@@ -1226,7 +1227,7 @@ function theDon(d,p,conTra,gon){
     det.push(khoiChotGhiChu(d,p));
     if(gon&&p.ngayMuonNhan&&sum[0]){const mn=mk('div','m muon-nhan','Muốn nhận: '+day(p.ngayMuonNhan));(sum[0].lastElementChild||sum[0]).append(mn);}
     const c=the('don'+(p.id!=null?p.id:p.ma+'|'+p.soPhieu),sum,det);if(gon)c.classList.add('gon');
-    if(gon&&p.id!=null){const bs=mk('button','but-sua','✎');bs.type='button';bs.title='Sửa đơn';bs.onclick=e=>{e.preventDefault();e.stopPropagation();moSuaDon(d,p);};(c.querySelector('summary')||c).append(bs);}
+    if(gon&&p.id!=null){const bs=mk('button','but-sua','✎');bs.type='button';bs.title='Sửa đơn';bs.onclick=e=>{e.preventDefault();e.stopPropagation();moSuaDon(d,p);};{const sm=c.querySelector('summary')||c,tp=sm.querySelector('.top');(tp||sm).append(bs);if(tp)tp.classList.add('co-sua');}}
     return c;
   }
 }
@@ -2773,7 +2774,9 @@ function veKT(body){
     const bH=mk('button','','Thôi');bH.type='button';bH.onclick=()=>{KT.f=null;ve();};w.append(bL,bH);box.append(w);return box;
   };
   for(const m of ma){const kt=PA.data.kyThuat.find(k=>k.ma_hang===m),c=mk('div','card'),d=mk('div','d'),top=mk('div','top');
-    top.append(mk('span','code',m+(kt&&kt.ten?' · '+kt.ten:'')),mk('span',kt?'ok':'amber',kt?'Có hồ sơ':'Chưa có hồ sơ'));d.append(top);
+    /* anh Tùng 04/12/2026: "Chưa nhập đủ 3 file đầu là chưa có hồ sơ" — Có hồ sơ chỉ khi đủ Rập, TCKT, Thông số */
+    const du3=TEP_BAT_BUOC.filter(([l])=>(TP.data||[]).some(t=>t.ma_hang===m&&t.loai===l)).length;
+    top.append(mk('span','code',m+(kt&&kt.ten?' · '+kt.ten:'')),mk('span',du3===3?'ok':'tre-do',du3===3?'Có hồ sơ':'Chưa có hồ sơ · '+du3+'/3 tệp'));d.append(top);
     if(kt){if(kt.thu_muc_drive){const l=mk('div','m');if(/^https:\/\//i.test(kt.thu_muc_drive)){const a=document.createElement('a');a.href=kt.thu_muc_drive;a.target='_blank';a.rel='noopener';a.textContent='Mở thư mục rập, tài liệu';l.append(a);}else l.textContent='Rập, tài liệu: '+kt.thu_muc_drive;d.append(l);}
       for(const v of (kt.vai_theo_mau||[]))d.append(mk('div','','Áo '+v.mau_ao+': vải chính '+(v.vai_chinh||'—')+(v.vai_phoi?', phối '+v.vai_phoi+(v.phoi_o?' ('+v.phoi_o+')':''):'')+(v.g_chinh?' · định mức '+v.g_chinh+(v.g_phoi?' + '+v.g_phoi:'')+' g/áo':'')));
       if(kt.ghi_chu)d.append(mk('div','m',kt.ghi_chu));}
