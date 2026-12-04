@@ -2648,7 +2648,11 @@ function veKT(body){
   body.append(mk('div','note','Hồ sơ kỹ thuật là đầu vào của phương án cắt: rập, tài liệu, vải chính và phối theo màu áo, định mức g/áo. Định mức dùng để tính nhu cầu vải.'));
   const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
   if(KT.msg)body.append(mk('div','msg '+KT.msg.k,KT.msg.t));
-  const ma=[...new Set(PA.data.phieu.map(p=>p.ma))].sort();
+  /* mã có phiếu đặt + mã đã có hồ sơ / tệp + mã thêm tay (mã mới chưa có lệnh, vd BD25053, Hạ Vy 04/12/2026) */
+  const ma=[...new Set([...PA.data.phieu.map(p=>p.ma),...(PA.data.kyThuat||[]).map(k=>k.ma_hang),...(TP.data||[]).map(t=>t.ma_hang),...(KT.them||[])])].sort();
+  {const w=mk('div','loc them-ma'),i=mk('input');i.placeholder='Mã mới chưa có lệnh, vd BD25053';i.maxLength=12;
+    const b=mk('button','','+ Thêm mã');b.type='button';b.onclick=()=>{const m=i.value.replace(/\s/g,'').toUpperCase();if(!/^[A-Z]{2,4}[0-9]{5}$/.test(m)){alert('Mã hàng dạng 2–4 chữ + 5 số, vd BD25053');return;}KT.them=[...new Set([...(KT.them||[]),m])];ve();};
+    w.append(i,b);body.append(w);}
   const vai=((VA.data&&VA.data.vai)||[]).map(v=>[v.ma_vai,v.ma_vai+(v.mau_ncc?' · '+v.mau_ncc:'')]);
   const sel=(ds,gt)=>{const x=document.createElement('select');x.append(new Option('—',''));for(const [v,t] of ds)x.append(new Option(t,v));if(gt&&!ds.some(d=>d[0]===gt))x.append(new Option(gt,gt));x.value=gt||'';return x;};
   const nhan=(t,el)=>{const w=mk('div');w.append(mk('label','',t),el);return w;};
