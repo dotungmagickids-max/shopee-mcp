@@ -320,7 +320,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <button data-v="list" data-m="HH">Video hàng hoàn</button>
   </div></div>
   <div class="nvg"><button class="nvh" type="button"><i data-ic="back"></i><span class="ll">Nhập hàng</span><span class="sl">Nhập hàng</span><i data-ic="chev" class="chev"></i></button><div class="nvi">
-    <button data-v="hoan">Hàng hoàn về</button>
+    <button data-v="hoan">Danh sách đơn hoàn</button>
     <button data-v="nhap">Nhập hàng hoàn</button>
     <button data-v="xve">Nhập hàng xưởng</button>
     <button data-v="nhapquet">Nhập hàng quét mã</button>
@@ -517,7 +517,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <div id="xuatBody"></div>
 </section>
 <section id="vHoan" class="card view" hidden>
-  <h2>Soát hàng hoàn</h2>
+  <h2>Danh sách đơn hoàn</h2>
   <div class="filters" style="margin-bottom:8px">
     <input id="hScan" autocomplete="off" spellcheck="false" placeholder="Kiện hoàn vừa về: quét hoặc gõ mã đơn, mã vận đơn rồi Enter" style="min-width:min(420px,100%);font-size:17px;padding:8px 10px">
     <button id="btnHScan" class="primary">Ghi đã về</button>
@@ -529,13 +529,13 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <div id="camQmsg" style="position:absolute;left:0;right:0;top:12px;text-align:center;color:#fff;font-size:16px;padding:0 12px;text-shadow:0 1px 3px #000">Đưa mã vạch hoặc QR trên tem kiện hoàn vào khung xanh</div>
     <button id="camQx" type="button" style="position:absolute;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:18px;padding:12px 28px">Đóng</button>
   </div>
-  <div class="hint" style="margin:0 0 8px;white-space:normal">Quét mã kiện (cả gói đơn hủy sau khi đóng, lấy lại lên kệ) → bóc hàng → chọn tình trạng ngay bên dưới. Không cần quay video; chỉ quay khi nghi khách gian dối (để khiếu nại). Phiếu mờ thì gõ 5 số cuối trở lên. Sản phẩm của đơn tự sang mục Nhập hàng hoàn.</div>
+  <div class="hint" style="margin:0 0 8px;white-space:normal">Quét mã kiện (cả gói đơn hủy sau khi đóng, lấy lại lên kệ) → bóc hàng → chọn tình trạng ngay bên dưới. Không cần quay video; chỉ quay khi nghi khách gian dối (để khiếu nại). Phiếu mờ thì gõ 5 số cuối trở lên. Sản phẩm của đơn tự sang mục Nhập hàng hoàn. <b>Kiện đã quét về xem ở bộ lọc "Đã về kho (đã quét)" hoặc "Đã về hôm nay" ngay dưới.</b></div>
   <div id="hQuick" hidden style="border:2px solid var(--dh);border-radius:10px;padding:10px 12px;margin:0 0 12px;background:#f3fbf6"></div>
   <div class="filters">
     <button id="btnHoanLoad" class="primary">Tải danh sách kiện hoàn</button>
     <select id="hKenh"><option value="">Tất cả kênh</option><option>Shopee</option><option>Facebook</option><option>TikTok</option></select>
     <label>Tính từ ngày <input type="date" id="hFrom"></label>
-    <label><input type="checkbox" id="hOnly"> Chỉ hiện kiện chưa về</label>
+    <select id="hLoc" title="Lọc kiện"><option value="">Tất cả kiện</option><option value="chua">Chưa về</option><option value="ve">Đã về kho (đã quét)</option><option value="homnay">Đã về hôm nay</option></select>
     <button id="btnHoanCsv">Xuất CSV</button>
   </div>
   <div class="hint" id="hoanInfo" style="margin:8px 0;white-space:normal"></div>
@@ -3410,32 +3410,40 @@ function renderHoan(){
     if(used.has(v.fileName)||now-v.startedAt>30*86400000)continue;
     rows.push({r:null,v,mark:HOAN.marks['V:'+v.fileName]||{},arrived:true,key:'V:'+v.fileName,days:null,paid:false});
   }
+  /* kiện quét về ngoài danh sách (mark Q:), trước 05/12 không hiện ở bảng: nhân viên kho không thấy kiện đã quét */
+  for(const k of Object.keys(HOAN.marks)){if(!k.startsWith('Q:'))continue;const m=HOAN.marks[k];if(!m||!m.state)continue;if(m.at&&now-m.at>30*86400000)continue;
+    rows.push({r:null,v:null,q:k.slice(2),mark:m,arrived:true,key:k,days:null,paid:false});}
   HOAN.rows=rows;
   const exp=rows.filter(x=>x.r),wait=exp.filter(x=>!x.arrived);
   $('hoanInfo').textContent=HOAN.err||(d?'Cập nhật lúc '+vnTime(d.at)+'.'+(d.errors&&d.errors.length?' LỖI NGUỒN: '+d.errors.join(' | '):'')+' Shopee: yêu cầu trả hàng 45 ngày gần nhất. Viettel Post: đơn đang hoàn trên Pancake 60 ngày gần nhất'+(d.stale?' (bỏ qua '+d.stale+' đơn treo cũ hơn)':'')+'. Chưa có: đơn Shopee giao không thành công đang quay về. Kiện "đã về" là kiện đã có video mở hàng hoàn.'+(before?' Không tính '+before+' kiện tạo trước ngày '+$('hFrom').value.slice(8)+'/'+$('hFrom').value.slice(5,7)+' (trước khi bắt đầu soát bằng phần mềm).':'')+'':'Chưa có danh sách. Bấm "Tải danh sách kiện hoàn".');
   const kpi=(label,val,cls)=>{const c=document.createElement('div');c.className='kpi '+(cls||'');const b=document.createElement('b');b.textContent=val;const s=document.createElement('span');s.textContent=label;c.append(b,s);cards.append(c);};
   const late=wait.filter(x=>x.days!=null&&x.days>=7).length,money=wait.reduce((s,x)=>s+(x.r.refund||0),0);
-  const bad=rows.filter(x=>['thieu','loi','sai'].includes(x.mark.state)).length,extra=rows.filter(x=>!x.r).length;
+  const bad=rows.filter(x=>['thieu','loi','sai'].includes(x.mark.state)).length,extra=rows.filter(x=>!x.r).length;   /* gồm cả kiện quét ngoài danh sách (Q:) */
   kpi('Kiện hoàn theo sàn và hãng',exp.length);kpi('Đã về kho',exp.length-wait.length);
   kpi('CHƯA VỀ',wait.length,wait.length?'amber':'');kpi('Chưa về quá 7 ngày',late,late?'bad':'');
   kpi('Tiền hoàn Shopee của kiện chưa về',Math.round(money).toLocaleString('vi-VN')+' đ',money?'amber':'');kpi('Kiện có vấn đề (thiếu, lỗi, sai)',bad,bad?'bad':'');
   kpi('Về ngoài danh sách',extra,extra?'amber':'');
-  const kenh=$('hKenh').value,only=$('hOnly').checked;
+  const veHn=rows.filter(x=>x.arrived&&dayStr(new Date(x.v?x.v.startedAt:(x.mark.at||0)))===dayStr(new Date())).length;kpi('Đã quét về hôm nay',veHn);
+  const kenh=$('hKenh').value,loc=$('hLoc').value,only=loc==='chua',homNay=dayStr(new Date());
   const ord=x=>x.arrived?(x.r?2:3):(x.paid?0:1);
-  for(const x of rows.slice().sort((a,b)=>ord(a)-ord(b)||(b.days||0)-(a.days||0))){
+  const veLuc=x=>x.v?x.v.startedAt:(x.mark.at||0);
+  const sorted=loc==='ve'||loc==='homnay'?rows.slice().sort((a,b)=>veLuc(b)-veLuc(a)):rows.slice().sort((a,b)=>ord(a)-ord(b)||(b.days||0)-(a.days||0));
+  for(const x of sorted){
     const r=x.r,v=x.v;
     if(kenh&&(!r||r.channel!==kenh))continue;
     if(only&&x.arrived)continue;
+    if((loc==='ve'||loc==='homnay')&&!x.arrived)continue;
+    if(loc==='homnay'&&dayStr(new Date(x.v?x.v.startedAt:(x.mark.at||0)))!==homNay)continue;
     const row=tb.insertRow();row.className=!x.arrived?(x.paid||(x.days!=null&&x.days>=7)?'bad':''):(!r?'out':'');
     const cell=(txt,cls)=>{const c=row.insertCell();c.textContent=txt;c.className=cls||'';return c;};
-    cell(r?r.channel:'–');cell(r?(HOAN_KIND[r.kind]||r.kind):'Về ngoài danh sách');
-    cell(r?r.id:(v.orderId||''),'code');
-    cell(r?(r.codes.find(c=>c!==norm(r.id))||''):v.code,'code');
+    cell(r?r.channel:'–');cell(r?(HOAN_KIND[r.kind]||r.kind):(x.q&&/hủy/i.test(x.mark.note||'')?'Đơn hủy lấy lại':'Về ngoài danh sách'));
+    cell(r?r.id:(v?(v.orderId||''):x.q),'code');
+    cell(r?(r.codes.find(c=>c!==norm(r.id))||''):(v?v.code:(x.mark.codes||[]).filter(c=>c!==x.q).join(' ')),'code');
     const it=cell(r?r.items.map(i=>(i.sku||i.name)+' ×'+i.quantity).join(', '):'');it.style.whiteSpace='normal';
     if(x.mark.items&&x.mark.items.length){const q=document.createElement('div');q.style.cssText='margin-top:4px;font-weight:600';q.textContent='Đã quét: '+retText(x.mark.items);it.append(q);}
     const st=cell(r?r.status+(r.reason?' · '+r.reason:''):'',!x.arrived&&x.paid?'warn':'');st.style.whiteSpace='normal';
     cell(x.days!=null&&!x.arrived?x.days:'','num'+(!x.arrived&&x.days>=7?' warn':''));
-    cell(v?vnTime(v.startedAt).slice(0,16):(x.arrived?(x.mark.gone?'(video đã tự xóa)':'(không có video)'):'CHƯA VỀ'),x.arrived?'':'warn');
+    cell(v?vnTime(v.startedAt).slice(0,16):(x.arrived?(x.mark.at?vnTime(x.mark.at).slice(0,16)+(x.mark.nguoi?' · '+x.mark.nguoi:''):x.mark.gone?'(video đã tự xóa)':'(đã quét, không video)'):'CHƯA VỀ'),x.arrived?'':'warn');
     const sel=document.createElement('select');
     for(const [val,label] of HOAN_STATES){const o=document.createElement('option');o.value=val;o.textContent=label;sel.append(o);}
     sel.value=x.mark.state||'';
@@ -3449,14 +3457,14 @@ function renderHoan(){
     const a=row.insertCell();
     if(v&&v.dir){const b=document.createElement('button');b.textContent='Xem';b.onclick=()=>play(v);a.append(b);const g=document.createElement('button');g.textContent='Ghép khiếu nại';g.onclick=()=>mergeOpen(v);a.append(g);}
   }
-  if(!tb.rows.length&&d){const row=tb.insertRow(),c=row.insertCell();c.colSpan=11;c.textContent=only?'Không còn kiện nào chưa về.':'Không có kiện hoàn nào khớp bộ lọc.';}
+  if(!tb.rows.length&&d){const row=tb.insertRow(),c=row.insertCell();c.colSpan=11;c.textContent=only?'Không còn kiện nào chưa về.':loc==='homnay'?'Hôm nay chưa quét kiện hoàn nào về kho.':'Không có kiện hoàn nào khớp bộ lọc.';}
 }
 function hoanCsv(){
   const esc=x=>'"'+String(x==null?'':x).replace(/"/g,'""')+'"';
   const name=s=>(HOAN_STATES.find(z=>z[0]===(s||''))||['',''])[1];
   const lines=[['Kênh','Loại','Mã đơn','Các mã','Sản phẩm','Trạng thái','Lý do','Tiền hoàn','Chờ (ngày)','Đã về','Video lúc','Tình trạng kiện','Ghi chú','Sản phẩm đã quét'].map(esc).join(',')];
   for(const x of HOAN.rows){const r=x.r,v=x.v;
-    lines.push([r?r.channel:'',r?(HOAN_KIND[r.kind]||r.kind):'Về ngoài danh sách',r?r.id:(v.orderId||''),r?r.codes.join(' '):v.code,r?r.items.map(i=>(i.sku||i.name)+' x'+i.quantity).join('; '):'',r?r.status:'',r?r.reason:'',r&&r.refund!=null?r.refund:'',x.days!=null?x.days:'',x.arrived?'Đã về':'CHƯA VỀ',v?vnTime(v.startedAt):'',name(x.mark.state),x.mark.note||'',retText(x.mark.items)].map(esc).join(','));}
+    lines.push([r?r.channel:'',r?(HOAN_KIND[r.kind]||r.kind):'Về ngoài danh sách',r?r.id:(v?(v.orderId||''):x.q),r?r.codes.join(' '):(v?v.code:(x.mark.codes||[]).join(' ')),r?r.items.map(i=>(i.sku||i.name)+' x'+i.quantity).join('; '):'',r?r.status:'',r?r.reason:'',r&&r.refund!=null?r.refund:'',x.days!=null?x.days:'',x.arrived?'Đã về':'CHƯA VỀ',v?vnTime(v.startedAt):'',name(x.mark.state),x.mark.note||'',retText(x.mark.items)].map(esc).join(','));}
   downloadBlob(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}),'soat-hang-hoan-'+dayStr(new Date())+'.csv');
 }
 
@@ -4630,7 +4638,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 $('xKenh').onchange=renderXuat;$('xNhom').onchange=renderXuat;$('xGap').onchange=renderXuat;
 $('btnXuatTem').onclick=()=>xuatTem(XUAT.sel,'các đơn đang chọn');$('xTem').onchange=temModeChange;
 $('btnSoatClear').onclick=soatClear;$('btnNgoaiClear').onclick=ngoaiClear;
-$('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=async()=>{S.settings=Object.assign({},S.settings,{hoanFrom:$('hFrom').value});try{await kvSet('settings',S.settings);}catch(e){}renderHoan();};$('hKenh').onchange=renderHoan;$('hOnly').onchange=renderHoan;$('btnHoanCsv').onclick=hoanCsv;
+$('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=async()=>{S.settings=Object.assign({},S.settings,{hoanFrom:$('hFrom').value});try{await kvSet('settings',S.settings);}catch(e){}renderHoan();};$('hKenh').onchange=renderHoan;$('hLoc').onchange=renderHoan;$('btnHoanCsv').onclick=hoanCsv;
 $('btnXuatSoat').onclick=xuatToSoat;$('btnXuatPrint').onclick=()=>{if(!XUAT.sel.length){banner('Chưa có đơn nào để in.','warn');return;}window.print();};
 $('sDay').onchange=()=>soatReload(true);   /* đổi ngày: lấy danh sách ngày đó từ máy chủ, máy mở thư mục riêng không có sẵn */$('huyAll').onchange=renderHuy;$('btnSoatReload').onclick=()=>soatReload(true);$('sAll').onchange=renderSoat;$('btnSoatCsv').onclick=soatCsv;$('btnChuaCopy').onclick=chuaCopy;$('btnChuaCsv').onclick=chuaCsv;$('cAll').onchange=renderChua;
 $('tDay').onchange=()=>{if($('tDay').value){$('sDay').value=$('tDay').value;soatReload(true);}};$('btnTienCopy').onclick=chuaCopy;
