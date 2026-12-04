@@ -2646,8 +2646,10 @@ function tomTatTep(t){
   return '';
 }
 async function taiLenTep(ma,files,loai,loId){
-  if(!S.ten){TP.msg={k:'err',t:'Ghi tên người thao tác trước.'};ve();return;}
-  TP.dang=ma+'|'+(loai||'')+'|'+(loId||'');TP.msg=null;ve();let ok=0;const loi=[];
+  /* thông báo hiện ngay dưới ô của mã đó (anh Tùng 04/12: Phương tải lên mà không thấy ô chuyển xanh, lỗi chỉ hiện ở đầu tab) */
+  if(!S.ten)await tenNguoi();
+  if(!S.ten){TP.msg={ma,k:'err',t:'Chưa tải lên: cần ghi tên người thao tác.'};ve();return;}
+  TP.dang=ma+'|'+(loai||'')+'|'+(loId||'');TP.msg={ma,k:'',t:'Đang tải lên '+files.length+' tệp…'};ve();let ok=0;const loi=[];
   for(const fl of files){
     if(fl.size>3000000){loi.push(fl.name+': quá 3 MB');continue;}
     const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(fl);});
@@ -2655,7 +2657,8 @@ async function taiLenTep(ma,files,loai,loId){
       if(k.status===200&&k.body&&k.body.ok){ok++;if(k.body.data&&k.body.data.da_co)loi.push(fl.name+': đã có từ trước');}else loi.push(fl.name+': '+(k.body&&k.body.error||'lỗi '+k.status));}
     catch(e){loi.push(fl.name+': '+loiMang(e));}
   }
-  TP.dang=null;TP.msg={k:loi.length?'err':'ok',t:'Đã tải lên '+ok+' tệp.'+(loi.length?' '+loi.join('; '):'')};await taiTepDs(true);
+  TP.dang=null;TP.msg={ma,k:loi.length?'err':'ok',t:(ok?'Đã tải lên '+ok+' tệp.':'Chưa tải lên được tệp nào.')+(loi.length?' '+loi.join('; '):'')};await taiTepDs(true);
+  if(loi.length&&!ok)alert('Chưa tải lên được: '+loi.join('; '));
 }
 async function taiVeTep(t){
   try{const k=await goi('GET',null,'tep_tai='+t.id);if(k.status!==200||!k.body.noi_dung_b64){alert('Chưa tải được: '+(k.body&&k.body.error||k.status));return;}
@@ -2710,6 +2713,7 @@ function khoiTep(ma){
   bK.onclick=()=>{if(!khac.length){chonFile('.pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx,.doc,.docx,.zip','tai_lieu',null);return;}TP_MO[ma]=TP_MO[ma]==='khac'?null:'khac';ve();};hang.append(bK);
   if(chuaGan.length){const bG=mk('button','tep-o canh'+(TP_MO[ma]==='gan'?' mo':''),'File cắt chưa gắn lô ('+chuaGan.length+')');bG.type='button';bG.onclick=()=>{TP_MO[ma]=TP_MO[ma]==='gan'?null:'gan';ve();};hang.append(bG);}
   w.append(hang1,hang2);
+  if(TP.msg&&TP.msg.ma===ma)w.append(mk('div','msg '+(TP.msg.k||''),TP.msg.t));
   /* phần mở ra khi bấm ô xanh */
   const mo=TP_MO[ma];
   if(mo){const ct=mk('div','tep-mo');
@@ -2738,7 +2742,7 @@ function veKT(body){
   taiPA();taiVai();taiTepDs();
   if(PA.err){body.append(mk('div','msg err',PA.err));return;}
   if(!PA.data){body.append(mk('div','m','Đang đọc hồ sơ kỹ thuật…'));return;}
-  if(TP.msg)body.append(mk('div','msg '+TP.msg.k,TP.msg.t));
+  if(TP.msg&&!TP.msg.ma)body.append(mk('div','msg '+TP.msg.k,TP.msg.t));
   body.append(mk('div','note','Hồ sơ kỹ thuật là đầu vào của phương án cắt: rập, tài liệu, vải chính và phối theo màu áo, định mức g/áo. Định mức dùng để tính nhu cầu vải.'));
   const [wTen,iTen]=o('Tên người thao tác (ghi một lần)','text',S.ten,40);iTen.onchange=()=>{S.ten=iTen.value.replace(/\s+/g,' ').trim();store.set('mk_xuong_ten',S.ten);};body.append(wTen);
   if(KT.msg)body.append(mk('div','msg '+KT.msg.k,KT.msg.t));
