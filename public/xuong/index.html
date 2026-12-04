@@ -205,7 +205,8 @@ tbody tr:hover td{background:#fcfcfd}
 .card.gon .m{font-size:12.5px}
 .owe-nho{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .so-gon{font-size:12.5px;color:#344054;margin-top:6px;font-variant-numeric:tabular-nums}
-.gon{position:relative}.gon>summary{position:relative}.but-sua{position:absolute;top:8px;right:8px;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d0d5dd;background:#fff;color:#475467;font-size:13px;border-radius:6px;cursor:pointer;line-height:1}.but-sua:hover{background:#f2f4f7}
+.gon{position:relative}.gon>summary{position:relative}.top.co-sua{display:flex;align-items:center;gap:6px;justify-content:flex-start}.top.co-sua>.code{margin-right:auto;min-width:0}.top.co-sua>.but-sua{position:static;flex:none}
+.but-sua{position:absolute;top:8px;right:8px;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d0d5dd;background:#fff;color:#475467;font-size:13px;border-radius:6px;cursor:pointer;line-height:1}.but-sua:hover{background:#f2f4f7}
 .muon-nhan{font-size:12px}.link-nho{border:0;background:none;color:#475467;font-size:12.5px;padding:4px 0;cursor:pointer;text-decoration:underline}
 .hop-nen{position:fixed;inset:0;background:rgba(16,24,40,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto}
 .hop-sua{background:#fff;border-radius:14px;max-width:680px;width:100%;padding:16px 18px;box-shadow:0 12px 32px rgba(16,24,40,.25)}.hop-tieu{font-size:17px;font-weight:700}
@@ -1226,7 +1227,7 @@ function theDon(d,p,conTra,gon){
     det.push(khoiChotGhiChu(d,p));
     if(gon&&p.ngayMuonNhan&&sum[0]){const mn=mk('div','m muon-nhan','Muốn nhận: '+day(p.ngayMuonNhan));(sum[0].lastElementChild||sum[0]).append(mn);}
     const c=the('don'+(p.id!=null?p.id:p.ma+'|'+p.soPhieu),sum,det);if(gon)c.classList.add('gon');
-    if(gon&&p.id!=null){const bs=mk('button','but-sua','✎');bs.type='button';bs.title='Sửa đơn';bs.onclick=e=>{e.preventDefault();e.stopPropagation();moSuaDon(d,p);};(c.querySelector('summary')||c).append(bs);}
+    if(gon&&p.id!=null){const bs=mk('button','but-sua','✎');bs.type='button';bs.title='Sửa đơn';bs.onclick=e=>{e.preventDefault();e.stopPropagation();moSuaDon(d,p);};{const sm=c.querySelector('summary')||c,tp=sm.querySelector('.top');(tp||sm).append(bs);if(tp)tp.classList.add('co-sua');}}
     return c;
   }
 }
