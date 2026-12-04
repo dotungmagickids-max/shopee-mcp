@@ -373,6 +373,10 @@ export interface VtpMailDoc {
   reason: string;
   ngay: string;
   first: number;
+  /** Lần cuối phòng Vận hành kiểm trang Viettel Post thấy đơn này (ms). Chỉ có khi đơn được ghi từ lượt kiểm trang. */
+  kiem?: number;
+  /** "trang" = ghi từ lượt kiểm trang Viettel Post; không có = từ báo cáo mail. */
+  nguon?: string;
   id?: string;
   channel?: string;
   kind?: string;
@@ -410,12 +414,14 @@ export async function vtpMailGet(khau: VtpKhau = "hoan"): Promise<{ docs: Record
   return { docs: Object.fromEntries(rows.map((r) => [r.khoa, r.du_lieu])), last: m?.ngay ? { ngay: String(m.ngay), at: Number(m.at) || 0, n: Number(m.n) || 0 } : null };
 }
 
-export async function vtpMailSave(ngay: string, docs: Record<string, VtpMailDoc>, khau: VtpKhau = "hoan"): Promise<void> {
+export async function vtpMailSave(ngay: string, docs: Record<string, VtpMailDoc>, khau: VtpKhau = "hoan", opt: { giuMeta?: boolean } = {}): Promise<void> {
   const scope = VTP_SCOPE[khau];
   if (khau === "hoan") await cacheDrop("hoan");
   const now = new Date().toISOString();
   const rows = Object.entries(docs).map(([khoa, du_lieu]) => ({ pham_vi: scope, khoa, du_lieu, cap_nhat: now }));
   if (rows.length) fail("kho_ghi_chu", (await db().from("kho_ghi_chu").upsert(rows)).error);
+  // Lượt kiểm trang chỉ thêm/cập nhật đơn, không đổi "ngày báo cáo mới nhất" của báo cáo mail.
+  if (opt.giuMeta) return;
   fail("kho_ghi_chu", (await db().from("kho_ghi_chu").upsert({ pham_vi: `${scope}-meta`, khoa: "last", du_lieu: { ngay, at: Date.now(), n: rows.length }, cap_nhat: now })).error);
 }
 

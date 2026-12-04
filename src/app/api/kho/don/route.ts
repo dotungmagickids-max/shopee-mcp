@@ -1,4 +1,4 @@
-import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush } from "@/lib/kho";
+import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush, vtpTrangPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
 import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, dsNhapQuet, duyetChotKiem, ghiNhapQuet, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
@@ -127,6 +127,9 @@ export async function GET(request: Request) {
  *                     đơn khâu hoàn theo mail báo cáo vận hành Viettel Post; không gửi tên, SĐT, địa chỉ khách
  *   action "giaovtp"  { ngay, rows: [{ ma, status, reason }] } → { saved, matched, notFound[] }
  *                     đơn khâu giao có vấn đề theo cùng báo cáo mail; cũng không gửi tên, SĐT, địa chỉ, tiền thu hộ
+ *   action "kiemvtp"  { rows: [{ ma (PKE), status (vấn đề), reason (lý do) }] } → { saved, moi, matched, notFound[] }
+ *                     lượt kiểm trang Viettel Post của Vận hành: thêm/cập nhật từng đơn vào mục giao có vấn đề,
+ *                     không thay danh sách báo cáo mail; tối đa 100 đơn/lần
  *   action "phiendong" { ma_don, phien (số nguyên tăng dần mỗi lần đóng lại), luc, ma_quet: [{ sku, so_luong }], soat?, video?, may?, nguoi? }
  *                     → { ket_qua: "moi" | "dong_lai" | "trung" | "cho_xac_nhan", phien, so_dong }
  *                     ghi phiên đóng và dòng sổ xuất trong một giao dịch (hàm kho_ghi_phien, migration 0046)
@@ -212,6 +215,10 @@ export async function POST(request: Request) {
       if (!validDay(body?.ngay)) return json({ error: "ngay phải có dạng YYYY-MM-DD" }, 400);
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
       return json(await vtpMailPush(body.ngay, body.rows, body.action === "giaovtp" ? "giao" : "hoan"));
+    }
+    if (body?.action === "kiemvtp") {
+      if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
+      return json(await vtpTrangPush(body.rows));
     }
     if (body?.action === "huymark") {
       const ma = String(body?.ma ?? "").trim().toUpperCase();
