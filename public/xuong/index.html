@@ -190,14 +190,14 @@ tbody tr:hover td{background:#fcfcfd}
 .chon-kieu{display:inline-flex;background:#eef1f4;border-radius:10px;padding:3px}
 .chon-kieu button{border:0;background:none;padding:6px 14px;font-size:13.5px;border-radius:8px;color:#475467;min-height:0}
 .chon-kieu button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:var(--bong)}
-.kanban{display:grid;grid-template-columns:repeat(4,minmax(215px,1fr));gap:12px;align-items:start;overflow-x:auto;padding-bottom:6px}
+.kanban{display:grid;grid-template-columns:repeat(5,minmax(215px,1fr));gap:12px;align-items:start;overflow-x:auto;padding-bottom:6px}
 .cot{background:#eef1f4;border-radius:14px;padding:10px;min-height:120px}
 .cot-dau{display:flex;align-items:center;gap:8px;padding:2px 4px 4px}
 .cot-dau b{font-size:14px}
 .cot-dau .dem{background:#fff;border:1px solid var(--line);border-radius:999px;font-size:12px;font-weight:700;padding:0 8px;color:#475467}
 .cot-phu{font-size:12px;color:var(--mut);padding:0 4px 8px}
 .cot-trong{font-size:13px;color:#98a2b3;text-align:center;padding:18px 0}
-.cot-cho_cat{border-top:3px solid #f79009}.cot-da_cat{border-top:3px solid #98a2b3}.cot-dang_tra{border-top:3px solid #2e90fa}.cot-xong{border-top:3px solid var(--accent)}
+.cot-dat_sx{border-top:3px solid #dc6803}.cot-cho_cat{border-top:3px solid #f79009}.cot-da_cat{border-top:3px solid #98a2b3}.cot-dang_tra{border-top:3px solid #2e90fa}.cot-xong{border-top:3px solid var(--accent)}
 .card.gon{margin-bottom:8px}
 .card.gon>summary{padding:10px 12px}
 .card.gon .thumb{width:40px;height:40px;border-radius:8px}
@@ -205,6 +205,8 @@ tbody tr:hover td{background:#fcfcfd}
 .card.gon .m{font-size:12.5px}
 .owe-nho{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .so-gon{font-size:12.5px;color:#344054;margin-top:6px;font-variant-numeric:tabular-nums}
+.ngay-tt{font-size:12.5px;color:#344054;margin-top:2px;font-variant-numeric:tabular-nums}
+.ngay-tt.m{color:#667085}
 .card.gon .bar{height:5px;margin:8px 0 0}
 .card.gon .d{padding:10px 12px;font-size:13.5px}
 .kpi.bam{cursor:pointer}.kpi.bam:hover{border-color:var(--red)}
@@ -346,7 +348,7 @@ tbody tr:hover td{background:#fcfcfd}
 .l-ngay .l-ev{white-space:normal;font-size:13px;padding:5px 8px;margin-top:4px}
 @media(max-width:699px){.l-luoi{display:none}.l-ds{display:block}}
 @media(max-width:899px){
-  .kanban{grid-template-columns:repeat(4,85vw);scroll-snap-type:x mandatory;margin:0 -12px;padding:0 12px 8px;gap:10px}
+  .kanban{grid-template-columns:repeat(5,85vw);scroll-snap-type:x mandatory;margin:0 -12px;padding:0 12px 8px;gap:10px}
   .cot{scroll-snap-align:start}
 }
 /* lưới 2 cột cho danh sách thẻ trên màn rộng */
@@ -799,7 +801,7 @@ function nhanLoTheoPhieu(x){return tenLo(x.lo);}
 const lopNhan=k=>k==='late'?'late':k==='ok'?'ok':k==='warn'?'amber':'m';
 
 /* kiểu xem tab Đơn: bảng kanban theo trạng thái (mặc định) hoặc danh sách */
-const COT_DON=[['cho_cat','Chờ cắt','amber'],['da_cat','Đã cắt','m'],['dang_tra','Đang trả','m'],['xong','Xong','ok']];
+const COT_DON=[['dat_sx','Đơn đặt sản xuất','amber'],['cho_cat','Chờ cắt','amber'],['da_cat','Đã cắt','m'],['dang_tra','Đang trả','m'],['xong','Xong','ok']];
 function veDon(d,body){
   taiGN();
   const kieu=kieuDon();
@@ -819,13 +821,19 @@ function veDon(d,body){
     document.body.classList.remove('luoi');
     if(!dd.length){body.append(mk('div','m',d.don.length?'Không có đơn nào trong tháng này.':'Sổ chưa có phiếu đặt nào.'));return;}
     const kb=mk('div','kanban');
+    /* Cột "Đơn đặt sản xuất" (anh Tùng 04/12/2026): phiếu đã chốt số, chưa có phương án cắt (giai đoạn cho_phuong_an của lệnh sản xuất). */
+    if(!LN.tq&&!LN.busy&&!LN.err)taiLenh('tq').then(()=>{if(S.tab==='don'&&LN.tq)ve();});
+    const choPA=new Set(((LN.tq&&LN.tq.lenh)||[]).filter(x=>x.giai_doan==='cho_phuong_an').map(x=>x.id));
+    const laDatSX=p=>p.trangThai==='cho_cat'&&p.id!=null&&choPA.has(p.id);
     for(const [k,ten,lop] of COT_DON){
-      const ds=dd.filter(p=>p.trangThai===k);
+      const ds=k==='dat_sx'?dd.filter(laDatSX):k==='cho_cat'?dd.filter(p=>p.trangThai==='cho_cat'&&!laDatSX(p)):dd.filter(p=>p.trangThai===k);
       const cot=mk('section','cot cot-'+k),hd=mk('div','cot-dau');
-      const tong=k==='cho_cat'?ds.reduce((a,p)=>a+p.choCat,0):k==='xong'?0:ds.reduce((a,p)=>a+conTraCuaDon(p),0);
+      const tong=k==='dat_sx'?ds.reduce((a,p)=>a+(p.tongDat||0),0):k==='cho_cat'?ds.reduce((a,p)=>a+p.choCat,0):k==='xong'?0:ds.reduce((a,p)=>a+conTraCuaDon(p),0);
       hd.append(mk('b',lop,ten),mk('span','dem',String(ds.length)));
       cot.append(hd);
-      if(tong)cot.append(mk('div','cot-phu',k==='cho_cat'?num(tong)+' cái chờ cắt':num(tong)+' cái còn phải trả'));
+      if(k==='dat_sx'&&ds.length)cot.append(mk('div','cot-phu',ds.length+' phiếu · '+num(tong)+' cái đặt'));
+      else if(k==='dat_sx'&&!LN.tq)cot.append(mk('div','cot-phu',LN.err?'Chưa đọc được giai đoạn lệnh':'Đang đọc giai đoạn lệnh…'));
+      else if(tong&&k!=='dat_sx')cot.append(mk('div','cot-phu',k==='cho_cat'?num(tong)+' cái chờ cắt':num(tong)+' cái còn phải trả'));
       if(!ds.length)cot.append(mk('div','cot-trong','Không có đơn'));
       const an=k==='xong'&&ds.length>3&&!S.open.has('xong-het');
       for(const p of (an?ds.slice(0,3):ds))cot.append(theDon(d,p,conTraCuaDon(p),true));
@@ -1001,6 +1009,27 @@ function khoiChotGhiChu(d,p){
   return w;
 }
 /* một thẻ đơn; gon = thẻ nhỏ trong bảng kanban */
+/* Dòng ngày chuyển trạng thái trên thẻ kanban (anh Tùng 04/12/2026):
+   Đã cắt → "Cắt dd/mm"; Đang trả / Xong → "Cắt dd/mm · trả từ dd/mm (n lần)" và dòng các lần trả "Trả: dd/mm số · …".
+   Ngày cắt lấy ngày cắt sớm nhất các lô; lần trả lấy từ các phiếu xưởng giao của các lô (gộp cùng ngày). */
+function ngayTrangThai(d,p){
+  if(p.trangThai==='cho_cat')return [];
+  const LL=d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo));
+  const theoNgay=new Map();
+  for(const x of LL)for(const v of (x.lanVe||[]))if(v.ngay)theoNgay.set(v.ngay,(theoNgay.get(v.ngay)||0)+(v.giao||0));
+  const lan=[...theoNgay.entries()].sort((a,b)=>a[0]<b[0]?-1:1);
+  const dong1=[p.ngayCat?'Cắt '+day(p.ngayCat):'Chưa ghi ngày cắt'];
+  if(lan.length&&p.trangThai!=='da_cat'){
+    dong1.push(p.trangThai==='xong'?'trả '+day(lan[0][0])+(lan.length>1?' → xong '+day(lan[lan.length-1][0]):''):'trả từ '+day(lan[0][0]));
+    dong1.push(lan.length+' lần');
+  }
+  const out=[mk('div','ngay-tt',dong1.join(' · '))];
+  if(p.trangThai!=='da_cat'&&(lan.length>1||(lan.length&&p.trangThai==='dang_tra'))){
+    const gan=lan.slice(-4);
+    out.push(mk('div','ngay-tt m','Trả: '+(lan.length>4?'… ':'')+gan.map(([n,s])=>day(n)+' '+num(s)).join(' · ')));
+  }
+  return out;
+}
 function theDon(d,p,conTra,gon){
   {
     const top=mk('div','top');
@@ -1019,9 +1048,11 @@ function theDon(d,p,conTra,gon){
       if(conTra>0)t1.append(mk('span','owe-nho',num(conTra)));
       const pdh=dongPdh(p);
       const phu=mk('div','m',[pdh,p.ngayDat?'đặt '+day(p.ngayDat,true):'',p.choCat>0&&p.duKienCat?'dự kiến cắt '+day(p.duKienCat,true):''].filter(Boolean).join(' · ')||'Lô cũ, chưa có phiếu đặt');
+      /* ngày chuyển trạng thái (anh Tùng 04/12/2026): cắt ngày nào, trả từ ngày nào, các lần trả */
+      const ngTT=ngayTrangThai(d,p);
       const so=mk('div','so-gon',[oDat[0]==='—'?'':oDat[0]+' đặt',p.daCat?num(p.daCat)+' cắt':'',p.daGiao?num(p.daGiao)+' trả':'',p.khoDem?num(p.khoDem)+' kho đếm':''].filter(Boolean).join(' · '));
       const bar=mk('div','bar'),i=document.createElement('i');i.style.width=(p.daCat>0?Math.min(100,Math.round(p.daGiao*100/p.daCat)):0)+'%';bar.append(i);
-      sum=[dauThe(p.ma,[t1,phu]),so];if(p.daCat>0)sum.push(bar);
+      sum=[dauThe(p.ma,[t1,phu,...ngTT]),so];if(p.daCat>0)sum.push(bar);
     }else sum=[dauThe(p.ma,[top,top2]),o4([oDat,[num(p.daCat),'đã cắt'],[num(p.daGiao),'xưởng đã trả'],[num(p.khoDem),'kho đã đếm']])];
     const det=[];
     const moc=[];
