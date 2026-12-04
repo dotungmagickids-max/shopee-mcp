@@ -560,7 +560,8 @@ export function registerSanXuatTools(server: McpServer, ctx: ApiKeyContext): voi
       title: "Sản xuất: đã thanh toán tiền xưởng",
       description:
         "Mark a production order (phiếu đặt) as paid to the factory (ngay = payment date) or clear it back to 'công nợ' (ngay = null). " +
-        "Only when the owner or Finance confirmed the payment; record who confirmed in nguoi and the evidence in nguon.",
+        "ONLY the Finance room (Tài chính, Uyển Như) calls this (owner decided 04/12/2026); other rooms only read the label. " +
+        "Record who confirmed in nguoi and the evidence in nguon.",
       inputSchema: {
         phieu_dat_id: z.coerce.number().int().positive(),
         ngay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().describe("Ngày thanh toán YYYY-MM-DD; null = bỏ, về công nợ"),

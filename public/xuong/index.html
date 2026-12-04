@@ -207,9 +207,10 @@ tbody tr:hover td{background:#fcfcfd}
 .so-gon{font-size:12.5px;color:#344054;margin-top:6px;font-variant-numeric:tabular-nums}
 .ngay-tt{font-size:12.5px;color:#344054;margin-top:2px;font-variant-numeric:tabular-nums}
 .ngay-tt.m{color:#667085}
-.ck{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.ck-b{font-size:11.5px;padding:1px 6px;border-radius:6px;white-space:nowrap}
-.ck-x{background:#ecfdf3;color:#067647}.ck-c{background:#f2f4f7;color:#475467}.ck-k{background:#fff;color:#98a2b3;border:1px dashed #d0d5dd}
-.tt{font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;margin-left:6px;white-space:nowrap}.tt-no{background:#fef3f2;color:#b42318}.tt-da{background:#ecfdf3;color:#067647}
+.cklist{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px}.ck-b{font-size:10.5px;padding:3px 1px;border-radius:6px;white-space:nowrap;text-align:center;overflow:hidden;text-overflow:clip;min-width:0}
+.ck-x{background:#d1fadf;color:#067647;font-weight:600}.ck-c{background:#f2f4f7;color:#475467}.ck-k{background:#fff;color:#98a2b3;border:1px dashed #d0d5dd;text-decoration:line-through}
+.so-phai{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}.tre-do{color:#b42318;font-weight:600;font-size:12.5px}
+.tt{font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;margin-left:6px;white-space:nowrap}.tt-no{background:#fef0c7;color:#93370d}.tt-da{background:#ecfdf3;color:#067647}
 .card.gon .bar{height:5px;margin:8px 0 0}
 .card.gon .d{padding:10px 12px;font-size:13.5px}
 .kpi.bam{cursor:pointer}.kpi.bam:hover{border-color:var(--red)}
@@ -825,16 +826,16 @@ const COT_DON=[['dat_sx','Đặt sản xuất','amber'],['san_xuat','Sản xuấ
 function checklist(p){
   const l=lenhCua(p);if(!l)return null;
   const b=l.buoc||{},kl=l.khong_lam||[];
-  const buoc=[['Có vải',[b.vai_ve],false],['Cắt',[b.cat||p.ngayCat],false]];
+  const buoc=[['Vải',[b.vai_ve],false],['Cắt',[b.cat||p.ngayCat],false]];
   const it=['in','theu'].filter(x=>!kl.includes(x));
   buoc.push(['In/thêu',it.map(x=>b[x]),!it.length]);
   buoc.push(['Giặt',[b.giat],kl.includes('giat')]);
   buoc.push(['May',[b.may],false]);
-  const w=mk('div','ck');
+  const w=mk('div','cklist');
   for(const [ten,ngay,khong] of buoc){
     const xong=!khong&&ngay.length&&ngay.every(Boolean);
     const n=xong?ngay.filter(Boolean).sort().pop():null;
-    w.append(mk('span','ck-b '+(khong?'ck-k':xong?'ck-x':'ck-c'),(khong?'– ':xong?'✓ ':'○ ')+ten+(khong?' (không làm)':n?' '+day(n):'')));
+    {const o=mk('span','ck-b '+(khong?'ck-k':xong?'ck-x':'ck-c'),ten);o.title=khong?ten+': không làm':xong?ten+' xong '+day(n):ten+': chưa xong';w.append(o);}
   }
   return w;
 }
@@ -862,14 +863,15 @@ function veDon(d,body){
     for(const [k,ten,lop] of COT_DON){
       const ds=dd.filter(p=>cotCua(p)===k);
       const cot=mk('section','cot cot-'+k),hd=mk('div','cot-dau');
-      const tong=k==='dat_sx'||k==='san_xuat'?ds.reduce((a,p)=>a+(p.tongDat||p.daCat||0),0):k==='dang_tra'?ds.reduce((a,p)=>a+conTraCuaDon(p),0):0;
+      const tong=k==='dat_sx'?ds.reduce((a,p)=>a+(p.tongDat||0),0):k==='san_xuat'?ds.reduce((a,p)=>a+(p.daCat||p.tongDat||0),0):k==='dang_tra'?ds.reduce((a,p)=>a+conTraCuaDon(p),0):0;
+      const soLo=ds.reduce((a,p)=>a+Math.max(1,p.los.length),0);
       hd.append(mk('b',lop,ten),mk('span','dem',String(ds.length)));
       cot.append(hd);
       if(!LN.tq&&(k==='dat_sx'||k==='san_xuat'))cot.append(mk('div','cot-phu',LN.err?'Chưa đọc được giai đoạn lệnh':'Đang đọc giai đoạn lệnh…'));
-      else if(k==='dat_sx'&&ds.length)cot.append(mk('div','cot-phu',ds.length+' phiếu · '+num(tong)+' cái đặt'));
-      else if(k==='san_xuat'&&ds.length)cot.append(mk('div','cot-phu',ds.length+' phiếu · '+num(tong)+' cái'));
-      else if(k==='dang_tra'&&tong)cot.append(mk('div','cot-phu',num(tong)+' cái còn phải trả'));
-      else if(k==='xong'&&ds.length){const no=ds.filter(p=>!(lenhCua(p)||{}).thanh_toan).length;cot.append(mk('div','cot-phu',no+' công nợ · '+(ds.length-no)+' đã thanh toán'));}
+      else if(k==='dat_sx'&&ds.length)cot.append(mk('div','cot-phu',ds.length+' phiếu · '+num(tong)+' cái'));
+      else if(k==='san_xuat'&&ds.length)cot.append(mk('div','cot-phu',soLo+' lô · '+num(tong)+' cái'));
+      else if(k==='dang_tra'&&ds.length)cot.append(mk('div','cot-phu',soLo+' lô · '+num(tong)+' cái còn nợ'));
+      else if(k==='xong'&&ds.length){const no=ds.filter(p=>!(lenhCua(p)||{}).thanh_toan).length;cot.append(mk('div','cot-phu',soLo+' lô · '+no+' công nợ'));}
       if(!ds.length)cot.append(mk('div','cot-trong','Không có đơn'));
       const an=k==='xong'&&ds.length>3&&!S.open.has('xong-het');
       for(const p of (an?ds.slice(0,3):ds))cot.append(theDon(d,p,conTraCuaDon(p),true));
@@ -1088,9 +1090,26 @@ function theDon(d,p,conTra,gon){
       const ngTT=ngayTrangThai(d,p);
       const so=mk('div','so-gon',[oDat[0]==='—'?'':oDat[0]+' đặt',p.daCat?num(p.daCat)+' cắt':'',p.daGiao?num(p.daGiao)+' trả':'',p.khoDem?num(p.khoDem)+' kho đếm':''].filter(Boolean).join(' · '));
       const bar=mk('div','bar'),i=document.createElement('i');i.style.width=(p.daCat>0?Math.min(100,Math.round(p.daGiao*100/p.daCat)):0)+'%';bar.append(i);
-      const cot=cotCua(p),ck=cot==='san_xuat'?checklist(p):null;
-      if(cot==='xong'){const tt=(lenhCua(p)||{}).thanh_toan;t1.append(mk('span','tt '+(tt?'tt-da':'tt-no'),tt?'Đã thanh toán'+(tt.ngay?' '+day(tt.ngay):''):'Công nợ'));}
-      sum=[dauThe(p.ma,[t1,phu,...ngTT]),so];if(ck)sum.push(ck);if(p.daCat>0)sum.push(bar);
+      const cot=cotCua(p);
+      /* thẻ theo cột (demo anh duyệt 04/12/2026 "Duyệt, làm thật") */
+      if(cot==='san_xuat'){
+        const a=mk('div','top');a.append(mk('span','code',p.ma+' · '+nhanDon(p)));if(p.daCat)a.append(mk('span','so-phai',num(p.daCat)));
+        const nc=p.ngayCat||((lenhCua(p)||{}).buoc||{}).cat;const b=mk('div','m',[nc?'Cắt '+day(nc):'Chưa cắt',p.tongDat!=null?'đặt '+num(p.tongDat):''].filter(Boolean).join(' · '));
+        const ck=checklist(p);sum=[dauThe(p.ma,[a,b])];if(ck)sum.push(ck);
+      }else if(cot==='dang_tra'){
+        const a=mk('div','top');a.append(mk('span','code',p.ma+' · '+nhanDon(p)));if(conTra>0)a.append(mk('span','owe-nho',num(conTra)));
+        const L=d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo)&&x.trangThai!=='dong');
+        const hen=L.map(x=>x.henTra).filter(Boolean).sort()[0],tre=Math.max(0,...L.map(x=>(x.conTra!=null?x.conTra:x.conNo)>0?x.ngayTre||0:0));
+        const b=mk('div',tre>0?'tre-do':'m',hen?'Hẹn trả '+day(hen)+(tre>0?' · trễ '+tre+' ngày':''):'Chưa có ngày hẹn trả');
+        const c=mk('div','m','Đã về '+num(p.daGiao)+'/'+num(p.daCat));
+        sum=[dauThe(p.ma,[a,b,c]),bar];
+      }else if(cot==='xong'){
+        const tt=(lenhCua(p)||{}).thanh_toan;
+        const a=mk('div','top');a.append(mk('span','code',p.ma+' · '+nhanDon(p)),mk('span','tt '+(tt?'tt-da':'tt-no'),tt?'Đã thanh toán'+(tt.ngay?' '+day(tt.ngay):''):'Công nợ'));
+        const ve=[];for(const x of d.los.filter(x=>x.ma===p.ma&&p.los.includes(x.lo)))for(const v of (x.lanVe||[]))if(v.ngay)ve.push(String(v.ngay).slice(0,10));
+        const xong=ve.sort().pop();
+        sum=[dauThe(p.ma,[a,mk('div','m',[xong?'Xong '+day(xong):'Xong',p.khoDem?'kho '+num(p.khoDem):''].filter(Boolean).join(' · '))])];
+      }else{sum=[dauThe(p.ma,[t1,phu,...ngTT]),so];if(p.daCat>0)sum.push(bar);}
     }else sum=[dauThe(p.ma,[top,top2]),o4([oDat,[num(p.daCat),'đã cắt'],[num(p.daGiao),'xưởng đã trả'],[num(p.khoDem),'kho đã đếm']])];
     const det=[];
     const moc=[];
