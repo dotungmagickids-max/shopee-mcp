@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { banGhi, so } from "./zod-nhan";
+import { banGhi, nhanThamSoDangChu, so } from "./zod-nhan";
 import type { ApiKeyContext } from "./api-keys";
 import { catalog } from "./catalog.generated";
 import type { CatalogEntry, CatalogParam } from "./catalog-types";
@@ -140,6 +140,8 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
       ].join("\n"),
     }
   );
+  // Phiên giữ bản mô tả công cụ rỗng gửi mọi giá trị dạng chữ: nhận cả dạng đó cho mọi công cụ (Hải 04/12).
+  nhanThamSoDangChu(server);
 
   const canWrite = ctx.access === "read_write";
   const shopIdArg = so()

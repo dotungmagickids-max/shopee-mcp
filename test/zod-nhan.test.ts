@@ -33,3 +33,32 @@ test("mô tả gửi client giữ kiểu integer/boolean/object", () => {
   assert.equal(j.properties.by_day.type, "boolean");
   assert.equal(j.properties.params.type, "object");
 });
+
+import { deTinhShape, nhanThamSoDangChu } from "../src/lib/zod-nhan";
+
+test("deTinhShape: mảng, số, true/false dạng chữ (lỗi mk_kho_ghi_doi 04/12)", () => {
+  const shape = deTinhShape({
+    ma_don: z.string().min(4),
+    doi: z.array(z.object({ tu: z.string(), sang: z.string(), so_luong: z.number().int().default(1) })),
+    xem: z.boolean().default(false),
+    so: z.number().int().optional(),
+  }) as Record<string, z.ZodType>;
+  const sh = z.object(shape);
+  const r = sh.parse({ ma_don: "261126AVT1J5UK", doi: '[{"tu":"A1","sang":"B1"}]', xem: "true", so: "3" });
+  assert.deepEqual(r, { ma_don: "261126AVT1J5UK", doi: [{ tu: "A1", sang: "B1", so_luong: 1 }], xem: true, so: 3 });
+  // chuỗi số mà kiểu gốc là chuỗi thì giữ nguyên chuỗi
+  assert.equal(sh.parse({ ma_don: "12345", doi: [] }).ma_don, "12345");
+  assert.throws(() => sh.parse({ ma_don: "261126AVT1J5UK", doi: "khong phai json" }));
+  const j = z.toJSONSchema(sh, { io: "input" }) as any;
+  assert.equal(j.properties.doi.type, "array");
+  assert.deepEqual(j.required, ["ma_don", "doi"]);
+});
+
+test("nhanThamSoDangChu bọc inputSchema của mọi công cụ đăng ký", () => {
+  const seen: any[] = [];
+  const server = nhanThamSoDangChu({ registerTool: (name: string, def: any, _cb?: unknown) => seen.push([name, def]) });
+  server.registerTool("x", { inputSchema: { n: z.number() } }, () => null);
+  server.registerTool("y", { description: "không có tham số" }, () => null);
+  assert.equal((z.object(seen[0][1].inputSchema) as any).parse({ n: "7" }).n, 7);
+  assert.equal(seen[1][1].inputSchema, undefined);
+});
