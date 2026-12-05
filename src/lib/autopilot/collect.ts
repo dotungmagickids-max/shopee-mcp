@@ -1,5 +1,6 @@
 import { allRows, db } from "../supabase";
 import { callShopee, chunk } from "./shopee-call";
+import { ghiLichSu } from "./tran-camp";
 import { addDays, apiDate, fromApiDate, vnDate, vnDayStartUnix } from "./time";
 
 const ACTIVE = ["ongoing", "paused", "scheduled"];
@@ -78,6 +79,9 @@ export async function refreshCampaigns(shopId: number, maxAgeMinutes = 55): Prom
       campaign_status: r.campaign_status,
       campaign_budget: r.campaign_budget,
       roas_target: r.roas_target,
+      // Lệnh của tool đã cập nhật bản sao ngay khi chạy, nên lần quét còn thấy khác = đổi từ ngoài tool
+      // (Shopee tự đổi như "Đẩy nhanh", hoặc người sửa trên Kênh Người bán).
+      nguon: knownMap.has(r.campaign_id as number) ? "ngoai" : null,
     }));
 
   for (const batch of chunk(rows, 500)) {
@@ -88,9 +92,7 @@ export async function refreshCampaigns(shopId: number, maxAgeMinutes = 55): Prom
   if (rows.length === 0 && known?.length) {
     await db().from("ads_campaigns").update({ updated_at: now }).eq("shop_id", shopId).eq("campaign_id", known[0].campaign_id);
   }
-  for (const batch of chunk(history, 500)) {
-    await db().from("ads_campaign_history").insert(batch);
-  }
+  for (const batch of chunk(history, 500)) await ghiLichSu(batch);
   return { refreshed: true, active: rows.filter((r) => ACTIVE.includes(String(r.campaign_status))).length };
 }
 

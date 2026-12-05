@@ -7,6 +7,7 @@ import { shopName } from "./config";
 import { automationBlocked, editsLimit, isPeakDay, loadSettings, SALE_TIER_VI, saleTier, type ShopSettings } from "./settings";
 import { vnd } from "./telegram";
 import { addDays, vnDate, vnDayStartUnix, vnHour } from "./time";
+import { TRAN_SOURCE, tranCua } from "./tran-camp";
 
 const n = (v: unknown) => Number(v ?? 0) || 0;
 const MAX_PROPOSALS_PER_RUN = 15;
@@ -22,6 +23,7 @@ interface Camp {
   restore_budget: number | null;
   econ: Econ | null;
   scale_block?: string | null; // lý do lần quét trước không tăng ngân sách dù đã chạm ngân sách
+  budget_max?: number | null; // trần riêng anh chốt (migration 0049)
 }
 
 /** Mô tả ngưỡng ROAS dùng trong lý do đề xuất. */
@@ -274,7 +276,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
     );
   }
 
-  const candidates: (ProposalInput & { priority: number; fast?: boolean })[] = [];
+  const candidates: (ProposalInput & { priority: number; fast?: boolean; tran?: boolean })[] = [];
   const stuck = new Map<number, string>(); // chiến dịch chạm ngân sách mà không tăng → lý do
   for (const c of camps) {
     const rows = byCamp.get(c.campaign_id) ?? [];
@@ -287,6 +289,34 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
     const days = history.get(c.campaign_id) ?? [];
     const normalDaily = normalDailySpend(s, days);
     const startBudget = startBudgetFor(s, normalDaily);
+    const tran = tranCua(c as unknown as Record<string, unknown>);
+
+    // Trần anh chốt: ngân sách trên Shopee đang vượt (Shopee "Đẩy nhanh" tự tăng, người sửa tay…) → hạ về trần, tự chạy.
+    if (tran && c.campaign_budget > tran) {
+      const { data: last } = await db()
+        .from("ads_campaign_history")
+        .select("*")
+        .eq("shop_id", shopId)
+        .eq("campaign_id", c.campaign_id)
+        .order("observed_at", { ascending: false })
+        .limit(1);
+      const ngoai = last?.[0]?.nguon === "ngoai";
+      candidates.push({
+        priority: -1,
+        tran: true,
+        shop_id: shopId,
+        campaign_id: c.campaign_id,
+        action: "change_budget",
+        before: { budget: c.campaign_budget },
+        after: { budget: tran, tran: true },
+        reason: `Ngân sách trên Shopee ${vnd(c.campaign_budget)} vượt trần anh chốt ${vnd(tran)}${
+          ngoai ? " (đổi từ ngoài Autopilot: Shopee tự tăng như Đẩy nhanh, hoặc sửa tay trên Kênh Người bán)" : ""
+        }: hạ về trần`,
+        source: TRAN_SOURCE,
+      });
+      continue;
+    }
+    const atCap = tran != null && c.campaign_budget >= tran;
 
     // Đang bị siết: chỉ xét nới lại khi sang khung giờ tốt kế tiếp (mỗi ngày nới 1 lần).
     if (c.throttled_at) {
@@ -344,6 +374,11 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
       const econ = c.econ?.margin ? c.econ : shopEcon;
       const ownPct = econ && gmv > 0 ? (100 * (gmv * econ.margin - exp * (1 + p.ad_fee_pct / 100))) / (gmv * (1 - econ.cancel_rate) * (1 - econ.return_rate)) : null;
       const blocked = roasOk ? floorBlock(c.econ?.class, portfolio.pct, ownPct, portfolio.share, p) : null;
+      if ((nearFull || burning) && roasOk && !blocked && atCap) {
+        // Đủ điều kiện tăng nhưng đã tới trần anh chốt: không tăng, ghi lý do lên dashboard.
+        stuck.set(c.campaign_id, `đã tới trần anh chốt ${vnd(tran!)} (ROAS hôm nay ${roas.toFixed(1)}): muốn tăng thì nâng trần trên trang Chiến dịch`);
+        continue;
+      }
       if ((nearFull || burning) && roasOk && !blocked) {
         const fast = burning || exhausted;
         const step = Math.max(p.scale_min_step, (c.campaign_budget * stepPct) / 100);
@@ -425,18 +460,39 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
     if (made >= MAX_PROPOSALS_PER_RUN) break;
     const fast = !!cand.fast;
     const cid = Number(cand.campaign_id);
+    if (cand.tran) {
+      // Hạ về trần: bỏ qua thời gian nghỉ và giới hạn số lần chỉnh; chỉ tránh lặp khi lệnh trước chưa cập nhật bản sao (dry-run).
+      if (await tranGanDay(shopId, cid)) continue;
+      const { priority: _p, fast: _f, tran: _t, ...input } = cand;
+      await propose(input, p.proposal_ttl_minutes, s);
+      made++;
+      continue;
+    }
     if (await recentlyTouched(shopId, cid, fast ? Math.min(cooldown, p.fast_cooldown_minutes) : cooldown)) continue;
     const maxEdits = fast ? Math.max(editsLimit(s, today), p.fast_max_edits_per_day) : editsLimit(s, today);
     if ((await editsToday(shopId, cid)) >= maxEdits) {
       if (cand.source === "rule:scale_up") stuck.set(cid, `đã chỉnh ${maxEdits} lần hôm nay (giới hạn số lần chỉnh/ngày)`);
       continue;
     }
-    const { priority: _p, fast: _f, ...input } = cand;
+    const { priority: _p, fast: _f, tran: _t, ...input } = cand;
     await propose(input, p.proposal_ttl_minutes, s);
     made++;
   }
   await reportStuck(s, camps, stuck, byCamp);
   return { proposals: made, stuck: stuck.size };
+}
+
+/** Đã có lệnh hạ về trần cho chiến dịch trong 30 phút qua (tránh lặp khi dry-run hoặc Shopee chưa cập nhật). */
+async function tranGanDay(shopId: number, campaignId: number): Promise<boolean> {
+  const { data } = await db()
+    .from("autopilot_actions")
+    .select("id")
+    .eq("shop_id", shopId)
+    .eq("campaign_id", campaignId)
+    .eq("source", TRAN_SOURCE)
+    .gte("created_at", new Date(Date.now() - 30 * 60_000).toISOString())
+    .limit(1);
+  return !!data?.length;
 }
 
 /**
