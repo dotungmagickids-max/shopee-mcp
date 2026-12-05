@@ -21,7 +21,7 @@ const PARTS = ["ads", "orders", "escrow", "costs", "roas", "steps"] as const;
 /**
  * Job do Supabase pg_cron gọi (xem supabase/cron.sql):
  *   POST /api/jobs/collect                              mỗi 15 phút (thu số liệu + luật trong ngày)
- *   POST /api/jobs/collect?fast=1                       mỗi 5 phút cả ngày, 2 phút lúc 0h (chỉ số giờ chiến dịch + luật)
+ *   POST /api/jobs/collect?fast=1                       mỗi 5 phút 7h–1h VN (bỏ 1h–7h từ 05/12, migration 0050), 2 phút lúc 0h (chỉ số giờ chiến dịch + luật)
  *   POST /api/jobs/reset                                00:00 (reset ngân sách, bật lại chiến dịch tool dừng)
  *   POST /api/jobs/daily?part=ads|orders|escrow|costs|roas  01:00 / 01:05 / 01:10 / 01:15 / 01:20
  *   POST /api/jobs/daily?part=steps                     01:30 (thử bậc lãi: cải tiến liên tục)
