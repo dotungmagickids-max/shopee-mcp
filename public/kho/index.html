@@ -551,8 +551,8 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   </div>
   <div class="hint" id="giaoInfo" style="margin:8px 0;white-space:normal"></div>
   <div class="cards" id="giaoCards"></div>
-  <div id="giaoTong" class="gtong"></div>
   <div id="giaoBody"></div>
+  <div id="giaoTong" class="gtong" style="margin-top:16px"></div>
 </section>
 <section id="vNhap" class="card view" hidden>
   <h2>Nhập hàng hoàn vào kho</h2>
@@ -3195,7 +3195,9 @@ async function hoanLoad(){
 const GIAO={rows:[],marks:{},ngay:null,at:0,err:'',busy:false};
 const GIAO_KQ=[['','Chưa ghi kết quả'],['phat-lai','Khách nhận, phát lại'],['cho-hoan','Khách không nhận, cho hoàn'],['sua-thong-tin','Đã sửa thông tin giao'],['chua-lien-lac','Gọi chưa được khách']];
 /* gộp lý do: bỏ giờ hẹn, lời bưu tá ghi thêm, tiền tố "Khách từ chối nhận" để cùng một lý do về một dòng */
-const giaoNhom=t=>{t=String(t||'').replace(/\([^)]*\)/g,'').replace(/,?\s*["“][^"”]*["”]/g,'').replace(/^(Khách từ chối nhận|Phát thất bại nhiều lần)\s*[–:-]\s*/i,'').replace(/:.*$/,'').trim();return t?t[0].toUpperCase()+t.slice(1).toLowerCase():'Không ghi lý do';};
+const GIAO_NHOM=[[/sai thông tin|sđt|số điện thoại|sai địa chỉ/i,'Sai thông tin đơn (SĐT, địa chỉ)'],[/không liên lạc|không nghe|thuê bao|gọi không được/i,'Không liên lạc được khách'],[/hẹn phát lại|hẹn giao|hẹn lại/i,'Khách hẹn phát lại'],[/không hài lòng|không ưng|ko ưng/i,'Không hài lòng sản phẩm'],[/không có nhu cầu|từ chối|không nhận|ko nhận|hủy/i,'Khách từ chối, không nhận'],[/chuyển hoàn|yêu cầu hoàn/i,'Shop / người gửi yêu cầu hoàn'],[/chưa lấy|lấy hàng/i,'Viettel chưa lấy được hàng'],[/thiếu tuyến|phát chậm|bưu cục|chuyển tiếp/i,'Bưu cục chậm, chuyển tiếp']];
+const giaoNhom=t=>{for(const [re,ten] of GIAO_NHOM)if(re.test(String(t||'')))return ten;return giaoNhomCu(t);};   /* anh Tùng 05/12/2026: gom gọn lý do */
+const giaoNhomCu=t=>{t=String(t||'').replace(/\([^)]*\)/g,'').replace(/,?\s*["“][^"”]*["”]/g,'').replace(/^(Khách từ chối nhận|Phát thất bại nhiều lần)\s*[–:-]\s*/i,'').replace(/:.*$/,'').trim();return t?t[0].toUpperCase()+t.slice(1).toLowerCase():'Không ghi lý do';};
 const giaoPct=(a,b)=>b?Math.round(a*100/b)+'%':'';
 /* Tổng kết đơn cứu được: đơn đã rời danh sách có vấn đề mà không sang hoàn là đơn giao được (cứu được) */
 function giaoTong(){
@@ -3209,16 +3211,17 @@ function giaoTong(){
   sel.value=ky;sel.onchange=()=>{GIAO.ky=+sel.value;giaoTong();};h.append(sel);box.append(h);
   if(!roi.length){box.append(mk('p','hint','Chưa có đơn nào rời danh sách trong '+ky+' ngày. Số tổng kết có từ báo cáo ngày kế tiếp: đơn rời danh sách mà không sang hoàn được tính là cứu được.'));return;}
   const big=mk('p','big');big.append(mk('b','',cuu.length+' / '+roi.length+' đơn cứu được ('+giaoPct(cuu.length,roi.length)+')'),document.createTextNode('  ·  '+(roi.length-cuu.length)+' đơn hoàn  ·  còn '+mo.length+' đơn đang có vấn đề'));box.append(big);
+  const det=mk('details');det.append(mk('summary','','Xem tổng kết theo lý do, theo kết quả'));box.append(det);
   const bang=(ten,key)=>{
     const m=new Map();for(const r of roi){const k=key(r);const v=m.get(k)||[0,0];v[0]++;if(r.kq==='giao')v[1]++;m.set(k,v);}
     const w=mk('div','wrap'),t=mk('table','t'),hd=mk('tr');for(const c of [ten,'Đã rời','Cứu được','Hoàn','Tỉ lệ cứu']){const th=mk('th',c===ten?'':'num',c);hd.append(th);}
     const th=mk('thead');th.append(hd);const tb=mk('tbody');
     for(const [k,v] of [...m.entries()].sort((a,b)=>b[1][0]-a[1][0])){const tr=mk('tr');tr.append(mk('td','',k),mk('td','num',v[0]),mk('td','num',v[1]),mk('td','num',v[0]-v[1]),mk('td','num',giaoPct(v[1],v[0])));tb.append(tr);}
-    t.append(th,tb);w.append(t);box.append(w);
+    t.append(th,tb);w.append(t);det.append(w);
   };
   bang('Theo lý do',r=>giaoNhom(r.reason));
   bang('Theo kết quả đã ghi',r=>(GIAO_KQ.find(k=>k[0]===((GIAO.marks[r.ma]||{}).state||''))||GIAO_KQ[0])[1]);
-  box.append(mk('p','hint','Cứu được = đơn từng có vấn đề, nay đã rời danh sách và không nằm trong danh sách hoàn của Viettel Post. Hoàn = đã chuyển sang danh sách hoàn.'));
+  det.append(mk('p','hint','Cứu được = đơn từng có vấn đề, nay đã rời danh sách và không nằm trong danh sách hoàn của Viettel Post. Hoàn = đã chuyển sang danh sách hoàn.'));
 }
 const GIAO_HAN=2;   /* anh Tùng 01/12/2026: đơn Viettel giao có vấn đề phải xử lý xong (rời danh sách) trong 2 ngày */
 const giaoDays=r=>r.since?Math.max(0,Math.floor((Date.now()-r.since)/86400000)):0;
