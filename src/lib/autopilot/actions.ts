@@ -1,6 +1,6 @@
 import { db } from "../supabase";
 import { isDryRun, shopName } from "./config";
-import { automationBlocked, autoRunnable, dailyCap, editsLimit, increaseLimit, loadSettings, SALE_TIER_VI, saleTier, type ShopSettings } from "./settings";
+import { automationBlocked, autoRunnable, dailyCap, editsLimit, increaseLimit, loadSettings, SALE_TIER_VI, saleTier, sanRoas, type ShopSettings } from "./settings";
 import { callShopee, ShopeeCallError } from "./shopee-call";
 import { CLASS_VI, type ProductClass } from "./classes";
 import { setProductClass } from "./profit";
@@ -422,6 +422,11 @@ export async function execute(row: ActionRow): Promise<{ status: string; halted?
     const wanted = Number(row.after?.roas_target);
     if (before > 0 && Math.abs(wanted - before) / before > 0.1501) {
       return { status: await finish(row, "skipped", "Đổi ROAS mục tiêu quá 15%") };
+    }
+    // Chốt chặn cuối: mọi lệnh hạ ROAS (đề xuất, bậc lãi, bấm tay) không được xuống dưới sàn anh duyệt cho chiến dịch.
+    const san = sanRoas(row.campaign_id);
+    if (san != null && wanted < san && wanted < before) {
+      return { status: await finish(row, "skipped", `ROAS ${wanted} dưới sàn ${san} anh chốt cho chiến dịch này`) };
     }
     params.roas_target = Math.round(wanted * 10) / 10;
   } else if (!["pause", "resume"].includes(row.action)) {

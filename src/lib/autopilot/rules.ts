@@ -4,7 +4,7 @@ import { ruleTarget, type Econ } from "./profit";
 import { floorBlock, mixBoost, scaleStyle, scaleTargetFor, type ProductClass } from "./classes";
 import { esc, sendAlertOnce } from "./telegram";
 import { shopName } from "./config";
-import { automationBlocked, editsLimit, isPeakDay, loadSettings, SALE_TIER_VI, saleTier, type ShopSettings } from "./settings";
+import { automationBlocked, editsLimit, isPeakDay, loadSettings, SALE_TIER_VI, saleTier, sanRoas, type ShopSettings } from "./settings";
 import { vnd } from "./telegram";
 import { addDays, vnDate, vnDayStartUnix, vnHour } from "./time";
 
@@ -681,6 +681,17 @@ export async function proposeRoasTargets(shopId: number) {
       // Vượt mục tiêu và còn dư ngân sách: hạ nhẹ để mở rộng.
       next = target * (1 - Math.min(maxChange, 0.1));
       why = `ROAS 7 ngày ${week.toFixed(1)}, 3 ngày ${recent.toFixed(1)} > ${Math.round(p.roas_high_ratio * 100)}% mục tiêu, còn dư ngân sách`;
+    }
+    // Sàn ROAS riêng chiến dịch (anh duyệt): không hạ dưới sàn; đang dưới sàn thì nâng dần lên sàn.
+    const san = sanRoas(c.campaign_id);
+    if (san != null) {
+      if (next != null && next < san) {
+        next = san;
+        why = `${why}; giữ sàn ROAS ${san} anh chốt`;
+      } else if (next == null && target < san) {
+        next = Math.min(san, target * (1 + maxChange));
+        why = `Đang dưới sàn ROAS ${san} anh chốt cho chiến dịch này`;
+      }
     }
     if (next == null) continue;
     next = Math.round(next * 10) / 10;

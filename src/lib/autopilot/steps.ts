@@ -4,7 +4,7 @@ import { levelTarget, profitTarget, stepsClass, type ProductClass } from "./clas
 import { behindRevenue, daysBetween, monthPace } from "./goals";
 import type { Econ } from "./profit";
 import { INVALID_STATUSES, ordersBetween } from "./report";
-import { automationBlocked, isPeakDay, loadSettings, saleTier, type RuleParams, type ShopSettings } from "./settings";
+import { automationBlocked, isPeakDay, loadSettings, saleTier, sanRoas, type RuleParams, type ShopSettings } from "./settings";
 import { esc, vnd } from "./telegram";
 import { addDays, vnDate, vnDayStartUnix } from "./time";
 
@@ -229,7 +229,8 @@ export async function runProfitSteps(shopId: number) {
     c.level = level;
     if (t.target && c.roas_target) {
       const max = p.roas_max_change_pct / 100;
-      const next = r1(Math.min(c.roas_target * (1 + max), Math.max(c.roas_target * (1 - max), t.target)));
+      const san = sanRoas(c.campaign_id);
+      const next = r1(Math.max(san ?? 0, Math.min(c.roas_target * (1 + max), Math.max(c.roas_target * (1 - max), t.target))));
       if (next !== c.roas_target) {
         roasItems.push({ campaign_id: c.campaign_id, action: "change_roas_target", before: { roas_target: c.roas_target }, after: { roas_target: next, why } });
       }
