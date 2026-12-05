@@ -715,6 +715,70 @@ describe("rules and actions", () => {
     assert.equal((await rules.evaluateIntraday(111)).proposals, 0);
   });
 
+  it("never scales past the per-campaign cap and says why", async () => {
+    process.env.AUTOPILOT_DRY_RUN = "false";
+    tables.autopilot_settings[0].rule_params = { auto_scale_up: 1 };
+    seedCampaign({ budget_max: 120000 });
+    seedHour(0, { clicks: 20, expense: 85000, broad_gmv: 1_200_000 });
+    await rules.evaluateIntraday(111);
+    const a = tables.autopilot_actions[0];
+    assert.equal(a.status, "executed");
+    assert.equal(a.after.budget, 120000, "tăng nhưng dừng ở trần anh chốt");
+    assert.match(a.after.capped, /trần anh chốt/);
+    assert.equal(tables.ads_campaigns[0].campaign_budget, 120000);
+    // Đã ở trần: không đề xuất tăng nữa, có lý do.
+    tables.autopilot_actions[0].created_at = new Date(Date.now() - 3 * 3600_000).toISOString();
+    seedHour(1, { clicks: 20, expense: 30000, broad_gmv: 400_000 });
+    const res = await rules.evaluateIntraday(111);
+    assert.equal(res.proposals, 0);
+    assert.equal(res.stuck, 1);
+  });
+
+  it("lowers a budget pushed above the cap from outside, logs it, and runs without approval", async () => {
+    process.env.AUTOPILOT_DRY_RUN = "false";
+    seedCampaign({ campaign_budget: 1_581_600, budget_max: 780000 });
+    tables.ads_campaign_history.push({ shop_id: 111, campaign_id: 1, campaign_budget: 1_581_600, nguon: "ngoai", observed_at: new Date().toISOString() });
+    // Hôm nay đã chỉnh đủ 6 lần: hạ về trần vẫn chạy.
+    for (let i = 0; i < 6; i++) tables.autopilot_actions.push({ id: 900 + i, shop_id: 111, campaign_id: 1, action: "change_budget", status: "executed", source: "rule:scale_up", created_at: new Date(Date.now() - 4 * 3600_000).toISOString(), executed_at: new Date(Date.now() - 4 * 3600_000).toISOString() });
+    seedHour(0, { clicks: 20, expense: 85000, broad_gmv: 1_200_000 });
+    assert.equal((await rules.evaluateIntraday(111)).proposals, 1);
+    const a = tables.autopilot_actions.find((r) => r.source === "rule:tran_camp")!;
+    assert.deepEqual([a.status, a.decided_by, a.before.budget, a.after.budget], ["executed", "auto", 1_581_600, 780000]);
+    assert.match(a.reason, /vượt trần anh chốt 780k.*đổi từ ngoài/);
+    assert.deepEqual(editBodies.at(-1), { reference_id: a.reference_id, campaign_id: 1, edit_action: "change_budget", budget: 780000 });
+    assert.equal(tables.ads_campaigns[0].campaign_budget, 780000);
+    assert.equal(tables.ads_campaign_history.at(-1)!.nguon, "autopilot");
+    assert.equal(telegramCalls.filter((t) => t.method === "sendPhoto").length, 0, "không chờ duyệt");
+    // Chạy lại: đã ở trần, không hạ lặp.
+    assert.equal(tables.autopilot_actions.filter((r) => r.source === "rule:tran_camp").length, 1);
+    await rules.evaluateIntraday(111);
+    assert.equal(tables.autopilot_actions.filter((r) => r.source === "rule:tran_camp").length, 1);
+  });
+
+  it("marks budget changes found by the hourly scan as made outside the tool", async () => {
+    await collectJob();
+    const c = tables.ads_campaigns.find((r) => r.campaign_id === 1)!;
+    c.campaign_budget = 123000; // bản sao khác Shopee: như thể Shopee/người khác vừa đổi
+    c.updated_at = new Date(0).toISOString();
+    for (const r of tables.ads_campaigns) r.updated_at = new Date(0).toISOString();
+    await collectJob();
+    const h = tables.ads_campaign_history.at(-1)!;
+    assert.equal(h.nguon, "ngoai");
+    assert.equal(tables.ads_campaign_history[0].nguon, null, "chiến dịch mới thấy lần đầu không phải đổi từ ngoài");
+  });
+
+  it("sets and clears a per-campaign cap", async () => {
+    seedCampaign({ campaign_budget: 1_000_000, budget_max: null });
+    const { datTran } = await import("../src/lib/autopilot/tran-camp");
+    const r = await datTran(111, 1, 780400, "anh chốt 12:08 05/12", "kieu-giao");
+    assert.deepEqual([r.tran_cu, r.tran_moi, r.ngan_sach_hien_tai], [null, 780000, 1_000_000]);
+    assert.match(tables.ads_campaigns[0].budget_max_note, /anh chốt 12:08.*kieu-giao/);
+    await assert.rejects(() => datTran(111, 1, 5000, "x", "t"), /≥ 10\.000/);
+    await assert.rejects(() => datTran(111, 99, 500000, "x", "t"), /Không thấy/);
+    assert.equal((await datTran(111, 1, null, "bỏ", "t")).tran_moi, null);
+    assert.equal(tables.ads_campaigns[0].budget_max, null);
+  });
+
   it("throttles the budget (instead of pausing) only on a full window of poor hours", async (t) => {
     const hour = time.vnHour();
     if (hour < 3) return t.skip("cần ≥ 3 giờ trọn trong ngày");

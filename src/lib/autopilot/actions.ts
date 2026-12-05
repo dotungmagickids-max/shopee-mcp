@@ -6,6 +6,7 @@ import { CLASS_VI, type ProductClass } from "./classes";
 import { setProductClass } from "./profit";
 import { approveButtons, editTelegram, esc, sendAlertOnce, sendTelegram, sendTelegramMessage, sendTelegramPhoto, vnd } from "./telegram";
 import { apiDate, vnDate, vnDayStartUnix } from "./time";
+import { docTran, ghiLichSu, TRAN_SOURCE } from "./tran-camp";
 
 export type ActionKind = "change_budget" | "change_roas_target" | "pause" | "resume" | "refresh" | "launch" | "set_class";
 
@@ -335,6 +336,12 @@ export async function guardBudget(
     budget = s.campaign_cap;
     notes.push(`trần chiến dịch ${vnd(s.campaign_cap)}`);
   }
+  // Trần riêng của chiến dịch (anh chốt): không bao giờ tăng quá.
+  const own = await docTran(s.shop_id, campaignId);
+  if (own && budget > own) {
+    budget = own;
+    notes.push(`trần anh chốt ${vnd(own)}`);
+  }
   const cap = dailyCap(s);
   if (cap) {
     const { data } = await db()
@@ -386,7 +393,8 @@ export async function execute(row: ActionRow): Promise<{ status: string; halted?
   }
 
   const maxEdits = row.after?.fast ? Math.max(editsLimit(s), s.params.fast_max_edits_per_day) : editsLimit(s);
-  if ((await editsToday(row.shop_id, row.campaign_id)) >= maxEdits) {
+  // Hạ về trần anh chốt không bị giới hạn số lần chỉnh/ngày (Shopee tự tăng bao nhiêu lần thì hạ bấy nhiêu).
+  if (row.source !== TRAN_SOURCE && (await editsToday(row.shop_id, row.campaign_id)) >= maxEdits) {
     return { status: await finish(row, "skipped", `Đã chỉnh ${maxEdits} lần hôm nay`) };
   }
 
@@ -466,13 +474,14 @@ export async function execute(row: ActionRow): Promise<{ status: string; halted?
     patch.tool_paused_at = null;
   }
   await db().from("ads_campaigns").update(patch).eq("shop_id", row.shop_id).eq("campaign_id", row.campaign_id);
-  await db().from("ads_campaign_history").insert({
+  await ghiLichSu([{
     shop_id: row.shop_id,
     campaign_id: row.campaign_id,
     campaign_status: patch.campaign_status ?? null,
     campaign_budget: patch.campaign_budget ?? null,
     roas_target: patch.roas_target ?? null,
-  });
+    nguon: "autopilot",
+  }]);
   return { status: await finish(row, "executed", null, after) };
 }
 
