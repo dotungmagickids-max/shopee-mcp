@@ -622,7 +622,11 @@ export async function proposeRoasTargets(shopId: number) {
   // Chiến dịch có sản phẩm đang thử giá: giữ nguyên ROAS mục tiêu tới khi chấm xong (mỗi mã một thay đổi một lúc).
   const { data: priceRows } = await db().from("price_tests").select("campaign_ids").eq("shop_id", shopId).eq("status", "running");
   const frozen = new Set((priceRows ?? []).flatMap((r: any) => (r.campaign_ids ?? []).map(Number)));
-  const camps = (await ongoingCampaigns(shopId)).filter((c) => c.roas_target != null && c.roas_target > 0 && !frozen.has(c.campaign_id));
+  // Khóa ROAS từng chiến dịch (cột roas_khoa, migration 0051): anh chốt giữ ROAS tay, luật không đề xuất đổi
+  // (QD26001 #199687487: anh chọn "Về 10, chặn Autopilot" 07/12/2026). Chưa chạy migration thì cột không có = không khóa.
+  const camps = (await ongoingCampaigns(shopId)).filter(
+    (c) => c.roas_target != null && c.roas_target > 0 && !frozen.has(c.campaign_id) && !(c as { roas_khoa?: boolean }).roas_khoa
+  );
   if (!camps.length) return { items: 0 };
   const data = await allRows(() =>
     db()
