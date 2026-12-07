@@ -3621,6 +3621,11 @@ function code128(text){
   let sum=vals[0];for(let i=1;i<vals.length;i++)sum+=vals[i]*i;vals.push(sum%103);vals.push(106);
   return vals.map(v=>C128[v]).join('');
 }
+function code128SvgMm(text,hMm,maxWmm){   /* anh Tùng 07/12/2026: tem nhỏ như mẫu Pancake, vạch sắc */
+  const w=code128(text),mod=[...w].reduce((s,x)=>s+ +x,0)+20,DOT=0.125;let k=1;while(mod*DOT*(k+1)<=maxWmm)k++;
+  let x=10,bars='';for(let i=0;i<w.length;i++){const n=+w[i];if(i%2===0)bars+='<rect x="'+x+'" y="0" width="'+n+'" height="10"/>';x+=n;}
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+mod+' 10" preserveAspectRatio="none" shape-rendering="crispEdges" style="width:'+(mod*DOT*k).toFixed(3)+'mm;height:'+hMm+'mm;display:block;margin:0"><g fill="#000">'+bars+'</g></svg>';
+}
 function code128Svg(text,hMm){
   const w=code128(text),mod=[...w].reduce((s,x)=>s+ +x,0)+20;let x=10,bars='';
   for(let i=0;i<w.length;i++){const n=+w[i];if(i%2===0)bars+='<rect x="'+x+'" y="0" width="'+n+'" height="10"/>';x+=n;}
@@ -3636,14 +3641,14 @@ function temHtml(items,c){
   const labs=[];for(const it of items)for(let i=0;i<it.qty;i++)labs.push(it.sku);
   const rowW=c.cols*c.w+(c.cols-1)*c.gap,cell=sku=>{
     if(!sku)return '<div class="lab"></div>';
-    const code=temCode(sku),fs=Math.max(6,Math.min(14,(c.w-5)/(Math.max(6,sku.length)*0.25))).toFixed(1);
-    return '<div class="lab">'+code128Svg(code,Math.max(6,c.h*0.5))+'<div class="sku" style="font-size:'+fs+'pt">'+temEsc(sku)+'</div>'+(code!==sku?'<div class="bc">'+temEsc(code)+'</div>':'')+'</div>';
+    const code=temCode(sku),m=/^([A-Z]{2,4}\d{5})([A-Z]+)(\d+)$/.exec(sku),d1=m?m[1]:sku,d2=m?m[2]+'-'+m[3]:'';
+    return '<div class="lab">'+code128SvgMm(code,Math.max(4,Math.min(6,c.h*0.24)),c.w-6)+'<div class="t1">'+temEsc(d1)+'</div>'+(d2?'<div class="t2">'+temEsc(d2)+'</div>':'')+'</div>';
   };
   let body='';for(let i=0;i<labs.length;i+=c.cols){let r='';for(let j=0;j<c.cols;j++)r+=cell(labs[i+j]);body+='<div class="row">'+r+'</div>';}
   return '<!doctype html><html><head><meta charset="utf-8"><title>Tem hàng hoàn</title><style>@page{size:'+rowW+'mm '+c.h+'mm;margin:0}*{box-sizing:border-box}html,body{margin:0;overflow:hidden;font-family:Arial,sans-serif}'
     +'.row{width:'+rowW+'mm;height:'+c.h+'mm;display:flex;gap:'+c.gap+'mm;page-break-after:always;break-after:page;overflow:hidden}'
-    +'.lab{width:'+c.w+'mm;height:'+c.h+'mm;flex:none;padding:1.5mm 2.5mm;overflow:hidden;display:flex;flex-direction:column;justify-content:center;text-align:center}'
-    +'.sku{font-weight:700;margin-top:1mm;white-space:nowrap;line-height:1.1}.bc{font-size:7pt}</style></head><body>'+body+'</body></html>';
+    +'.lab{width:'+c.w+'mm;height:'+c.h+'mm;flex:none;padding:2mm 2.5mm;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;text-align:left}'
+    +'.t1,.t2{font-size:9pt;line-height:1.15;white-space:nowrap;text-align:left}.t1{margin-top:1mm}</style></head><body>'+body+'</body></html>';
 }
 function temSum(){
   const c=temCfg(),n=TEMH.items.reduce((s,x)=>s+x.qty,0),rows=Math.ceil(n/c.cols),blank=rows*c.cols-n;
