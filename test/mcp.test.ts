@@ -365,6 +365,10 @@ describe("/api/mcp", () => {
     assert.equal(parts[2].content_md5, md5(VIDEO.subarray(8 << 20)));
     const done = shopeeCalls[4].body as Row;
     assert.deepEqual(done.part_seq_list, [0, 1, 2]);
+    for (const c of shopeeCalls) {
+      assert.equal(c.query.get("shop_id"), "111", c.path);
+      assert.equal(c.query.get("access_token"), "at-111", c.path);
+    }
     const out = JSON.parse(result.content[0].text);
     assert.deepEqual([out.video_upload_id, out.status], ["vu-1", "SUCCEEDED"]);
   });

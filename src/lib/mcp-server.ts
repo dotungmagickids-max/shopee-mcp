@@ -19,6 +19,7 @@ import {
   downloadFile,
   MAX_IMAGE_BYTES,
   MAX_VIDEO_BYTES,
+  type MediaSpaceApi,
   publicMediaSpace,
   uploadImages,
   uploadVideo,
@@ -652,8 +653,12 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
 
     // Media space: files can't travel through call_write_endpoint (JSON), so these tools
     // download them server-side from public https URLs (or take small base64 payloads).
-    // media_space is a Public API (partner signature only); shopId is still checked and audited.
+    // upload_image is signed as a Public API (partner signature only); shopId is still checked and audited.
     const mediaOf = (_shopId: number) => publicMediaSpace(ctx.region);
+    // Video calls must carry shop_id + access_token: Shopee rejects the partner-only signature with
+    // "There is no shop_id in query" (07/12/2026), so they go through the shop-signed SDK.
+    const videoMediaOf = (shopId: number) =>
+      (shopSdk(ctx.region, shopId) as unknown as { mediaSpace: MediaSpaceApi }).mediaSpace;
 
     server.registerTool(
       "upload_image",
@@ -716,7 +721,7 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
         const shopId = resolveShop(shop_id);
         const video = await downloadFile(video_url, MAX_VIDEO_BYTES);
         return audited("media_space.upload_video", shopId, "write", async () =>
-          text(await uploadVideo(mediaOf(shopId), video))
+          text(await uploadVideo(videoMediaOf(shopId), video))
         );
       })
     );
