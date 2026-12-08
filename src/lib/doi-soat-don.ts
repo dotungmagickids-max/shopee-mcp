@@ -1,7 +1,8 @@
 /**
  * Đối soát đơn tới điểm kết thúc (anh Tùng 08/12/2026).
  * Mỗi đơn đã đóng (có video đóng hàng) phải đi tới một trong các điểm kết thúc:
- *   đã nhận tiền · hoàn đã về kho · hủy đã lấy lại hàng.
+ *   đã thanh toán (tiền rút về tài khoản) · hoàn đã về kho · hủy đã lấy lại hàng.
+ * Sau giao thành công (anh 08/12): chưa thu tiền → đã thu tiền (tiền vào ví Shopee) → đã thanh toán (rút về tài khoản).
  * Tiến trình lấy thẳng từ sàn/hãng (anh chốt 08/12: không dựa Pancake). Đợt 1: Shopee
  * (bảng orders + order_escrow do Autopilot đồng bộ từ Shopee API). Chỉ đọc.
  */
@@ -12,14 +13,15 @@ export type ChangDon =
   | "chua_co_so" // video có, Shopee chưa có số đơn (chờ đồng bộ)
   | "cho_lay" // đã đóng, hãng chưa lấy
   | "dang_giao"
-  | "cho_tien" // đã giao, chờ khách xác nhận / tiền về
+  | "da_giao_chua_thu" // giao thành công, tiền chưa vào ví Shopee
+  | "da_thu_tien" // tiền đã vào ví Shopee, chưa rút về tài khoản
   | "dang_hoan"
   | "huy_chua_lay" // đơn hủy sau khi đóng, chưa lấy lại hàng
-  | "da_nhan_tien" // kết thúc
+  | "da_thanh_toan" // kết thúc: tiền đã rút về tài khoản
   | "hoan_ve_kho" // kết thúc
   | "huy_lay_lai"; // kết thúc
 
-export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_nhan_tien", "hoan_ve_kho", "huy_lay_lai"]);
+export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai"]);
 
 export interface VideoDong {
   ma_don: string;
@@ -39,6 +41,12 @@ export interface TienVe {
   refund_amount: number | null;
 }
 
+/** Ví Shopee: tiền từng đơn vào ví lúc nào (ESCROW_VERIFIED_ADD) và các lần rút về tài khoản theo shop. */
+export interface ViShopee {
+  thu: Map<string, { luc: number; tien: number }>; // order_sn → ms, số tiền
+  rut: Map<number, number[]>; // shop_id → các lần rút (ms, tăng dần)
+}
+
 export interface DongDoiSoat {
   ma_don: string;
   shop_id: number | null;
@@ -49,7 +57,9 @@ export interface DongDoiSoat {
   khong_video: boolean; // đơn đã đi (hãng lấy/giao/xong) mà kho không có video đóng
   lay_luc: number | null; // ms, hãng đã lấy
   gia_tri: number | null; // tiền đơn
-  tien_ve: number | null; // escrow
+  tien_ve: number | null; // tiền về (escrow / tiền vào ví)
+  thu_luc: number | null; // ms, tiền vào ví Shopee
+  tt_luc: number | null; // ms, lần rút về tài khoản
   hoan_tien: number | null; // tiền đã hoàn cho khách (hoàn một phần)
   ngay_tu_dong: number; // số ngày từ lúc đóng (chưa đóng: từ lúc đặt)
   ngay_tu_lay: number | null;
@@ -71,6 +81,7 @@ export function tinhDoiSoat(
   layLai: Set<string>,
   now = Date.now(),
   tuMs = 0,
+  vi: ViShopee = { thu: new Map(), rut: new Map() },
 ): DongDoiSoat[] {
   const dong = new Map<string, number>();
   for (const v of videos) {
@@ -98,14 +109,18 @@ export function tinhDoiSoat(
     const st = d?.order_status ?? null;
     const lay = d?.pickup_done_time ? d.pickup_done_time * 1000 : null;
     const taoLuc = d?.create_time ? d.create_time * 1000 : null;
+    const thu = vi.thu.get(ma) ?? null;
+    let ttLuc: number | null = null;
+    if (thu && d) ttLuc = (vi.rut.get(d.shop_id) ?? []).find((x) => x >= thu.luc) ?? null;
     let chang: ChangDon;
     if (dongLuc == null && !lay && (st === "READY_TO_SHIP" || st === "PROCESSED" || st === "RETRY_SHIP")) chang = "chua_dong";
-    else if (st === "COMPLETED" && t && num(t.escrow_amount) != null) chang = "da_nhan_tien";
-    else if (st === "COMPLETED") chang = "cho_tien";
+    else if (thu && ttLuc) chang = "da_thanh_toan";
+    else if (thu || (st === "COMPLETED" && t && num(t.escrow_amount) != null)) chang = "da_thu_tien";
+    else if (st === "COMPLETED") chang = "da_giao_chua_thu";
     else if (veKho.has(ma)) chang = st === "CANCELLED" || st === "IN_CANCEL" ? "huy_lay_lai" : "hoan_ve_kho";
     else if (st === "CANCELLED" || st === "IN_CANCEL") chang = layLai.has(ma) ? "huy_lay_lai" : "huy_chua_lay";
     else if (st === "TO_RETURN") chang = "dang_hoan";
-    else if (st === "TO_CONFIRM_RECEIVE") chang = "cho_tien";
+    else if (st === "TO_CONFIRM_RECEIVE") chang = "da_giao_chua_thu";
     else if (st === "SHIPPED" || lay) chang = "dang_giao";
     else if (!d) chang = "chua_co_so";
     else chang = "cho_lay";
@@ -119,7 +134,9 @@ export function tinhDoiSoat(
       khong_video: dongLuc == null && chang !== "chua_dong",
       lay_luc: lay,
       gia_tri: num(d?.total_amount),
-      tien_ve: num(t?.escrow_amount),
+      tien_ve: thu ? thu.tien : num(t?.escrow_amount),
+      thu_luc: thu?.luc ?? null,
+      tt_luc: ttLuc,
       hoan_tien: num(t?.refund_amount),
       ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? taoLuc ?? now)) / NGAY)),
       ngay_tu_lay: lay ? Math.max(0, Math.floor((now - lay) / NGAY)) : null,
@@ -139,6 +156,30 @@ export function maTuSoHoan(marks: Record<string, Record<string, unknown>>): Set<
   return s;
 }
 
+/** Đọc ví Shopee một shop từ fromSec tới toSec (mỗi lần tối đa 15 ngày). Không lưu tên người mua. */
+export async function docViShopee(shopId: number, fromSec: number, toSec: number, call: (shopId: number, ep: string, p: Record<string, unknown>) => Promise<any>): Promise<{ thu: [string, { luc: number; tien: number }][]; rut: number[] }> {
+  const thu: [string, { luc: number; tien: number }][] = [];
+  const rut: number[] = [];
+  for (let a = fromSec; a < toSec; a += 14 * 86400) {
+    const b = Math.min(toSec, a + 14 * 86400);
+    for (const loai of ["ESCROW_VERIFIED_ADD", "WITHDRAWAL_CREATED"]) {
+      for (let page = 0; page < 60; page++) {
+        const res = await call(shopId, "payment.get_wallet_transaction_list", { page_no: page, page_size: 100, create_time_from: a, create_time_to: b, transaction_type: loai });
+        const list: any[] = res?.response?.transaction_list ?? [];
+        for (const x of list) {
+          if (x?.status && x.status !== "COMPLETED") continue;
+          const luc = Number(x?.create_time) * 1000;
+          if (!Number.isFinite(luc)) continue;
+          if (loai === "ESCROW_VERIFIED_ADD" && x?.order_sn) thu.push([String(x.order_sn).toUpperCase(), { luc, tien: Number(x.amount) || 0 }]);
+          if (loai === "WITHDRAWAL_CREATED") rut.push(luc);
+        }
+        if (!res?.response?.more || !list.length) break;
+      }
+    }
+  }
+  return { thu, rut: rut.sort((x, y) => x - y) };
+}
+
 function chunk<T>(a: T[], n: number): T[][] {
   const o: T[][] = [];
   for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n));
@@ -146,7 +187,7 @@ function chunk<T>(a: T[], n: number): T[][] {
 }
 
 /** Đọc số Shopee: mọi đơn đặt từ ngày `tu` (YYYY-MM-DD, giờ VN) và mọi đơn có video đóng từ ngày đó. */
-export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: string; rows: DongDoiSoat[]; khongCoSo: number }> {
+export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: string; rows: DongDoiSoat[]; khongCoSo: number; loi: string[] }> {
   const since = new Date(`${tu}T00:00:00+07:00`).toISOString();
   const tuMs = Date.parse(since);
   const cot = "order_sn, shop_id, create_time, order_status, total_amount, pickup_done_time";
@@ -179,6 +220,20 @@ export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: strin
   ]);
   const veKho = maTuSoHoan(Object.fromEntries(hoan.map((r) => [r.khoa, r.du_lieu ?? {}])));
   const layLai = new Set(huy.filter((r) => (r.du_lieu ?? {}).state === "lay-lai").map((r) => r.khoa.toUpperCase()));
-  const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai, Date.now(), tuMs);
-  return { at: Date.now(), tu, rows, khongCoSo: rows.filter((r) => r.chang === "chua_co_so").length };
+  // ví Shopee của từng shop (tiền vào ví, lần rút về tài khoản)
+  const vi: ViShopee = { thu: new Map(), rut: new Map() };
+  const viLoi: string[] = [];
+  const shopIds = [...new Set(don.map((x) => x.shop_id))];
+  const { callShopee } = await import("./autopilot/shopee-call");
+  for (const sid of shopIds) {
+    try {
+      const v = await docViShopee(sid, Math.floor(tuMs / 1000), Math.floor(Date.now() / 1000), callShopee);
+      for (const [k, x] of v.thu) vi.thu.set(k, x);
+      vi.rut.set(sid, v.rut);
+    } catch (e) {
+      viLoi.push(`ví shop ${sid}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai, Date.now(), tuMs, vi);
+  return { at: Date.now(), tu, rows, khongCoSo: rows.filter((r) => r.chang === "chua_co_so").length, loi: viLoi };
 }

@@ -12,7 +12,7 @@ test("xếp chặng theo trạng thái Shopee, sổ hoàn và sổ hủy", () =>
   const tien = [{ order_sn: "D", escrow_amount: 85000, refund_amount: 0 }];
   const r = tinhDoiSoat(vids, don, tien, new Set(["G"]), new Set(["I"]), NOW);
   const c = Object.fromEntries(r.map((x) => [x.ma_don, x.chang]));
-  assert.deepEqual(c, { A: "cho_lay", B: "dang_giao", C: "cho_tien", D: "da_nhan_tien", E: "cho_tien", F: "dang_hoan", G: "hoan_ve_kho", H: "huy_chua_lay", I: "huy_lay_lai", J: "chua_co_so" });
+  assert.deepEqual(c, { A: "cho_lay", B: "dang_giao", C: "da_giao_chua_thu", D: "da_thu_tien", E: "da_giao_chua_thu", F: "dang_hoan", G: "hoan_ve_kho", H: "huy_chua_lay", I: "huy_lay_lai", J: "chua_co_so" });
   const dd = r.find((x) => x.ma_don === "D")!;
   assert.equal(dd.tien_ve, 85000);
   assert.equal(dd.ngay_tu_dong, 4);
@@ -42,4 +42,32 @@ test("gồm cả đơn chưa đóng và đơn đã đi mà không có video; b�
   const r = tinhDoiSoat([], don, [], new Set(), new Set(), NOW, NOW - 10 * 86400_000);
   const c = Object.fromEntries(r.map((x) => [x.ma_don, [x.chang, x.khong_video, x.ngay_tu_dong]]));
   assert.deepEqual(c, { M1: ["chua_dong", false, 1], M2: ["dang_giao", true, 3] });
+});
+
+test("ví Shopee: tiền vào ví là đã thu tiền; có lần rút sau đó là đã thanh toán", () => {
+  const vids = ["P", "Q", "R"].map((m) => ({ ma_don: m, bat_dau: ngay(9) }));
+  const don = [d("P", "COMPLETED", 8), d("Q", "COMPLETED", 8), d("R", "TO_CONFIRM_RECEIVE", 8)];
+  const vi = {
+    thu: new Map([["P", { luc: NOW - 5 * 86400_000, tien: 90000 }], ["Q", { luc: NOW - 1 * 86400_000, tien: 80000 }]]),
+    rut: new Map([[1, [NOW - 3 * 86400_000]]]),
+  };
+  const r = tinhDoiSoat(vids, don, [], new Set(), new Set(), NOW, 0, vi);
+  const c = Object.fromEntries(r.map((x) => [x.ma_don, [x.chang, x.tien_ve, x.tt_luc != null]]));
+  assert.deepEqual(c, { P: ["da_thanh_toan", 90000, true], Q: ["da_thu_tien", 80000, false], R: ["da_giao_chua_thu", null, false] });
+});
+
+test("đọc ví: chỉ lấy giao dịch hoàn tất, không giữ tên người mua, chia khoảng 15 ngày", async () => {
+  const calls: any[] = [];
+  const call = async (_s: number, _e: string, p: any) => {
+    calls.push(p);
+    if (p.transaction_type === "ESCROW_VERIFIED_ADD" && p.page_no === 0 && p.create_time_from === 0)
+      return { response: { transaction_list: [{ status: "COMPLETED", create_time: 100, order_sn: "ab1", amount: 5000, buyer_name: "x" }, { status: "PENDING", create_time: 101, order_sn: "ab2", amount: 1 }], more: false } };
+    if (p.transaction_type === "WITHDRAWAL_CREATED" && p.create_time_from === 0) return { response: { transaction_list: [{ status: "COMPLETED", create_time: 200, amount: -5000 }], more: false } };
+    return { response: { transaction_list: [], more: false } };
+  };
+  const { docViShopee } = await import("../src/lib/doi-soat-don");
+  const v = await docViShopee(1, 0, 20 * 86400, call);
+  assert.deepEqual(v.thu, [["AB1", { luc: 100000, tien: 5000 }]]);
+  assert.deepEqual(v.rut, [200000]);
+  assert.equal(calls.filter((p) => p.page_no === 0).length, 4); // 2 khoảng × 2 loại
 });
