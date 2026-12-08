@@ -681,6 +681,38 @@ async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>): Prom
   for (const part of chunk(items, n)) await Promise.all(part.map(fn));
 }
 
+/**
+ * File in đơn Pancake theo mẫu in của shop (anh Tùng 08/12/2026: in danh sách đơn Viettel ngay trên trang kho, giống in trên Pancake).
+ * Mỗi đơn một lần gọi GET /shops/{shop}/orders/{id}/print, Pancake trả PDF. Mẫu in: KHO_PANCAKE_LABEL_ID nếu có, không thì Pancake tự chọn.
+ * Chỉ đọc Pancake, không đổi trạng thái đơn. File có tên, địa chỉ khách: chỉ trả cho trang kho để in, máy chủ không lưu.
+ */
+export async function pancakePrint(ids: string[]): Promise<{ files: Array<{ id: string; pdf: string }>; failed: Failed[] }> {
+  const { key, shopId } = pancake();
+  const label = process.env.KHO_PANCAKE_LABEL_ID?.trim();
+  const got = new Map<string, string>();
+  const failed: Failed[] = [];
+  await pool(ids, 4, async (id) => {
+    const qs = new URLSearchParams({ api_key: key });
+    if (label) qs.set("label_id", label);
+    const url = `${BASE}/shops/${shopId}/orders/${encodeURIComponent(id)}/print?${qs}`;
+    try {
+      let res = await fetch(url);
+      for (let i = 0; i < RETRY_MS.length && (res.status === 429 || res.status >= 500); i++) {
+        await sleep(RETRY_MS[i]);
+        res = await fetch(url);
+      }
+      // Không đưa URL (có api_key) vào thông báo lỗi.
+      if (!res.ok) throw new Error(`Pancake POS HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.subarray(0, 4).toString("latin1") !== "%PDF") throw new Error("Pancake không trả file PDF");
+      got.set(id, buf.toString("base64"));
+    } catch (err) {
+      failed.push({ id, reason: `Chưa lấy được file in: ${errText(err)}` });
+    }
+  });
+  return { files: ids.filter((id) => got.has(id)).map((id) => ({ id, pdf: got.get(id)! })), failed };
+}
+
 /** Gom đơn theo (loại tem, hãng vận chuyển): Shopee chỉ cho tải chung một file khi cùng hãng. */
 export function labelGroups(rows: Array<{ id: string; type: string; carrier: string }>): Array<{ type: string; carrier: string; orders: string[] }> {
   const m = new Map<string, { type: string; carrier: string; orders: string[] }>();

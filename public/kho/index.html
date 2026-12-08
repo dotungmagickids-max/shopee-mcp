@@ -576,6 +576,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
       <select id="xNhom"><option value="">Mọi hãng vận chuyển</option></select>
       <label><input type="checkbox" id="xGap"> Chỉ đơn gấp</label>
       <button id="btnXuatTem" class="primary">In tem Shopee</button>
+      <button id="btnInVtp" class="primary" title="In đơn theo mẫu in Pancake (đơn Viettel, vận chuyển ngoài). Chỉ đọc Pancake, không đổi trạng thái đơn">In đơn Viettel</button>
       <button id="btnXuatPrint">In phiếu lấy hàng</button>
       <button id="btnXuatLoad" title="Không bắt buộc: lấy hạn giao, đơn gấp, đơn đổi và đề xuất từ Shopee, Pancake">Tải dữ liệu sàn</button>
       <label>Tem <select id="xTem"><option value="tem">Chỉ in đơn đã chuẩn bị hàng</option><option value="chuanbi">Chuẩn bị hàng trên Shopee rồi in</option></select></label>
@@ -1906,6 +1907,7 @@ async function apiPost(body,timeout){
     if(body.action==='vetao'){await sleep(200);const l=MOCKVE.lo.find(x=>x.ma_hang===body.ma_hang&&x.lo===body.lo);const id=100+MOCKVE.phieu.length;MOCKVE.phieu.unshift({id,ngay:body.ngay,ma_hang:l.ma_hang,lo:l.lo,so_phieu_xuong:body.so_phieu||null,nguoi_ky:null,so_phieu_pancake:null,trang_thai:'cho_kiem',dong:body.dong.map(d=>({mau:d.mau,size:d.size,sku:l.ma_hang+norm(d.mau).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/Đ/g,'D')+d.size,xuong_giao:d.so,kho_dem:null}))});MOCKVE.luot[id]=[];return {id};}
     if(body.action==='chuppancake'){await sleep(300);return {khoa:'2026-12-01T05:30',at:Date.now(),so_ma:502};}
     if(body.action==='phiendong'){await sleep(100);const s=MOCKSV();s.phien=s.phien||[];s.phien.push(body);try{localStorage.setItem('mkMockCloud',JSON.stringify(s));}catch(e){}return {ket_qua:'moi',phien:body.phien,so_dong:body.ma_quet.length};}
+    if(body.action==='invtp'){await sleep(300);const bad=body.orders.filter(x=>/9$/.test(x));return {files:body.orders.filter(x=>!/9$/.test(x)).map(id=>({id,pdf:fakePdf([id])})),failed:bad.map(id=>({id,reason:'Chưa lấy được file in: lỗi giả'}))};}
     if(body.action==='ngay'||body.action==='video'||body.action==='hoanmark'||body.action==='giaomark'||body.action==='huymark'||body.action==='nhaphoan'||body.action==='laylech'){await sleep(120);return mockCloudPost(body);}
     await sleep(600);
     const bad=body.orders.filter(x=>/10004$/.test(x)),ok=body.orders.filter(x=>!/10004$/.test(x));
@@ -1953,7 +1955,9 @@ async function api(params,timeout){
     if(params.huy)return mockHuy();
     if(params.sanxuat)return mockSx();
     if(/^KHONGCO/.test(params.ma))return {found:false};
-    return {found:true,order:{id:'GIA-'+params.ma.slice(-4),source:'Shopee (đơn giả)',status_name:/^HUY/.test(params.ma)?'Đã hủy':'Chờ đóng',cancelled:/^HUY/.test(params.ma)},items:MOCK.items};
+    const fb=/^PKE|^5\d{5}$/.test(params.ma),k=Number(params.ma.slice(-1))||0,PP=['ADT25002TRANG','ADT25002TRANG','QD26036DEN','QD26036DEN','BD26011GHI','SV24001DEN','ADT25002TRANG','QD26036DEN','AO23006TRANG','ADT25002TRANG'];
+    const its=fb?[{display_id:PP[k]+(130+10*(k%5)),name:'Sản phẩm giả',detail:'Màu · '+(130+10*(k%5)),quantity:1+(k%3===0?1:0)}].concat(k%4===1?[{display_id:'QD26001BE150',name:'Sản phẩm giả',detail:'BE · 150',quantity:1}]:[]):MOCK.items;
+    return {found:true,order:{id:fb?params.ma.replace(/^PKE\d*(\d{6})$/,'$1'):'GIA-'+params.ma.slice(-4),source:fb?'Facebook':'Shopee (đơn giả)',tracking:fb&&/^PKE/.test(params.ma)?params.ma:'',status_name:/^HUY/.test(params.ma)?'Đã hủy':'Chờ đóng',cancelled:/^HUY/.test(params.ma)},items:its};
   }
   const u=new URL(S.settings.apiUrl);
   for(const k in params)u.searchParams.set(k,params[k]);
@@ -2739,7 +2743,7 @@ function renderXuat(){
      phần mềm đọc mã đơn, tra sản phẩm rồi chia đợt cho kho. Dữ liệu sàn chỉ còn để bổ sung hạn giao và làm bảng đề xuất. */
   const d0=XUAT.data,body=$('xuatBody'),phieu=$('xuatPhieu');body.textContent='';phieu.textContent='';
   $('inBox').hidden=!inHomNay();if(!inHomNay())return;
-  if(!d0&&!NGOAI.codes.length){$('xuatInfo').textContent=NGOAI.err||'Hôm nay chưa có đơn nào. Bấm "Nhập đơn cần đóng" ở trên rồi chọn file PDF tem, hoặc dán mã đơn.';XUAT.sel=[];$('btnXuatTem').textContent='In tem Shopee';$('btnXuatPrint').textContent='In phiếu lấy hàng';return;}
+  if(!d0&&!NGOAI.codes.length){$('xuatInfo').textContent=NGOAI.err||'Hôm nay chưa có đơn nào. Bấm "Nhập đơn cần đóng" ở trên rồi chọn file PDF tem, hoặc dán mã đơn.';XUAT.sel=[];$('btnXuatTem').textContent='In tem Shopee';$('btnInVtp').textContent='In đơn Viettel';$('btnXuatPrint').textContent='In phiếu lấy hàng';return;}
   const d=d0||{at:0,orders:[],errors:[]};
   const ok=d.orders.filter(o=>o.eligible),bad=d.orders.filter(o=>!o.eligible);
   const kenh=$('xKenh').value,gapOnly=$('xGap').checked,sn=$('xNhom');
@@ -2764,6 +2768,7 @@ function renderXuat(){
   const cnt=ch=>okGo.filter(o=>o.channel===ch).length,pcs=l=>l.reduce((s,o)=>s+o.items.reduce((a,i)=>a+i.quantity,0),0),nGap=okGo.filter(o=>o.urgent).length;
   const shSel=sel.filter(o=>o.channel==='Shopee');
   $('btnXuatTem').textContent='In tem Shopee ('+(S.settings.temMode==='chuanbi'?shSel.length:shSel.filter(o=>o.arranged).length)+')';
+  $('btnInVtp').textContent='In đơn Viettel ('+sel.filter(o=>o.channel==='Facebook').length+')';
   $('btnXuatPrint').textContent='In phiếu lấy hàng ('+sel.length+' đơn · '+pcs(sel)+' cái)';
   $('xuatInfo').textContent='Đang chọn '+sel.length+'/'+okGo.length+' đơn · Shopee '+cnt('Shopee')+' · TikTok '+cnt('TikTok')+' · Viettel '+cnt('Facebook')+(nGap?' · GẤP '+nGap:'')+(ng.pending?(ngoaiFail()&&!NGOAI.busy?' (CHƯA TRA ĐƯỢC '+ng.pending+' mã)':' (đang tra sản phẩm '+ng.pending+' mã…)'):'')+'.'+(ngoaiFail()&&ng.pending?' '+ngoaiFail():'')
     +(ng.miss.length?' KHÔNG TRA ĐƯỢC '+ng.miss.length+' mã: '+ng.miss.slice(0,20).join(', ')+(ng.miss.length>20?'…':'')+'.':'')
@@ -2965,6 +2970,87 @@ async function temModeChange(){
   S.settings=Object.assign({},S.settings,{temMode:v});await kvSet('settings',S.settings);
   banner(v==='chuanbi'?'Tem Shopee: chuẩn bị hàng rồi in.':'Tem Shopee: chỉ in đơn đã chuẩn bị hàng.','ok');renderXuat();
 }
+/* Phân loại đơn trước khi in (anh Tùng chốt 13/11/2026, cách chị Hiền chia đơn in buổi sáng; anh cho làm vào phần in 08/12/2026):
+   đơn gấp (quá hạn, sắp hết hạn) in trước; xếp mã hàng theo tổng số món, nhiều trước; đơn vào nhóm của mã xếp cao nhất trong đơn;
+   trong nhóm: đơn 1 món trước, rồi ít món, cuối là nhiều món; mã ít đơn gom thành nhóm "Mã lẻ" cuối cùng.
+   Shopee: máy chủ tách thêm theo hãng vận chuyển (hỏa tốc thành file riêng), mỗi hãng × nhóm một file. */
+const NHOM_MIN=5;      /* mã có từ 5 đơn trở lên mới thành nhóm riêng */
+function phanNhom(list){
+  const mon=o=>o.items.reduce((a,i)=>a+i.quantity,0),sku0=o=>(o.items[0]||{}).sku||'';
+  const xep=l=>l.slice().sort((a,b)=>mon(a)-mon(b)||(sku0(a)<sku0(b)?-1:sku0(a)>sku0(b)?1:0));
+  const gap=list.filter(o=>o.urgent),con=list.filter(o=>!o.urgent);
+  const tong=new Map();for(const o of con)for(const i of o.items)tong.set(i.product,(tong.get(i.product)||0)+i.quantity);
+  const hang=[...tong.keys()].sort((a,b)=>tong.get(b)-tong.get(a)||(a<b?-1:1)),vt=new Map(hang.map((p,k)=>[p,k]));
+  const chinh=o=>o.items.map(i=>i.product).sort((a,b)=>vt.get(a)-vt.get(b))[0]||'';
+  const nhom=new Map();for(const o of con){const p=chinh(o);if(!nhom.has(p))nhom.set(p,[]);nhom.get(p).push(o);}
+  const out=[];if(gap.length)out.push({ten:'Gấp',list:xep(gap)});
+  const le=[];let k=0;
+  for(const p of hang){const l=nhom.get(p);if(!l)continue;nhom.delete(p);if(l.length>=NHOM_MIN)out.push({ten:'Nhóm '+(++k)+' · '+p,list:xep(l)});else le.push(...l);}
+  for(const l of nhom.values())le.push(...l);      /* đơn chưa tra được sản phẩm */
+  if(le.length)out.push({ten:'Mã lẻ',list:xep(le)});
+  return out;
+}
+/* In đơn Viettel / vận chuyển ngoài theo mẫu in Pancake (anh Tùng 08/12/2026). Máy chủ lấy file in từng đơn trên Pancake (chỉ đọc);
+   trang kho ghép thành một lượt in theo thứ tự phân loại ở trên. File có thông tin khách: chỉ hiện để in, không lưu. */
+async function inVtp(){
+  if(TEM.busy)return;
+  if(!checkOn()){banner('Chưa đăng nhập dịch vụ nên chưa in được.','err');return;}
+  let list=XUAT.sel.filter(o=>o.channel==='Facebook');
+  if(!list.length){banner('Phần đang chọn không có đơn Viettel / vận chuyển ngoài.','warn');return;}
+  const again=list.filter(o=>TEM.printed[o.id]);
+  if(again.length&&!confirm(again.length+' đơn trong phần này đã in rồi.\n\nOK = in lại cả các đơn đó.\nHủy = chỉ in đơn chưa in.'))list=list.filter(o=>!TEM.printed[o.id]);
+  if(!list.length){banner('Các đơn này đã in hết rồi.','ok');return;}
+  const box=$('temBox');box.hidden=false;box.textContent='';
+  const say=(txt,cls)=>{const x=document.createElement('p');if(cls)x.className=cls;x.textContent=txt;box.append(x);return x;};
+  const parts=(a,n)=>{const r=[];for(let i=0;i<a.length;i+=n)r.push(a.slice(i,i+n));return r;};
+  TEM.busy=true;$('btnInVtp').disabled=true;
+  say('In đơn Viettel theo mẫu in Pancake · '+list.length+' đơn');
+  try{
+    const nh=phanNhom(list),thu=nh.flatMap(g=>g.list),pdf=new Map(),fails=[];
+    const st=say('Đang lấy file in từ Pancake: 0/'+thu.length+'…');
+    for(const part of parts(thu.map(o=>String(o.id)),8)){
+      try{const r=await apiPost({action:'invtp',orders:part},90000);for(const x of r.files||[])pdf.set(String(x.id).toUpperCase(),x.pdf);fails.push(...(r.failed||[]));}
+      catch(e){for(const id of part)fails.push({id,reason:e.message||e.name});}
+      st.textContent='Đang lấy file in từ Pancake: '+pdf.size+'/'+thu.length+'…';
+    }
+    st.textContent='Đang dựng trang in…';
+    const lib=await loadPdf(),pages=[],tom=[];let size=null;
+    for(const g of nh){
+      const tu=pages.length+1;let n=0;
+      for(const o of g.list){
+        const b=pdf.get(String(o.id).toUpperCase());if(!b)continue;
+        const bin=atob(b),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+        const doc=await lib.getDocument({data:u8,isEvalSupported:false}).promise;
+        for(let p=1;p<=doc.numPages;p++){
+          const pg=await doc.getPage(p),vp=pg.getViewport({scale:3});
+          if(!size){const v1=pg.getViewport({scale:1});size=[v1.width,v1.height];}
+          const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+          const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);
+          await pg.render({canvasContext:cx,viewport:vp}).promise;
+          pages.push(await new Promise(r=>c.toBlob(r,'image/png')));
+        }
+        doc.destroy();TEM.printed[o.id]=Date.now();n++;
+      }
+      if(n)tom.push(g.ten+': '+n+' đơn (trang '+tu+(pages.length>tu?'–'+pages.length:'')+')');
+    }
+    if(!pages.length)st.textContent='Chưa lấy được file in nào.';
+    else{
+      st.textContent='Đã sẵn sàng '+pages.length+' trang. Bấm nút dưới để in, chọn máy in đơn Viettel.';
+      for(const t of tom)say(t);
+      const mm=pt=>(pt*25.4/72).toFixed(1)+'mm',urls=pages.map(b=>URL.createObjectURL(b));
+      const old=document.getElementById('khungInVtp');if(old)old.remove();
+      const fr=document.createElement('iframe');fr.id='khungInVtp';fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+      fr.srcdoc='<!doctype html><html><head><style>@page{size:'+mm(size[0])+' '+mm(size[1])+';margin:0}html,body{margin:0}img{display:block;width:'+mm(size[0])+';height:'+mm(size[1])+';break-after:page}</style></head><body>'+urls.map(u=>'<img src="'+u+'">').join('')+'</body></html>';
+      document.body.append(fr);
+      const bt=document.createElement('button');bt.className='primary';bt.textContent='In '+pages.length+' trang đơn Viettel';
+      bt.onclick=()=>{try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){banner('Chưa mở được hộp in: '+(e.message||e.name),'err');}};
+      box.append(bt);
+      try{await kvSet('temIn',TEM.printed);}catch(e){}
+    }
+    for(const x of fails)say('Đơn '+x.id+': '+x.reason,'warn');
+  }catch(e){say('LỖI: '+(e.message||e.name)+'. Chưa xong, bấm in lại.','warn');}
+  finally{TEM.busy=false;$('btnInVtp').disabled=false;renderXuat();}
+}
 async function xuatTem(list,label){
   if(TEM.busy)return;
   if(!checkOn()){banner('Chưa có "Mã truy cập dịch vụ" trong Cài đặt.','err');return;}
@@ -3001,28 +3087,36 @@ async function xuatTem(list,label){
     if(again.length&&!confirm(again.length+' đơn trong phần này đã lấy tem rồi.\n\nOK = in lại cả các đơn đó.\nHủy = chỉ in đơn chưa lấy tem.'))ready=ready.filter(o=>!TEM.printed[o.id]);
     if(!ready.length)say(wait.length?'Chưa có đơn nào in được tem.':'Các đơn này đã lấy tem hết rồi.');
     else{
-      ready.sort((a,b)=>first(a)<first(b)?-1:first(a)>first(b)?1:0);          /* tem ra theo thứ tự mã hàng, giống phiếu lấy hàng */
+      const nh=phanNhom(ready),outF=[];        /* tem ra theo cách chị Hiền chia đơn in: mỗi hãng × nhóm một file */
       const st=say('Đang lấy tem '+ready.length+' đơn…');
-      let got=0;const links=document.createElement('p');box.append(links);
-      const fetchTem=async(shop,ids)=>{
+      let got=0;const links=document.createElement('div');box.append(links);
+      const fetchTem=async(shop,ids,gi)=>{
         const r=await apiPost({action:'tem',shop,orders:ids},70000);
         for(const f of r.files||[]){
           const bin=atob(f.pdf),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
-          const url=URL.createObjectURL(new Blob([u8],{type:'application/pdf'}));
-          const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='Mở tem để in: '+(f.carrier||'Shopee')+' · '+f.orders.length+' đơn';
-          const b=document.createElement('a');b.href=url;b.download='tem-shopee-'+dayStr(new Date())+'-'+(f.carrier||'').replace(/[^A-Za-z0-9]+/g,'')+'-'+f.orders.length+'don.pdf';b.textContent='(tải file)';b.style.fontWeight='400';b.style.fontSize='13px';
-          links.append(a,b,document.createElement('br'));
+          outF.push({gi,carrier:f.carrier||'Shopee',orders:f.orders,url:URL.createObjectURL(new Blob([u8],{type:'application/pdf'}))});
           for(const id of f.orders){TEM.printed[id]=Date.now();got++;}
         }
         return r.failed||[];
       };
-      for(const [shop,ids] of byShop(ready))for(const part of parts(ids,50)){
-        let bad=await fetchTem(shop,part);
+      for(let gi=0;gi<nh.length;gi++)for(const [shop,ids] of byShop(nh[gi].list))for(const part of parts(ids,50)){
+        let bad=await fetchTem(shop,part,gi);
         const late=bad.filter(f=>/mã vận đơn|dựng xong/.test(f.reason)).map(f=>f.id);
-        if(just&&late.length){st.textContent='Shopee chưa cấp xong mã vận đơn cho '+late.length+' đơn, thử lại…';await sleep(TEST?300:8000);bad=bad.filter(f=>!late.includes(f.id)).concat(await fetchTem(shop,late));}
+        if(just&&late.length){st.textContent='Shopee chưa cấp xong mã vận đơn cho '+late.length+' đơn, thử lại…';await sleep(TEST?300:8000);bad=bad.filter(f=>!late.includes(f.id)).concat(await fetchTem(shop,late,gi));}
         fails.push(...bad);
       }
-      st.textContent=got?'Đã lấy tem '+got+' đơn. Bấm vào dòng dưới để mở file rồi in (Ctrl+P), chọn máy in tem.':'Chưa lấy được tem nào.';
+      const hang=[...new Set(outF.map(x=>x.carrier))].sort((a,b)=>(/h[oỏ]a t[oố]c|instant|express/i.test(b)?1:0)-(/h[oỏ]a t[oố]c|instant|express/i.test(a)?1:0)||(a<b?-1:1));
+      for(const c of hang){
+        const fs=outF.filter(x=>x.carrier===c).sort((a,b)=>a.gi-b.gi);
+        const h=document.createElement('p');h.style.cssText='margin:8px 0 2px;font-weight:800';h.textContent=c+' · '+fs.reduce((s,x)=>s+x.orders.length,0)+' đơn';links.append(h);
+        for(const x of fs){
+          const ten=nh[x.gi].ten;
+          const a=document.createElement('a');a.href=x.url;a.target='_blank';a.rel='noopener';a.textContent='Mở tem để in: '+ten+' · '+x.orders.length+' đơn';
+          const b=document.createElement('a');b.href=x.url;b.download='tem-shopee-'+dayStr(new Date())+'-'+c.replace(/[^A-Za-z0-9]+/g,'')+'-'+ten.replace(/[^A-Za-z0-9]+/g,'')+'-'+x.orders.length+'don.pdf';b.textContent=' (tải file)';b.style.fontWeight='400';b.style.fontSize='13px';
+          links.append(a,b,document.createElement('br'));
+        }
+      }
+      st.textContent=got?'Đã lấy tem '+got+' đơn, chia theo hãng vận chuyển rồi theo nhóm mã (đơn gấp trước, mã lẻ cuối). In lần lượt từ trên xuống (Ctrl+P), chọn máy in tem.':'Chưa lấy được tem nào.';
       try{await kvSet('temIn',TEM.printed);}catch(e){}
     }
     if(wait.length)say(wait.length+' đơn CHƯA CHUẨN BỊ HÀNG trên Shopee nên chưa có tem: '+wait.map(o=>o.id).join(', '),'warn');
@@ -4833,7 +4927,7 @@ $('btnXuatLoad').onclick=()=>xuatLoad(false);
 setInterval(xuatTick,30000);addEventListener('beforeprint',()=>{XUAT.printing=true;});addEventListener('afterprint',()=>{XUAT.printing=false;});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')xuatTick();});
 $('xKenh').onchange=renderXuat;$('xNhom').onchange=renderXuat;$('xGap').onchange=renderXuat;
-$('btnXuatTem').onclick=()=>xuatTem(XUAT.sel,'các đơn đang chọn');$('xTem').onchange=temModeChange;
+$('btnXuatTem').onclick=()=>xuatTem(XUAT.sel,'các đơn đang chọn');$('btnInVtp').onclick=inVtp;$('xTem').onchange=temModeChange;
 $('btnSoatClear').onclick=soatClear;
 $('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=async()=>{S.settings=Object.assign({},S.settings,{hoanFrom:$('hFrom').value});try{await kvSet('settings',S.settings);}catch(e){}renderHoan();};$('hKenh').onchange=renderHoan;$('hLoc').onchange=renderHoan;$('btnHoanCsv').onclick=hoanCsv;
 $('btnXuatPrint').onclick=()=>{if(!XUAT.sel.length){banner('Chưa có đơn nào để in.','warn');return;}document.body.classList.add('inphieu');window.print();};
