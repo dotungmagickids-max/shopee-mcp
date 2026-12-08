@@ -165,3 +165,12 @@ test("Viettel: đơn không COD là đã thanh toán nhưng không đưa vào đ
   assert.equal(x.chang, "da_thanh_toan");
   assert.equal(x.tt_luc, null);
 });
+
+test("Viettel: nhập lại file có đơn đã nhận COD từ trước thì không ghi mốc nhận COD mới", async () => {
+  const { gopVtp } = await import("../src/lib/doi-soat-don");
+  const v = { ma: "PKE1", tao: NOW - 9 * 86400_000, tt: "Giao thành công", ly_do: "", cod: 200000, cuoc: 16000, dsoat: "Đã nhận COD", luc: NOW - 7 * 86400_000 };
+  const lan1 = gopVtp(undefined, v, NOW);
+  assert.equal(lan1.nhan_luc, null);
+  const lan2 = gopVtp(lan1, v, NOW + 3600_000);
+  assert.equal(lan2.nhan_luc, null);
+});
