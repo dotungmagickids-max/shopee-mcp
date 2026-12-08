@@ -88,7 +88,7 @@ export async function GET(request: Request) {
     if (sp.get("hoanpk")) return json(await hoanChuaLenPancake());
     // Đối soát đơn tới điểm kết thúc (anh Tùng 08/12/2026), đợt 1 Shopee: ?doisoat=1&tu=YYYY-MM-DD
     if (sp.get("doisoat")) {
-      if (!duocXemDoiSoat(tenTuVe(request, "kho"))) return json({ error: "Mục Đối soát đơn chỉ dành cho tài khoản anh Tùng và anh Dũng" }, 403);
+      if (!duocXemDoiSoat(tenTuVe(request, "kho"))) return json({ error: "Mục Đối soát đơn chỉ dành cho tài khoản riêng của anh Tùng và anh Dũng. Vào Cài đặt, đăng nhập bằng tài khoản riêng." }, 403);
       const tu = sp.get("tu") || "2026-12-01";
       if (!validDay(tu)) return json({ error: "tu phải có dạng YYYY-MM-DD" }, 400);
       const goi = await cached(`doisoat2:${tu}`, 5 * 60_000, async () => {
@@ -237,8 +237,10 @@ export async function POST(request: Request) {
     }
     // File danh sách vận đơn Viettel Post (trang kho đọc file, chỉ gửi cột số và trạng thái): { rows: [{ ma, tao, tt, ly_do, cod, cuoc, dsoat, luc }] }
     if (body?.action === "vtpvd") {
-      if (!duocXemDoiSoat(ten)) return json({ error: "Mục Đối soát đơn chỉ dành cho tài khoản anh Tùng và anh Dũng" }, 403);
+      // gửi file lên (số vào): mã chung của script nhập hằng ngày được; tài khoản riêng thì phải là người được xem
+      if (ten != null && !duocXemDoiSoat(ten)) return json({ error: "Mục Đối soát đơn chỉ dành cho tài khoản anh Tùng và anh Dũng" }, 403);
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
+      if (body?.suaNhanLuc && !duocXemDoiSoat(ten)) return json({ error: "Sửa số đối soát cần tài khoản anh Tùng hoặc anh Dũng" }, 403);
       if (body?.suaNhanLuc) return json(await xoaNhanLucSai(Number(body.suaNhanLuc.tu), Number(body.suaNhanLuc.den)));
       const kq = await luuVtpVanDon(body.rows);
       return json(kq); // trang tải lại đối soát bằng &moi=1

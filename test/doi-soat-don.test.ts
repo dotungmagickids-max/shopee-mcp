@@ -135,7 +135,7 @@ test("quyền xem Đối soát đơn: chỉ anh Tùng, anh Dũng (và mã chung 
   assert.equal(duocXemDoiSoat(" dũng ", ""), true);
   assert.equal(duocXemDoiSoat("Hiền", ""), false);
   assert.equal(duocXemDoiSoat("Khánh", ""), false);
-  assert.equal(duocXemDoiSoat(null, ""), true);
+  assert.equal(duocXemDoiSoat(null, ""), false); // mã chung không xem được (08/12/2026)
   assert.equal(duocXemDoiSoat("Hiền", "anh Tùng, Hiền"), true);
 });
 

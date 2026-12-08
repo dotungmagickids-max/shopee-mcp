@@ -601,11 +601,12 @@ export async function doiSoatTiktok(tu: string): Promise<{ rows: DongDoiSoat[]; 
 
 /**
  * Ai được xem / nhập số Đối soát đơn (anh Tùng 08/12/2026: chỉ tài khoản anh và anh Dũng).
- * ten = tên trong vé đăng nhập riêng; null = mã truy cập chung của hệ thống (AI, script) → được.
+ * ten = tên trong vé đăng nhập riêng; null = mã truy cập chung → KHÔNG được xem (sửa 08/12/2026: máy kho, chị Hiền dùng mã chung,
+ * nên mã chung xem được thì ai cũng xem được). Mã chung chỉ được gửi file Viettel lên (xem duocNhapVtp).
  * Đổi danh sách bằng biến KHO_DOI_SOAT_NGUOI="anh Tùng,Dũng".
  */
 export function duocXemDoiSoat(ten: string | null, ds = process.env.KHO_DOI_SOAT_NGUOI): boolean {
-  if (ten == null) return true;
+  if (ten == null) return false;
   const chuan = (x: string) => x.normalize("NFC").trim().toLowerCase();
   const list = (ds?.trim() ? ds.split(",") : ["anh Tùng", "Dũng"]).map(chuan).filter(Boolean);
   return list.includes(chuan(ten));
