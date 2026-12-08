@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
 import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
+import { doiSoatGop, tomTatDoiSoat } from "./doi-soat-don";
 import { lenhNhap } from "./kho-lenh-nhap";
 import { cached, cleanCodes, cleanDoi, dayGet, dayWrite, doiGhi, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
@@ -40,6 +41,35 @@ export function soNgayVideo(ngay: string, now: number, toiThieu = 2): number {
 }
 
 export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
+  // anh Tùng 08/12/2026: "anh cho em quyền đọc nhé. Em hỗ trợ anh vận hành toàn bộ phần này thì phải xem được toàn bộ".
+  // Trang kho chỉ cho tài khoản riêng anh Tùng / anh Dũng xem; phòng AI đọc qua công cụ này (mã chung của nhân viên vẫn bị chặn).
+  server.registerTool(
+    "mk_doi_soat",
+    {
+      title: "Magickids: Đối soát đơn tới điểm kết thúc (tiền về / hoàn về kho)",
+      description:
+        "Số của mục Đối soát đơn trên trang kho: mọi đơn Shopee, Facebook (Viettel Post), TikTok từ ngày `tu`, theo tháng đặt đơn × chặng " +
+        "(chưa đóng, đang giao, giao xong chưa thu, đã thu chưa về tài khoản, đang hoàn, hủy chưa lấy lại, chưa có số…, và các chặng kết thúc). " +
+        "Kèm danh sách đơn CHƯA kết thúc để xử lý, lọc theo `thang` (YYYY-MM, tháng đặt), `chang`, `kenh`. Lần đầu tính mất 30–50 giây, sau đó dùng bản lưu 5 phút. " +
+        "Không có tên, SĐT, địa chỉ khách. Chỉ đọc.",
+      inputSchema: {
+        tu: date.optional().describe("Từ ngày đặt đơn, mặc định ngày 1 tháng trước (giờ VN)"),
+        thang: z.string().regex(/^\d{4}-\d{2}$/).optional().describe("Chỉ liệt kê đơn đặt trong tháng này, vd 2026-11"),
+        chang: z.array(z.enum(["chua_dong", "chua_co_so", "cho_lay", "dang_giao", "da_giao_chua_thu", "da_thu_tien", "dang_hoan", "huy_chua_lay"])).optional().describe("Chỉ liệt kê các chặng này"),
+        kenh: z.enum(["Shopee", "Facebook", "TikTok"]).optional(),
+        toi_da: z.coerce.number().int().min(1).max(1000).default(200).describe("Số đơn tối đa trong danh sách"),
+      },
+      annotations: ro,
+    },
+    safe(async ({ tu, thang, chang, kenh, toi_da }: { tu?: string; thang?: string; chang?: string[]; kenh?: string; toi_da: number }) => {
+      const now = Date.now();
+      const vn = new Date(now + 7 * 3600_000);
+      const macDinh = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+      const d = await doiSoatGop(tu ?? macDinh);
+      return { tu: tu ?? macDinh, doc_luc: vnTime(now), loi: d.loi, vtp: d.vtp, don_so_truoc: vnTime(d.donSoTruoc), ...tomTatDoiSoat(d.rows, { thang, chang, kenh, toiDa: toi_da }) };
+    })
+  );
+
   server.registerTool(
     "mk_kho_dong_hang",
     {

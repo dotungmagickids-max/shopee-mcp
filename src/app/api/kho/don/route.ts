@@ -11,8 +11,7 @@ import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
 import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
-import { doiSoatShopee, doiSoatTiktok, doiSoatViettel, duocXemDoiSoat, luuVtpVanDon, xoaNhanLucSai } from "@/lib/doi-soat-don";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { doiSoatGop, duocXemDoiSoat, luuVtpVanDon, xoaNhanLucSai } from "@/lib/doi-soat-don";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
 
 export const runtime = "nodejs";
@@ -91,12 +90,7 @@ export async function GET(request: Request) {
       if (!duocXemDoiSoat(tenTuVe(request, "kho"))) return json({ error: "Mục Đối soát đơn chỉ dành cho tài khoản riêng của anh Tùng và anh Dũng. Vào Cài đặt, đăng nhập bằng tài khoản riêng." }, 403);
       const tu = sp.get("tu") || "2026-12-01";
       if (!validDay(tu)) return json({ error: "tu phải có dạng YYYY-MM-DD" }, 400);
-      const goi = await cached(`doisoat2:${tu}`, 5 * 60_000, async () => {
-        const [sp, vt, tk] = await Promise.all([doiSoatShopee(tu), doiSoatViettel(tu), doiSoatTiktok(tu).catch((e) => ({ rows: [], loi: ["TikTok: " + (e instanceof Error ? e.message : String(e))] }))]);
-        const kq = { ...sp, loi: [...sp.loi, ...tk.loi], rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" })), ...tk.rows.map((x) => ({ ...x, kenh: "TikTok" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
-        return { z: gzipSync(JSON.stringify(kq)).toString("base64") }; // bản lưu nén (anh 08/12: lưu có tốn không)
-      }, () => true, moi);
-      return json(JSON.parse(gunzipSync(Buffer.from(goi.z, "base64")).toString("utf8")));
+      return json(await doiSoatGop(tu, moi));
     }
     const nq = sp.get("nhapquet");
     if (nq != null) return validDay(nq) ? json(await dsNhapQuet(nq)) : json({ error: "nhapquet phải có dạng YYYY-MM-DD" }, 400);

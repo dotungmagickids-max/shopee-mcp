@@ -6,6 +6,8 @@
  * Tiến trình lấy thẳng từ sàn/hãng (anh chốt 08/12: không dựa Pancake). Đợt 1: Shopee
  * (bảng orders + order_escrow do Autopilot đồng bộ từ Shopee API). Chỉ đọc.
  */
+import { gunzipSync, gzipSync } from "node:zlib";
+import { cached } from "./kho-store";
 import { allRows, db } from "./supabase";
 
 export type ChangDon =
@@ -19,11 +21,84 @@ export type ChangDon =
   | "huy_chua_lay" // đơn hủy sau khi đóng, chưa lấy lại hàng
   | "da_thanh_toan" // kết thúc: tiền đã rút về tài khoản
   | "hoan_ve_kho" // kết thúc
+  | "hoan_don_so" // kết thúc: hoàn của đơn đặt trước mốc dọn sổ, kho chưa quét (xem donSo)
+  | "huy_don_so" // kết thúc: hủy sau đóng của đơn đặt trước mốc dọn sổ, chưa bấm lấy lại
   | "huy_lay_lai" // kết thúc
   | "huy_truoc_dong" // kết thúc: hủy khi hàng chưa ra khỏi kho (chỉ để tính tỉ lệ hủy)
   | "hoan_tien"; // kết thúc: sàn hoàn tiền cho khách, không trả hàng về
 
-export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong", "hoan_tien"]);
+export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong", "hoan_tien", "hoan_don_so", "huy_don_so"]);
+
+/**
+ * Dọn sổ (anh Tùng 08/12/2026: "em clear các đơn hoàn hủy trước 25/11 đi"). Kho mới quét kiện hoàn trên phần mềm từ khoảng 25/11,
+ * nên đơn ĐẶT trước mốc này còn "đang hoàn" / "hủy chưa lấy lại" chỉ là chưa ghi nhận: coi như đã xong.
+ * Đánh dấu chặng riêng (không ghi là kho đã quét về) để vẫn phân biệt được. Không ghi gì vào sổ; đổi mốc bằng KHO_DON_SO_TRUOC=YYYY-MM-DD.
+ */
+/**
+ * Gộp số đối soát 3 kênh (Shopee, Facebook / Viettel, TikTok) từ ngày tu, có bản lưu nén 5 phút, đã dọn sổ.
+ * Dùng chung cho trang kho (GET ?doisoat=1) và nguồn đọc "doi_soat" của các phòng AI.
+ */
+export async function doiSoatGop(tu: string, moi = false): Promise<{ rows: Array<DongDoiSoat & { kenh: string }>; loi: string[]; vtp: { nhapLuc: number | null; soVd: number }; donSoTruoc: number; [k: string]: unknown }> {
+  const goi = await cached(`doisoat2:${tu}`, 5 * 60_000, async () => {
+    const [sp, vt, tk] = await Promise.all([doiSoatShopee(tu), doiSoatViettel(tu), doiSoatTiktok(tu).catch((e) => ({ rows: [] as DongDoiSoat[], loi: ["TikTok: " + (e instanceof Error ? e.message : String(e))] }))]);
+    const kq = { ...sp, loi: [...sp.loi, ...tk.loi], rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" })), ...tk.rows.map((x) => ({ ...x, kenh: "TikTok" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
+    return { z: gzipSync(JSON.stringify(kq)).toString("base64") }; // bản lưu nén (anh 08/12: lưu có tốn không)
+  }, () => true, moi);
+  const kq = JSON.parse(gunzipSync(Buffer.from(goi.z, "base64")).toString("utf8"));
+  const moc = mocDonSo();
+  return { ...kq, rows: donSo(kq.rows ?? [], moc), donSoTruoc: moc }; // dọn sổ hoàn / hủy đơn đặt trước mốc (anh 08/12)
+}
+
+const TEN_CHANG: Record<ChangDon, string> = {
+  chua_dong: "Chưa đóng", chua_co_so: "Chưa có số sàn / hãng", cho_lay: "Đã đóng, hãng chưa lấy", dang_giao: "Đang giao", da_giao_chua_thu: "Giao xong, chưa thu tiền",
+  da_thu_tien: "Đã thu, chưa về tài khoản", dang_hoan: "Đang hoàn", huy_chua_lay: "Hủy sau đóng, chưa lấy lại", da_thanh_toan: "Đã về tài khoản", hoan_ve_kho: "Hoàn đã về kho",
+  huy_lay_lai: "Hủy, đã lấy lại", huy_truoc_dong: "Hủy trước khi đóng", hoan_tien: "Hoàn tiền, không trả hàng", hoan_don_so: "Hoàn, đã dọn sổ", huy_don_so: "Hủy, đã dọn sổ",
+};
+const thangVn = (ms: number | null) => (ms == null ? "?" : new Date(ms + 7 * 3600_000).toISOString().slice(0, 7));
+const gioVn = (ms: number | null) => (ms == null ? null : new Date(ms + 7 * 3600_000).toISOString().slice(0, 16).replace("T", " "));
+
+/**
+ * Bản tóm tắt cho phòng AI: số đơn theo tháng đặt × chặng, và danh sách đơn CHƯA kết thúc (lọc tháng / chặng / kênh).
+ * Không có tên, SĐT, địa chỉ khách (nguồn số không có các trường này).
+ */
+export function tomTatDoiSoat(rows: Array<DongDoiSoat & { kenh?: string }>, o: { thang?: string; chang?: string[]; kenh?: string; toiDa: number }) {
+  const theoThang: Record<string, { don: number; ket_thuc: number; con_do: number; chang: Record<string, number> }> = {};
+  for (const r of rows) {
+    const m = thangVn(r.tao_luc);
+    const t = (theoThang[m] ??= { don: 0, ket_thuc: 0, con_do: 0, chang: {} });
+    t.don++;
+    if (KET_THUC.has(r.chang)) t.ket_thuc++;
+    else t.con_do++;
+    t.chang[TEN_CHANG[r.chang] ?? r.chang] = (t.chang[TEN_CHANG[r.chang] ?? r.chang] ?? 0) + 1;
+  }
+  const loc = rows.filter((r) => !KET_THUC.has(r.chang) && (!o.thang || thangVn(r.tao_luc) === o.thang) && (!o.chang?.length || o.chang.includes(r.chang)) && (!o.kenh || r.kenh === o.kenh));
+  loc.sort((a, b) => (a.tao_luc ?? 0) - (b.tao_luc ?? 0));
+  return {
+    theo_thang_dat: theoThang,
+    don_chua_ket_thuc: {
+      tong: loc.length,
+      hien: Math.min(loc.length, o.toiDa),
+      ds: loc.slice(0, o.toiDa).map((r) => ({
+        ma_don: r.ma_don, kenh: r.kenh ?? null, chang: r.chang, chang_ten: TEN_CHANG[r.chang] ?? r.chang, trang_thai: r.trang_thai, ly_do: r.ly_do ?? null,
+        dat_luc: gioVn(r.tao_luc), dong_luc: gioVn(r.dong_luc), lay_luc: gioVn(r.lay_luc), thu_luc: gioVn(r.thu_luc), ngay_tu_dong: r.ngay_tu_dong, ngay_tu_lay: r.ngay_tu_lay,
+        gia_tri: r.gia_tri, tien_ve: r.tien_ve, khong_video: r.khong_video,
+      })),
+    },
+  };
+}
+
+export function mocDonSo(env = process.env.KHO_DON_SO_TRUOC): number {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(env ?? "").trim()) ? String(env).trim() : "2026-11-25";
+  return Date.parse(`${d}T00:00:00+07:00`);
+}
+export function donSo<T extends { chang: ChangDon; tao_luc: number | null }>(rows: T[], truocMs: number): T[] {
+  return rows.map((r) => {
+    if (r.tao_luc == null || r.tao_luc >= truocMs) return r;
+    if (r.chang === "dang_hoan") return { ...r, chang: "hoan_don_so" as ChangDon };
+    if (r.chang === "huy_chua_lay") return { ...r, chang: "huy_don_so" as ChangDon };
+    return r;
+  });
+}
 
 export interface VideoDong {
   ma_don: string;
