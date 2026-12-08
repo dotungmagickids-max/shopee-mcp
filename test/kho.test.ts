@@ -76,6 +76,8 @@ describe("đơn cần đóng", () => {
     assert.equal(carrierGroup("Hỏa Tốc - Trong Ngày"), "Hỏa tốc");
     assert.equal(carrierGroup("Giao Hàng Nhanh"), "GHN");
     assert.equal(carrierGroup("VTP"), "Viettel Post");
+    assert.equal(carrierGroup("Tủ nhận hàng - Viettel Smartbox"), "Tủ, điểm nhận hàng");
+    assert.equal(carrierGroup("Điểm nhận hàng"), "Tủ, điểm nhận hàng");
     assert.equal(carrierGroup(""), "Chưa rõ");
   });
   it("cuối ngày theo giờ Việt Nam", () => assert.equal(new Date(endOfTodayVN(now)).toISOString(), "2026-11-20T16:59:59.999Z"));

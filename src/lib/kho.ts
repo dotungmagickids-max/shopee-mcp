@@ -282,6 +282,8 @@ export function carrierGroup(name: string | null | undefined): string {
   const raw = String(name ?? "").trim();
   const s = raw.toLowerCase();
   if (/instant|hỏa tốc|hoả tốc|hoa toc|siêu tốc|ahamove|grab|be ?delivery|trong ngày|4 giờ|2 giờ/.test(s)) return "Hỏa tốc";
+  // Tủ nhận hàng / điểm nhận hàng của Shopee: tem riêng, xếp trước Viettel ("Tủ nhận hàng - Viettel Smartbox" không phải đơn Viettel Post)
+  if (/tủ nhận|điểm nhận|smartbox|locker|pickup point/.test(s)) return "Tủ, điểm nhận hàng";
   if (/spx|shopee xpress|shopee express/.test(s)) return "SPX";
   if (/ghn|giao hàng nhanh/.test(s)) return "GHN";
   if (/viettel|vtp/.test(s)) return "Viettel Post";
