@@ -190,8 +190,8 @@ details.log div{max-height:120px;overflow:auto;font-family:Consolas,monospace}
 .tv b{font-size:18px}
 .tv.bad b{color:var(--red)}
 /* anh Tùng 01/12/2026: tóm tắt Soát đơn gọn lại, ô nhỏ xếp lưới cho đỡ kéo */
-.dsk{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 12px}.dskc{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff;border-left:6px solid #16a34a}.dskc span{display:block;font-size:13px;color:#555}.dskc b{display:block;font-size:24px;margin:2px 0}.dskc small{color:#666}.dskc.vang{border-left-color:#f59e0b}.dskc.xanh{border-left-color:#3b82f6}.dskc.do{border-left-color:#dc2626;background:#fff7f7}.dskc.do b{color:#dc2626}.dskc.ok b{color:#15803d}
-.dsbox{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff;margin:0 0 12px}.dsbox .tsec{margin:0 0 8px;font-size:15px}.dsflow{display:flex;height:30px;border-radius:8px;overflow:hidden;gap:2px}.dsflow div{cursor:pointer;min-width:4px}.dsleg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px}.dsli{border:0;background:none;padding:2px 0;font:inherit;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:5px}.dsli i{width:12px;height:12px;border-radius:3px;display:inline-block}.dsli em{color:#dc2626;font-style:normal;font-weight:700}.dswarn{margin-top:8px;color:#b91c1c;font-weight:700;font-size:13px}
+.dsk{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 12px}.dskc{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff;border-left:6px solid #16a34a}.dskc span{display:block;font-size:13px;color:#555}.dskc b{display:block;font-size:24px;margin:2px 0}.dskc small{color:#666}.dskc.vang{border-left-color:#f59e0b}.dskc.xanh{border-left-color:#3b82f6}.dskc.do{border-left-color:#dc2626;background:#fff7f7}.dskc.do b{color:#dc2626}.dskc.cam{border-left-color:#f97316}.dskc.ok b{color:#15803d}
+.dsbox{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff;margin:0 0 12px}.dsbox .tsec{margin:0 0 8px;font-size:15px}.dsflow{display:flex;height:30px;border-radius:8px;overflow:hidden;gap:2px}.dsflow div{min-width:4px}.dsleg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px}.dsli{border:0;background:none;padding:2px 0;font:inherit;font-size:13px;cursor:default;display:flex;align-items:center;gap:5px}.dsli i{width:12px;height:12px;border-radius:3px;display:inline-block}.dsli em{color:#dc2626;font-style:normal;font-weight:700}.dswarn{margin-top:8px;color:#b91c1c;font-weight:700;font-size:13px}
 .dsg{display:grid;grid-template-columns:3fr 2fr;gap:12px}.dscol{display:flex;align-items:flex-end;gap:4px;height:150px;padding-top:16px}.dsc{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}.dsb{width:70%;background:#fbbf24;border-radius:4px 4px 0 0;display:flex;align-items:flex-end;min-height:1px}.dsb2{width:100%;background:#16a34a;border-radius:4px 4px 0 0}.dsv{font-size:10px;color:#555;white-space:nowrap}.dsd{font-size:11px;color:#777;margin-top:2px}.dssp{display:grid;grid-template-columns:72px 1fr auto;gap:8px;align-items:center;margin:8px 0}.dsspb{display:flex;height:16px;background:#f3f4f6;border-radius:6px;overflow:hidden}.dssp span{font-size:13px;white-space:nowrap}
 @media(max-width:700px){.dsk{grid-template-columns:1fr 1fr}.dskc b{font-size:19px}.dsg{grid-template-columns:1fr}.dsv{display:none}}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:0 0 4px}
@@ -620,10 +620,10 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <h2>Đối soát đơn</h2>
   <div class="filters">
     <label>Đơn đặt từ ngày <input type="date" id="dsTu"></label>
-    <select id="dsLoc"><option value="treo">Đơn treo (quá hạn)</option><option value="mo">Chưa kết thúc</option><option value="xong">Đã kết thúc</option><option value="">Tất cả</option></select>
+    <select id="dsLoc" hidden><option value="">Tất cả</option><option value="treo">Đơn treo (quá hạn)</option><option value="mo">Chưa kết thúc</option><option value="xong">Đã kết thúc</option></select>
     <select id="dsKenh"><option value="">Mọi kênh</option><option>Shopee</option><option>Facebook</option></select>
-    <select id="dsChang"><option value="">Mọi chặng</option></select>
-    <input type="search" id="dsQ" placeholder="Tìm mã đơn">
+    <select id="dsChang" hidden><option value="">Mọi chặng</option></select>
+    <input type="search" id="dsQ" placeholder="Tìm mã đơn" hidden>
     <button id="btnDsReload" class="primary">Tải lại</button>
     <button id="btnDsCsv">Xuất CSV</button>
     <button id="btnDsVtp" title="File danh sách vận đơn tải ở viettelpost.vn → Quản lý vận đơn → Xuất Excel">📥 Nhập file Viettel</button><input type="file" id="dsVtpFile" accept=".xlsx" multiple hidden>
@@ -631,8 +631,9 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <div class="hint" id="dsInfo" style="margin:6px 0;white-space:normal"></div>
     <details style="margin:0 0 6px"><summary class="hint" style="cursor:pointer">Số lấy từ đâu, tính thế nào</summary><div class="hint" id="dsNguon" style="white-space:normal"></div></details>
   <div id="dsCards" style="margin:6px 0 10px"></div>
-  <details id="dsHanBox" style="margin:0 0 10px"><summary style="cursor:pointer">Hạn từng chặng (bấm để sửa)</summary><div class="filters" style="margin-top:6px"><label>Đóng → hãng lấy <input type="number" id="dsHanLay" min="0" max="30" style="width:56px;min-width:0"> ngày</label><label>Đang giao <input type="number" id="dsHanGiao" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Giao xong → thu tiền <input type="number" id="dsHanTien" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Thu tiền → thanh toán về tài khoản <input type="number" id="dsHanTt" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Đang hoàn → về kho <input type="number" id="dsHanHoan" min="0" max="60" style="width:56px;min-width:0"> ngày</label></div></details>
-  <table class="t" id="dsTb"><thead><tr><th class="num">STT</th><th>Mã đơn</th><th>Kênh</th><th>Chặng</th><th>Đóng lúc</th><th class="num">Số ngày</th><th>Quá hạn</th><th>Phụ trách</th><th class="num">Tiền đơn</th><th class="num">Tiền về</th></tr></thead><tbody id="dsBody"></tbody></table>
+  <!-- 08/12: trang chỉ tổng hợp; bảng đơn và hạn để ẩn (đơn có vấn đề xử lý ở Soát đơn, Viettel giao có vấn đề); CSV vẫn xuất đủ đơn -->
+  <details id="dsHanBox" hidden style="margin:0 0 10px"><summary style="cursor:pointer">Hạn từng chặng (bấm để sửa)</summary><div class="filters" style="margin-top:6px"><label>Đóng → hãng lấy <input type="number" id="dsHanLay" min="0" max="30" style="width:56px;min-width:0"> ngày</label><label>Đang giao <input type="number" id="dsHanGiao" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Giao xong → thu tiền <input type="number" id="dsHanTien" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Thu tiền → thanh toán về tài khoản <input type="number" id="dsHanTt" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Đang hoàn → về kho <input type="number" id="dsHanHoan" min="0" max="60" style="width:56px;min-width:0"> ngày</label></div></details>
+  <table class="t" id="dsTb" hidden><thead><tr><th class="num">STT</th><th>Mã đơn</th><th>Kênh</th><th>Chặng</th><th>Đóng lúc</th><th class="num">Số ngày</th><th>Quá hạn</th><th>Phụ trách</th><th class="num">Tiền đơn</th><th class="num">Tiền về</th></tr></thead><tbody id="dsBody"></tbody></table>
 </section>
 </div>
 
@@ -1420,15 +1421,16 @@ function dsVe(){
   const treo=rows.filter(r=>r.tre!=null&&r.tre>=0),cnt=c=>rows.filter(r=>r.chang===c),tong=(xs,k)=>xs.reduce((a,x)=>a+(x[k]||0),0);
   const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
   const tr=n=>n>=1e9?(n/1e9).toFixed(2).replace('.',',')+' tỷ':n>=1e6?(n/1e6).toFixed(1).replace('.',',')+' tr':fmt(n)+' đ';
-  const loc0=(chang,loc)=>{$('dsChang').value=chang||'';$('dsLoc').value=loc;dsVe();$('dsTb').scrollIntoView({behavior:'smooth',block:'start'});};
+  const loc0=()=>{};
   // 1. bốn ô tiền
   const k=mk('div','dsk');cards.append(k);
-  const o=(cls,label,val,sub,fn)=>{const c=mk('div','dskc '+cls);c.append(mk('span','',label),mk('b','',val),mk('small','',sub));if(fn){c.style.cursor='pointer';c.onclick=fn;}k.append(c);};
+  const o=(cls,label,val,sub,fn)=>{const c=mk('div','dskc '+cls);c.append(mk('span','',label),mk('b','',val),mk('small','',sub));k.append(c);};
   const tt=cnt('da_thanh_toan'),thu=cnt('da_thu_tien'),chua=rows.filter(r=>r.chang==='dang_giao'||r.chang==='da_giao_chua_thu');
   o('ok','Đã về tài khoản',tr(tong(tt,'tien_ve')),tt.length+' đơn',()=>loc0('da_thanh_toan',''));
   o('vang','Sàn / hãng đang giữ',tr(tong(thu,'tien_ve')),thu.length+' đơn đã thu, chưa chuyển về',()=>loc0('da_thu_tien',''));
   o('xanh','Đang trên đường',tr(tong(chua,'gia_tri')),chua.length+' đơn đang giao, chưa thu',()=>loc0('dang_giao',''));
-  o(treo.length?'do':'ok','Đơn treo (quá hạn)',fmt(treo.length),treo.length?'bấm để xem danh sách':'mọi đơn trong hạn',()=>loc0('','treo'));
+  const hh=rows.filter(r=>/hoan|huy/.test(r.chang)),dangHoan=cnt('dang_hoan').length+cnt('huy_chua_lay').length;
+  o('cam','Hoàn, hủy',fmt(hh.length)+' đơn',tr(tong(hh,'gia_tri'))+(dangHoan?' · '+dangHoan+' đơn chưa về kho':' · đã về kho hết'));
   // 2. thanh hành trình đơn
   const PH=[['chua_dong','Chưa đóng','#9ca3af'],['cho_lay','Chờ hãng lấy','#93c5fd'],['dang_giao','Đang giao','#3b82f6'],['da_giao_chua_thu','Giao xong, chưa thu','#8b5cf6'],['da_thu_tien','Đã thu, chưa về TK','#f59e0b'],['da_thanh_toan','Đã về tài khoản','#16a34a'],['dang_hoan','Đang hoàn','#f97316'],['hoan_ve_kho','Hoàn về kho','#a3a3a3'],['huy_chua_lay','Hủy chưa lấy lại','#ef4444'],['huy_lay_lai','Hủy đã lấy lại','#d4d4d4'],['chua_co_so','Chưa có số','#e5e7eb']];
   const hb=mk('div','dsbox');cards.append(hb);
@@ -1436,8 +1438,8 @@ function dsVe(){
   const bar=mk('div','dsflow'),leg=mk('div','dsleg');hb.append(bar,leg);
   for(const [c,ten,mau] of PH){const n=cnt(c).length;if(!n)continue;const nt=rows.filter(r=>r.chang===c&&r.tre!=null&&r.tre>=0).length;
     const seg=mk('div');seg.style.cssText='flex:'+n+';background:'+mau;seg.title=ten+': '+n+' đơn';seg.onclick=()=>loc0(c,'');bar.append(seg);
-    const it=mk('button','dsli');const dot=mk('i');dot.style.background=mau;it.append(dot,mk('span','',ten+' '),mk('b','',fmt(n)));if(nt){const t=mk('em','',' · treo '+nt);it.append(t);}it.onclick=()=>loc0(c,'');leg.append(it);}
-  const kv=rows.filter(r=>r.khong_video).length;if(kv){const w=mk('div','dswarn','⚠ '+kv+' đơn đã đi nhưng kho KHÔNG có video đóng hàng');w.onclick=()=>{$('dsQ').value='';loc0('','');};hb.append(w);}
+    const it=mk('button','dsli');const dot=mk('i');dot.style.background=mau;it.append(dot,mk('span','',ten+' '),mk('b','',fmt(n)));it.onclick=()=>loc0(c,'');leg.append(it);}
+  const kv=rows.filter(r=>r.khong_video).length;if(kv){hb.append(mk('div','dswarn','⚠ '+kv+' đơn đã đi nhưng kho KHÔNG có video đóng hàng'));}
   // 3. biểu đồ tiền về theo ngày (14 ngày) + tốc độ tiền về theo kênh
   const g=mk('div','dsg');cards.append(g);
   const c1=mk('div','dsbox');g.append(c1);c1.append(mk('h3','tsec','Tiền thu về theo ngày (14 ngày)'));
@@ -1454,6 +1456,14 @@ function dsVe(){
   for(const kn of kenhs){const xs=rows.filter(r=>(r.kenh||'Shopee')===kn);const a1=tb(xs.filter(r=>r.thu_luc&&(r.dong_luc||r.tao_luc)).map(r=>(r.thu_luc-(r.dong_luc||r.tao_luc))/86400000)),a2=tb(xs.filter(r=>r.thu_luc&&r.tt_luc).map(r=>(r.tt_luc-r.thu_luc)/86400000));dong.push([kn,a1,a2]);maxNgay=Math.max(maxNgay,(a1||0)+(a2||0));}
   for(const [kn,a1,a2] of dong){const row=mk('div','dssp');row.append(mk('b','',kn));const tbar=mk('div','dsspb');const s1=mk('div');s1.style.cssText='width:'+((a1||0)*100/maxNgay)+'%;background:#f59e0b';const s2=mk('div');s2.style.cssText='width:'+((a2||0)*100/maxNgay)+'%;background:#16a34a';tbar.append(s1,s2);row.append(tbar,mk('span','',(a1==null?'–':a1.toFixed(1).replace('.',','))+' + '+(a2==null?'–':a2.toFixed(1).replace('.',','))+' ngày'));c2.append(row);}
   c2.append(mk('div','hint','Vàng: từ lúc đóng hàng tới lúc sàn / hãng thu được tiền. Xanh: từ lúc thu tới lúc về tài khoản.'));
+  /* tổng hợp theo kênh */
+  const kb=mk('div','dsbox');cards.append(kb);kb.append(mk('h3','tsec','Tổng hợp theo kênh'));
+  const t=mk('table','t'),hr=t.createTHead().insertRow();for(const x of ['Kênh','Đơn','Đã về tài khoản','Sàn / hãng đang giữ','Đang trên đường','Chưa đóng, chờ lấy','Hoàn, hủy','% kết thúc'])hr.append(mk('th',x==='Kênh'?'':'num',x));
+  const tb2=t.createTBody(),dongK=(ten,xs)=>{const rr=tb2.insertRow(),c=(v,cl)=>{const x=rr.insertCell();x.textContent=v;x.className=cl||'num';};const g2=k=>xs.filter(r=>r.chang===k);
+    c(ten,'');c(fmt(xs.length));c(tr(tong(g2('da_thanh_toan'),'tien_ve')));c(tr(tong(g2('da_thu_tien'),'tien_ve')));c(tr(tong(xs.filter(r=>r.chang==='dang_giao'||r.chang==='da_giao_chua_thu'),'gia_tri')));
+    c(fmt(xs.filter(r=>r.chang==='chua_dong'||r.chang==='cho_lay').length));c(fmt(xs.filter(r=>/hoan|huy/.test(r.chang)).length));c(Math.round(xs.filter(r=>DS_XONG.has(r.chang)).length*100/Math.max(1,xs.length))+'%');};
+  for(const kn of kenhs)dongK(kn,rows.filter(r=>(r.kenh||'Shopee')===kn));if(kenhs.length>1){dongK('Tổng',rows);tb2.rows[tb2.rows.length-1].style.fontWeight='700';}
+  const w2=mk('div','wrap');w2.append(t);kb.append(w2);
   const loc=$('dsLoc').value,ch=$('dsChang').value,q=$('dsQ').value.trim().toUpperCase();
   const list=rows.filter(r=>(!loc||(loc==='treo'?r.tre!=null&&r.tre>=0:loc==='mo'?!r.xong:r.xong))&&(!ch||r.chang===ch)&&(!q||r.ma_don.includes(q)))
     .sort((a,b)=>(b.tre==null?-1e9:b.tre)-(a.tre==null?-1e9:a.tre)||(a.dong_luc||a.tao_luc||0)-(b.dong_luc||b.tao_luc||0));
