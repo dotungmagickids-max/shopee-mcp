@@ -327,7 +327,8 @@ export function gopVtp(cu: VtpLuu | undefined, moi: VtpVanDon, now: number): Vtp
   return {
     ...moi,
     giao_luc: cu?.giao_luc ?? (giao ? (moi.luc ?? now) : null),
-    nhan_luc: cu?.nhan_luc ?? (moi.dsoat === "Đã nhận COD" ? (cu ? now : null) : null), // lần nhập đầu tiên: chưa biết ngày Viettel trả
+    // chỉ ghi mốc khi THẤY đơn chuyển sang "Đã nhận COD" giữa hai lần nhập (lần trước chưa nhận); đã nhận từ trước thì không biết ngày
+    nhan_luc: cu?.nhan_luc ?? (moi.dsoat === "Đã nhận COD" && cu && cu.dsoat !== "Đã nhận COD" ? now : null),
     nhap_luc: now,
   };
 }
@@ -608,4 +609,16 @@ export function duocXemDoiSoat(ten: string | null, ds = process.env.KHO_DOI_SOAT
   const chuan = (x: string) => x.normalize("NFC").trim().toLowerCase();
   const list = (ds?.trim() ? ds.split(",") : ["anh Tùng", "Dũng"]).map(chuan).filter(Boolean);
   return list.includes(chuan(ten));
+}
+
+/** Sửa một lần (08/12/2026): xóa mốc "nhận COD" ghi nhầm khi nhập lại file trong khoảng [tuMs, denMs]. */
+export async function xoaNhanLucSai(tuMs: number, denMs: number): Promise<{ sua: number }> {
+  const all = await allRows<{ khoa: string; du_lieu: VtpLuu }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "vtp-vd").order("khoa"));
+  const sai = all.filter((r) => r.du_lieu?.nhan_luc != null && r.du_lieu.nhan_luc >= tuMs && r.du_lieu.nhan_luc <= denMs);
+  const iso = new Date().toISOString();
+  for (const b of chunk(sai, 400)) {
+    const w = await db().from("kho_ghi_chu").upsert(b.map((r) => ({ pham_vi: "vtp-vd", khoa: r.khoa, du_lieu: { ...r.du_lieu, nhan_luc: null }, cap_nhat: iso })));
+    if (w.error) throw new Error(`kho_ghi_chu: ${w.error.message}`);
+  }
+  return { sua: sai.length };
 }
