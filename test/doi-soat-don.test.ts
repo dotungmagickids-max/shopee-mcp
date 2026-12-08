@@ -150,3 +150,18 @@ test("phí vận chuyển, phí hoàn: Shopee từ escrow (hoàn chưa có số 
   assert.equal(h.phi_vc, 0); assert.equal(h.phi_hoan, 16000);
   assert.equal(changViettel("PKE1", v("Shop hủy lấy"), null, new Set(), new Set(), [], NOW).chang, "huy_truoc_dong");
 });
+
+test("Shopee trả hàng sau khi giao: có trả hàng → đang hoàn / hoàn về kho; hoàn tiền không trả hàng → hoan_tien", () => {
+  const vids = ["R1", "R2", "R3"].map((m) => ({ ma_don: m, bat_dau: ngay(9) }));
+  const don = [d("R1", "COMPLETED", 8), d("R2", "COMPLETED", 8), d("R3", "COMPLETED", 8)];
+  const tra = new Map([["R1", { can_tra: true }], ["R2", { can_tra: true }], ["R3", { can_tra: false }]]);
+  const r = tinhDoiSoat(vids, don, [], new Set(["R2"]), new Set(), NOW, 0, { thu: new Map(), rut: new Map() }, tra);
+  assert.deepEqual(Object.fromEntries(r.map((x) => [x.ma_don, x.chang])), { R1: "dang_hoan", R2: "hoan_ve_kho", R3: "hoan_tien" });
+});
+
+test("Viettel: đơn không COD là đã thanh toán nhưng không đưa vào đo tốc độ về tài khoản", async () => {
+  const { changViettel } = await import("../src/lib/doi-soat-don");
+  const x = changViettel("PKE1", { ma: "PKE1", tao: NOW - 5 * 86400_000, tt: "Giao thành công", ly_do: "", cod: 0, cuoc: 16000, dsoat: "Không có COD", luc: NOW - 86400_000 }, NOW - 5 * 86400_000, new Set(), new Set(), [], NOW);
+  assert.equal(x.chang, "da_thanh_toan");
+  assert.equal(x.tt_luc, null);
+});

@@ -20,9 +20,10 @@ export type ChangDon =
   | "da_thanh_toan" // kết thúc: tiền đã rút về tài khoản
   | "hoan_ve_kho" // kết thúc
   | "huy_lay_lai" // kết thúc
-  | "huy_truoc_dong"; // kết thúc: hủy khi hàng chưa ra khỏi kho (chỉ để tính tỉ lệ hủy)
+  | "huy_truoc_dong" // kết thúc: hủy khi hàng chưa ra khỏi kho (chỉ để tính tỉ lệ hủy)
+  | "hoan_tien"; // kết thúc: sàn hoàn tiền cho khách, không trả hàng về
 
-export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong"]);
+export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong", "hoan_tien"]);
 
 export interface VideoDong {
   ma_don: string;
@@ -77,6 +78,7 @@ const so0 = (v: unknown) => Number(v ?? 0) || 0;
 /** Phí vận chuyển, phí hoàn của đơn Shopee từ escrow (cùng cách tính với Autopilot fees.ts). */
 export function phiShopee(raw: any, chang: ChangDon): { phi_vc: number | null; phi_hoan: number | null } {
   const hoan = chang === "dang_hoan" || chang === "hoan_ve_kho";
+  if (!raw && chang === "hoan_tien") return { phi_vc: null, phi_hoan: 0 };
   if (!raw) return { phi_vc: null, phi_hoan: hoan ? PHI_HOAN_SHOPEE : null };
   const vc = Math.max(0, so0(raw.actual_shipping_fee) - so0(raw.shopee_shipping_rebate) - so0(raw.buyer_paid_shipping_fee) - so0(raw.shipping_fee_discount_from_3pl));
   const ph = so0(raw.reverse_shipping_fee) + so0(raw.final_return_to_seller_shipping_fee);
@@ -98,6 +100,7 @@ export function tinhDoiSoat(
   now = Date.now(),
   tuMs = 0,
   vi: ViShopee = { thu: new Map(), rut: new Map() },
+  traHang: Map<string, { can_tra: boolean | null }> = new Map(), // yêu cầu trả hàng / hoàn tiền Shopee còn hiệu lực
 ): DongDoiSoat[] {
   const dong = new Map<string, number>();
   for (const v of videos) {
@@ -131,6 +134,7 @@ export function tinhDoiSoat(
     let chang: ChangDon;
     if (dongLuc == null && !lay && (st === "READY_TO_SHIP" || st === "PROCESSED" || st === "RETRY_SHIP")) chang = "chua_dong";
     else if ((st === "CANCELLED" || st === "IN_CANCEL") && dongLuc == null && !lay && !veKho.has(ma)) chang = "huy_truoc_dong";
+    else if (traHang.has(ma)) chang = traHang.get(ma)!.can_tra === false ? "hoan_tien" : veKho.has(ma) ? "hoan_ve_kho" : "dang_hoan"; // anh 08/12: đếm đủ đơn trả hàng sau khi đã giao
     else if (thu && ttLuc) chang = "da_thanh_toan";
     else if (thu || (st === "COMPLETED" && t && num(t.escrow_amount) != null)) chang = "da_thu_tien";
     else if (st === "COMPLETED") chang = "da_giao_chua_thu";
@@ -238,6 +242,13 @@ export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: strin
   ]);
   const veKho = maTuSoHoan(Object.fromEntries(hoan.map((r) => [r.khoa, r.du_lieu ?? {}])));
   const layLai = new Set(huy.filter((r) => (r.du_lieu ?? {}).state === "lay-lai").map((r) => r.khoa.toUpperCase()));
+  // yêu cầu trả hàng / hoàn tiền Shopee (Autopilot đồng bộ 45 ngày vào shopee_returns)
+  const traHang = new Map<string, { can_tra: boolean | null }>();
+  for (const b of chunk([...new Set(don.map((d) => d.order_sn))], 200)) {
+    const q = await db().from("shopee_returns").select("order_sn, status, needs_logistics").in("order_sn", b).in("status", ["ACCEPTED", "REQUESTED", "PROCESSING", "JUDGING", "SELLER_DISPUTE"]);
+    if (q.error) throw new Error(`shopee_returns: ${q.error.message}`);
+    for (const x of q.data ?? []) traHang.set(String(x.order_sn).toUpperCase(), { can_tra: x.needs_logistics ?? null });
+  }
   // ví Shopee của từng shop (tiền vào ví, lần rút về tài khoản)
   const vi: ViShopee = { thu: new Map(), rut: new Map() };
   const viLoi: string[] = [];
@@ -252,7 +263,7 @@ export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: strin
       viLoi.push(`ví shop ${sid}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai, Date.now(), tuMs, vi);
+  const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai, Date.now(), tuMs, vi, traHang);
   return { at: Date.now(), tu, rows, khongCoSo: rows.filter((r) => r.chang === "chua_co_so").length, loi: viLoi };
 }
 
@@ -358,7 +369,7 @@ export function changViettel(
   if (!v) chang = dongLuc == null ? "chua_dong" : "chua_co_so";
   else if (tt === "Giao thành công") {
     thuLuc = v.giao_luc ?? v.luc;
-    if (v.dsoat === "Không có COD") { chang = "da_thanh_toan"; ttLuc = thuLuc; tienVe = 0; } // khách chuyển khoản trước
+    if (v.dsoat === "Không có COD") { chang = "da_thanh_toan"; tienVe = 0; } // khách chuyển khoản trước: không đo tốc độ tiền về
     else if (v.dsoat === "Đã nhận COD") { chang = "da_thanh_toan"; ttLuc = v.nhan_luc ?? null; tienVe = v.cod - v.cuoc; }
     else { chang = "da_thu_tien"; tienVe = v.cod - v.cuoc; } // Viettel đang giữ tiền thu hộ
   } else if (co(veKho)) chang = tt === "Shop hủy lấy" ? "huy_lay_lai" : "hoan_ve_kho";
