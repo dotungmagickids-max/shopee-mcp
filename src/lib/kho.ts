@@ -679,6 +679,33 @@ function findShop(name: string) {
   return shop;
 }
 
+/**
+ * Tem Shopee khi chưa chắc tên shop (trang kho chỉ có tên nguồn Pancake, hoặc in lại theo mã đơn):
+ * tên shop đúng thì dùng luôn; không thì tra từng shop xem đơn thuộc shop nào rồi lấy tem theo shop đó. Chỉ đọc khi tra.
+ */
+export async function shopeeLabelsAny(shopName: string, sns: string[]): Promise<{ files: Array<{ type: string; carrier: string; orders: string[]; pdf: string }>; failed: Failed[] }> {
+  if (shops().some((s) => s.name === shopName || String(s.shopId) === shopName)) return shopeeLabels(shopName, sns);
+  const of = new Map<string, string>();
+  for (const s of shops()) {
+    const left = sns.filter((x) => !of.has(x));
+    if (!left.length) break;
+    try {
+      const r = await callShopee(s.shopId, "order.get_order_detail", { order_sn_list: left.join(",") });
+      for (const o of r.response?.order_list ?? []) if (left.includes(String(o.order_sn))) of.set(String(o.order_sn), s.name);
+    } catch {
+      /* shop này không có đơn nào trong số đó */
+    }
+  }
+  const out: { files: Array<{ type: string; carrier: string; orders: string[]; pdf: string }>; failed: Failed[] } = { files: [], failed: [] };
+  for (const sn of sns) if (!of.has(sn)) out.failed.push({ id: sn, reason: "Không thấy đơn này trên shop Shopee nào" });
+  for (const name of new Set(of.values())) {
+    const r = await shopeeLabels(name, sns.filter((x) => of.get(x) === name));
+    out.files.push(...r.files);
+    out.failed.push(...r.failed);
+  }
+  return out;
+}
+
 /** Chạy fn cho từng phần tử, tối đa n việc cùng lúc. */
 async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>): Promise<void> {
   for (const part of chunk(items, n)) await Promise.all(part.map(fn));

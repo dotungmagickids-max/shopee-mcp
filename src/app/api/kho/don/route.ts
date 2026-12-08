@@ -1,5 +1,5 @@
 import { tiktokLabels } from "@/lib/kho-tem-tiktok";
-import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakePrint, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush, vtpTrangPush } from "@/lib/kho";
+import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakePrint, pancakeStock, shopeeLabelsAny, productCatalog, returnsExpected, shopeeArrange, vtpMailPush, vtpTrangPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
 import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, dsNhapQuet, duyetChotKiem, ghiNhapQuet, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
@@ -171,7 +171,7 @@ export async function GET(request: Request) {
  *   action "invtp"   { orders: string[] mã đơn Pancake, tối đa 8 } → { files: [{ id, pdf (base64) }], failed[] }
  *                     file in đơn theo mẫu in Pancake (đơn Viettel, vận chuyển ngoài). Chỉ đọc Pancake.
  *   action "intiktok" { orders: string[] mã đơn TikTok, tối đa 8 } → { files: [{ id, pdf (base64) }], failed[] } tem TikTok A6. Chỉ đọc TikTok.
- * Tem vận đơn Shopee: { action, shop, orders: string[] (tối đa 50) }
+ * Tem vận đơn Shopee: { action, shop, orders: string[] (tối đa 50) }. Với "tem", shop có thể để trống / sai: máy chủ tự tra shop của đơn.
  *   action "tem"     → { files: [{ type, carrier, orders[], pdf (base64) }], failed: [{ id, reason }] }. Không đổi trạng thái đơn.
  *   action "chuanbi" → { done[], failed[] }. Bấm "chuẩn bị hàng" trên Shopee (lệnh ghi thật); chỉ chạy khi máy chủ đặt KHO_CHUAN_BI=1.
  *                      Thêm cach: "pickup" (mặc định, hãng tới lấy) | "dropoff" (tự mang ra bưu cục).
@@ -308,9 +308,11 @@ export async function POST(request: Request) {
   }
   const shop = String(body?.shop ?? "");
   const orders = [...new Set((Array.isArray(body?.orders) ? body.orders : []).map((x: unknown) => String(x).trim().toUpperCase()))] as string[];
-  if (!shop || !orders.length || orders.length > 50 || orders.some((x) => !/^[A-Z0-9]{10,20}$/.test(x))) return json({ error: "Cần shop và 1 đến 50 mã đơn Shopee hợp lệ" }, 400);
+  if (!orders.length || orders.length > 50 || orders.some((x) => !/^[A-Z0-9]{10,20}$/.test(x))) return json({ error: "Cần 1 đến 50 mã đơn Shopee hợp lệ" }, 400);
+  if (!shop && body?.action !== "tem") return json({ error: "Cần shop" }, 400);
   try {
-    if (body?.action === "tem") return json(await shopeeLabels(shop, orders));
+    // tem: shop không rõ (tên nguồn Pancake, in lại theo mã) thì máy chủ tự tra đơn thuộc shop nào
+    if (body?.action === "tem") return json(await shopeeLabelsAny(shop, orders));
     if (body?.action === "chuanbi") return json(await shopeeArrange(shop, orders, body?.cach === "dropoff" ? "dropoff" : "pickup"));
     return json({ error: "action phải là tem hoặc chuanbi" }, 400);
   } catch (err) {

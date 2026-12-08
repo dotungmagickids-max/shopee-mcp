@@ -560,12 +560,14 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <div class="filters">
     <label>Ngày <input type="date" id="sDay"></label>
     <button id="btnSoatPaste" class="primary">Nhập đơn cần đóng (file PDF tem hoặc dán mã)</button>
+    <span style="display:inline-flex;gap:4px"><input id="inMa" placeholder="Mã đơn / mã vận đơn" autocomplete="off" style="width:190px"><button id="btnInMa" title="In lại tem / phiếu đóng hàng của một đơn: Shopee in tem Shopee, Facebook in phiếu theo mẫu Pancake, TikTok in tem TikTok">In lại theo mã</button></span>
     <button id="btnSoatReload">Tải lại</button>
     <label><input type="checkbox" id="sAll"> Hiện cả đơn đã đóng</label>
     <button id="btnSoatCsv">Xuất CSV</button>
     <button id="btnSoatClear" class="danger">Xóa danh sách ngày này</button>
   </div>
   <!-- anh Tùng 01/12/2026: Tiến độ đóng hàng gộp vào Soát đơn (trùng nhau): tóm tắt ở đầu, bảng soát chi tiết ở dưới -->
+  <div id="inMaBox" class="tembox noprint" hidden style="margin:6px 0"></div>
   <div id="inHold" hidden></div>
   <!-- anh Tùng 08/12/2026: bỏ phiếu lấy hàng, nút tải dữ liệu sàn và các bảng đề xuất (thừa). Chỉ còn kết quả in; dữ liệu sàn tự tải ngầm để biết đơn gấp -->
   <div id="inBox" class="noprint" hidden style="margin:6px 0 4px">
@@ -2941,7 +2943,7 @@ function phanNhom(list){
 /* In đơn Viettel / vận chuyển ngoài theo mẫu in Pancake (anh Tùng 08/12/2026). Máy chủ lấy file in từng đơn trên Pancake (chỉ đọc);
    trang kho ghép thành một lượt in theo thứ tự phân loại ở trên. File có thông tin khách: chỉ hiện để in, không lưu. */
 const IN_PDF={vtp:{action:'invtp',ten:'đơn Viettel',nguon:'mẫu in Pancake',may:'máy in đơn Viettel'},tiktok:{action:'intiktok',ten:'tem TikTok',nguon:'tem gốc của TikTok',may:'máy in tem'}};
-async function inVtp(list0,kind){
+async function inVtp(list0,kind,boxArg){
   const K=IN_PDF[kind||'vtp'];
   if(TEM.busy)return;
   if(!checkOn()){banner('Chưa đăng nhập dịch vụ nên chưa in được.','err');return;}
@@ -2950,7 +2952,7 @@ async function inVtp(list0,kind){
   const again=list.filter(o=>TEM.printed[o.id]);
   if(again.length&&!confirm(again.length+' đơn trong phần này đã in rồi.\n\nOK = in lại cả các đơn đó.\nHủy = chỉ in đơn chưa in.'))list=list.filter(o=>!TEM.printed[o.id]);
   if(!list.length){banner('Các đơn này đã in hết rồi.','ok');return;}
-  const box=$('temBox');box.hidden=false;box.textContent='';
+  const box=boxArg||$('temBox');box.hidden=false;box.textContent='';
   const say=(txt,cls)=>{const x=document.createElement('p');if(cls)x.className=cls;x.textContent=txt;box.append(x);return x;};
   const parts=(a,n)=>{const r=[];for(let i=0;i<a.length;i+=n)r.push(a.slice(i,i+n));return r;};
   TEM.busy=true;renderTien();
@@ -3001,12 +3003,32 @@ async function inVtp(list0,kind){
   }catch(e){say('LỖI: '+(e.message||e.name)+'. Chưa xong, bấm in lại.','warn');}
   finally{TEM.busy=false;renderXuat();renderTien();}
 }
-async function xuatTem(list,label){
+/* In lại theo mã đơn (anh Tùng 08/12/2026): gõ hoặc quét mã đơn / mã vận đơn, phần mềm tra đơn rồi in đúng loại:
+   Shopee in tem Shopee, Facebook in phiếu theo mẫu in Pancake, TikTok in tem TikTok. Dùng được mọi ngày, kể cả đơn đã đóng. */
+async function inLaiMa(){
+  const c=norm($('inMa').value);if(!c){$('inMa').focus();return;}
+  if(TEM.busy){banner('Đang in đợt khác, chờ xong rồi bấm lại.','warn');return;}
+  if(!checkOn()){banner('Chưa đăng nhập dịch vụ nên chưa in được.','err');return;}
+  const box=$('inMaBox');box.hidden=false;box.textContent='Đang tra đơn '+c+'…';
+  let r;try{r=await api({ma:c},15000);}catch(e){box.textContent='Chưa tra được đơn '+c+': '+(e.message||e.name);return;}
+  if(!r||!r.found){box.textContent='Không tìm thấy đơn '+c+' trên Pancake.';return;}
+  const src=r.order.source||'',tr=norm(r.order.tracking||'');
+  const ch=/shopee/i.test(src)?'Shopee':/tik\s*tok/i.test(src)?'TikTok':'Facebook';
+  const o={id:String(r.order.id),code:c,channel:ch,shop:src,group:r.order.carrier||'',urgent:false,arranged:true,eligible:true,
+    items:(r.items||[]).map(i=>{const sku=norm(i.display_id||i.barcode||i.name);return {sku,product:(sku.match(/^[A-Z]{1,5}\d{4,6}/)||[sku])[0],name:i.name,detail:i.detail,quantity:i.quantity};})};
+  const sv=XUAT.data&&XUAT.data.orders.find(x=>norm(x.id)===norm(o.id));if(sv&&sv.shop)o.shop=sv.shop;   /* tên shop đúng nếu có dữ liệu sàn */
+  delete TEM.printed[o.id];                       /* in lại chủ động: không hỏi "đã in rồi" */
+  if(ch==='Shopee')await xuatTem([o],'in lại '+o.id,box);
+  else await inVtp([o],ch==='TikTok'?'tiktok':'vtp',box);
+  if(r.order.cancelled)box.prepend(Object.assign(document.createElement('p'),{className:'warn',textContent:'CHÚ Ý: đơn này đã hủy trên Pancake.'}));
+  $('inMa').value='';
+}
+async function xuatTem(list,label,boxArg){
   if(TEM.busy)return;
   if(!checkOn()){banner('Chưa có "Mã truy cập dịch vụ" trong Cài đặt.','err');return;}
   const sh=list.filter(o=>o.channel==='Shopee');
   if(!sh.length){banner('Không có đơn Shopee chưa đóng để in tem.','warn');return;}
-  const box=$('temBox');box.hidden=false;box.textContent='';
+  const box=boxArg||$('temBox');box.hidden=false;box.textContent='';
   const say=(txt,cls)=>{const x=document.createElement('p');if(cls)x.className=cls;x.textContent=txt;box.append(x);return x;};
   const byShop=l=>{const m=new Map();for(const o of l){if(!m.has(o.shop))m.set(o.shop,[]);m.get(o.shop).push(o.id);}return m;};
   const parts=(a,n)=>{const r=[];for(let i=0;i<a.length;i+=n)r.push(a.slice(i,i+n));return r;};
@@ -4890,6 +4912,7 @@ setInterval(xuatTick,30000);addEventListener('beforeprint',()=>{XUAT.printing=tr
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')xuatTick();});
 $('xTem').onchange=temModeChange;
 $('btnSoatClear').onclick=soatClear;
+$('btnInMa').onclick=inLaiMa;$('inMa').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();inLaiMa();}};
 $('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=async()=>{S.settings=Object.assign({},S.settings,{hoanFrom:$('hFrom').value});try{await kvSet('settings',S.settings);}catch(e){}renderHoan();};$('hKenh').onchange=renderHoan;$('hLoc').onchange=renderHoan;$('btnHoanCsv').onclick=hoanCsv;
 $('btnDsReload').onclick=()=>dsLoad(true);$('btnDsCsv').onclick=dsCsv;$('btnDsVtp').onclick=()=>$('dsVtpFile').click();$('dsVtpFile').onchange=e=>dsNhapVtp(e.target.files);$('dsKenh').onchange=dsVe;$('dsKy').onchange=dsVe;$('dsLoc').onchange=dsVe;$('dsChang').onchange=dsVe;$('dsQ').oninput=dsVe;$('dsTu').onchange=()=>{S.settings=Object.assign({},S.settings,{dsTu:$('dsTu').value});kvSet('settings',S.settings).catch(()=>{});DS.data=null;dsLoad(false);};for(const [id,k] of [['dsHanLay','dsHanLay'],['dsHanGiao','dsHanGiao'],['dsHanTien','dsHanTien'],['dsHanTt','dsHanTt'],['dsHanHoan','dsHanHoan']])$(id).onchange=()=>{const v=Math.max(0,Math.min(60,Math.round(+$(id).value||0)));S.settings=Object.assign({},S.settings,{[k]:v});kvSet('settings',S.settings).catch(()=>{});dsVe();};
 $('sDay').onchange=()=>soatReload(true);   /* đổi ngày: lấy danh sách ngày đó từ máy chủ, máy mở thư mục riêng không có sẵn */$('huyAll').onchange=renderHuy;$('btnSoatReload').onclick=()=>soatReload(true);$('sAll').onchange=renderSoat;$('btnSoatCsv').onclick=soatCsv;$('btnChuaCopy').onclick=chuaCopy;$('btnChuaCsv').onclick=chuaCsv;$('cAll').onchange=renderChua;
