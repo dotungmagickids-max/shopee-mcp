@@ -2737,7 +2737,7 @@ function hangIn(o){
   if(o.channel==='TikTok')return 'TikTok'+(g&&g!=='TikTok'&&g!=='Chưa rõ'?' · '+g:'');
   return o.channel||'Khác';
 }
-const hangRank=k=>{const c=/^Shopee/.test(k)?0:/^Facebook/.test(k)?1:/^TikTok/.test(k)?2:k==='Hỏa tốc'?3:9;return c;};
+const hangRank=k=>k==='Hỏa tốc'?0:/^Shopee/.test(k)?1:/^Facebook/.test(k)?2:/^TikTok/.test(k)?3:9;   /* anh Tùng 08/12/2026: hỏa tốc lên đầu */
 function renderXuat(){
   /* Anh Tùng chốt 20/11: Shopee, TikTok, Viettel đều cập nhật thủ công. Chị Hiền gửi file PDF tem (hoặc dán mã),
      phần mềm đọc mã đơn, tra sản phẩm rồi chia đợt cho kho. Dữ liệu sàn chỉ còn để bổ sung hạn giao và làm bảng đề xuất. */
