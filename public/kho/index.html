@@ -1377,8 +1377,8 @@ async function tryWrite(meta,blob){
 /* ---------- Đối soát đơn đã đi tới điểm kết thúc (anh Tùng 08/12/2026). Đợt 1: Shopee.
    Tiến trình lấy thẳng từ sàn (máy chủ đọc số Shopee API đã đồng bộ), không dựa Pancake. Chỉ đọc. ---------- */
 const DS={data:null,busy:false,err:''};
-const DS_CHANG={huy_truoc_dong:'Hủy trước khi đóng',chua_dong:'Chưa đóng hàng',chua_co_so:'Chưa có số sàn / hãng',cho_lay:'Đã đóng, hãng chưa lấy',dang_giao:'Đang giao',da_giao_chua_thu:'Giao thành công, chưa thu tiền',da_thu_tien:'Đã thu tiền, chưa thanh toán',dang_hoan:'Đang hoàn về',huy_chua_lay:'Hủy sau khi đóng, chưa lấy lại',da_thanh_toan:'Đã thanh toán (về tài khoản)',hoan_ve_kho:'Hoàn đã về kho',huy_lay_lai:'Hủy, đã lấy lại hàng'};
-const DS_XONG=new Set(['da_thanh_toan','hoan_ve_kho','huy_lay_lai','huy_truoc_dong']);
+const DS_CHANG={hoan_tien:'Hoàn tiền, không trả hàng',huy_truoc_dong:'Hủy trước khi đóng',chua_dong:'Chưa đóng hàng',chua_co_so:'Chưa có số sàn / hãng',cho_lay:'Đã đóng, hãng chưa lấy',dang_giao:'Đang giao',da_giao_chua_thu:'Giao thành công, chưa thu tiền',da_thu_tien:'Đã thu tiền, chưa thanh toán',dang_hoan:'Đang hoàn về',huy_chua_lay:'Hủy sau khi đóng, chưa lấy lại',da_thanh_toan:'Đã thanh toán (về tài khoản)',hoan_ve_kho:'Hoàn đã về kho',huy_lay_lai:'Hủy, đã lấy lại hàng'};
+const DS_XONG=new Set(['da_thanh_toan','hoan_ve_kho','huy_lay_lai','huy_truoc_dong','hoan_tien']);
 function dsHan(){const st=S.settings||{},n=(k,d)=>{const v=+st[k];return Number.isFinite(v)&&st[k]!==''&&st[k]!=null?v:d;};return {lay:n('dsHanLay',1),giao:n('dsHanGiao',5),tien:n('dsHanTien',10),tt:n('dsHanTt',7),hoan:n('dsHanHoan',10)};}
 /* hạn của chặng: [số ngày đã qua, hạn, người phụ trách] */
 function dsTreo(r,h){
@@ -1445,7 +1445,7 @@ function dsVe(){
      c('Tháng '+m.slice(5)+'/'+m.slice(0,4),'');c(fmt(xs.length));c(Math.round((xs.length-mo)*100/Math.max(1,xs.length))+'%');c(tr(tong(g3('da_thanh_toan'),'tien_ve')));c(tr(tong(g3('da_thu_tien'),'tien_ve')));c(tr(tong(xs.filter(r=>r.chang==='dang_giao'||r.chang==='da_giao_chua_thu'),'gia_tri')));c(fmt(mo),mo?'num warn':'num');c(mo?(m===thangNay?'đang chạy':'còn dở'):'✓ khóa sổ','');}
    const w3=mk('div','wrap');w3.append(t2);kb2.append(w3);}
   // 2. thanh hành trình đơn
-  const PH=[['chua_dong','Chưa đóng','#9ca3af'],['cho_lay','Chờ hãng lấy','#93c5fd'],['dang_giao','Đang giao','#3b82f6'],['da_giao_chua_thu','Giao xong, chưa thu','#8b5cf6'],['da_thu_tien','Đã thu, chưa về TK','#f59e0b'],['da_thanh_toan','Đã về tài khoản','#16a34a'],['dang_hoan','Đang hoàn','#f97316'],['hoan_ve_kho','Hoàn về kho','#a3a3a3'],['huy_chua_lay','Hủy chưa lấy lại','#ef4444'],['huy_lay_lai','Hủy đã lấy lại','#d4d4d4'],['huy_truoc_dong','Hủy trước khi đóng','#ececec'],['chua_co_so','Chưa có số','#e5e7eb']];
+  const PH=[['chua_dong','Chưa đóng','#9ca3af'],['cho_lay','Chờ hãng lấy','#93c5fd'],['dang_giao','Đang giao','#3b82f6'],['da_giao_chua_thu','Giao xong, chưa thu','#8b5cf6'],['da_thu_tien','Đã thu, chưa về TK','#f59e0b'],['da_thanh_toan','Đã về tài khoản','#16a34a'],['dang_hoan','Đang hoàn','#f97316'],['hoan_ve_kho','Hoàn về kho','#a3a3a3'],['hoan_tien','Hoàn tiền, không trả hàng','#fca5a5'],['huy_chua_lay','Hủy chưa lấy lại','#ef4444'],['huy_lay_lai','Hủy đã lấy lại','#d4d4d4'],['huy_truoc_dong','Hủy trước khi đóng','#ececec'],['chua_co_so','Chưa có số','#e5e7eb']];
   const hb=mk('div','dsbox');cards.append(hb);
   hb.append(mk('h3','tsec','Hành trình '+fmt(rows.length)+' đơn ('+Math.round((rows.length-rows.filter(r=>!r.xong).length)*100/Math.max(1,rows.length))+'% đã kết thúc)'));
   const bar=mk('div','dsflow'),leg=mk('div','dsleg');hb.append(bar,leg);
@@ -1479,17 +1479,17 @@ function dsVe(){
   const w2=mk('div','wrap');w2.append(t);kb.append(w2);
   /* anh Tùng 08/12/2026: chỉ số chi phí vận chuyển, hoàn, hủy, tỉ lệ hoàn hủy */
   const cb=mk('div','dsbox');cards.append(cb);cb.append(mk('h3','tsec','Chỉ số vận chuyển, hoàn, hủy'));
-  const GIAO=new Set(['dang_giao','da_giao_chua_thu','da_thu_tien','da_thanh_toan','dang_hoan','hoan_ve_kho']),XONGGIAO=new Set(['da_giao_chua_thu','da_thu_tien','da_thanh_toan']);
+  const GIAO=new Set(['dang_giao','da_giao_chua_thu','da_thu_tien','da_thanh_toan','dang_hoan','hoan_ve_kho','hoan_tien']),XONGGIAO=new Set(['da_giao_chua_thu','da_thu_tien','da_thanh_toan']);
   const t4=mk('table','t'),h4=t4.createTHead().insertRow();for(const x of ['Kênh','Đơn','Hủy','Tỉ lệ hủy','Đã gửi đi','Hoàn','Tỉ lệ hoàn','Phí vận chuyển','Phí VC / đơn','Phí VC / doanh thu giao','Phí hoàn'])h4.append(mk('th',x==='Kênh'?'':'num',x));
   const b4=t4.createTBody(),pct=(a,b)=>b?(a*100/b).toFixed(1).replace('.',',')+'%':'–';
   const dongCs=(ten,xs)=>{const rr=b4.insertRow(),c=(v,cl)=>{const x=rr.insertCell();x.textContent=v;x.className=cl==null?'num':cl;};
-    const huy=xs.filter(r=>/^huy_/.test(r.chang)).length,di=xs.filter(r=>GIAO.has(r.chang)),hoan=xs.filter(r=>r.chang==='dang_hoan'||r.chang==='hoan_ve_kho').length;
+    const huy=xs.filter(r=>/^huy_/.test(r.chang)).length,di=xs.filter(r=>GIAO.has(r.chang)),hoan=xs.filter(r=>r.chang==='dang_hoan'||r.chang==='hoan_ve_kho'||r.chang==='hoan_tien').length;
     const coPhi=di.filter(r=>r.phi_vc!=null),vc=tong(coPhi,'phi_vc'),dtGiao=tong(xs.filter(r=>XONGGIAO.has(r.chang)&&r.phi_vc!=null),'gia_tri'),ph=tong(xs,'phi_hoan');
     c(ten,'');c(fmt(xs.length));c(fmt(huy));c(pct(huy,xs.length),huy*100>xs.length*10?'num warn':'num');c(fmt(di.length));c(fmt(hoan));c(pct(hoan,di.length),hoan*100>di.length*8?'num warn':'num');
     c(tr(vc));c(coPhi.length?fmt(Math.round(vc/coPhi.length))+' đ':'–');c(pct(vc,dtGiao));c(tr(ph));};
   for(const kn of kenhs)dongCs(kn,rows.filter(r=>(r.kenh||'Shopee')===kn));if(kenhs.length>1){dongCs('Tổng',rows);b4.rows[b4.rows.length-1].style.fontWeight='700';}
   const w4=mk('div','wrap');w4.append(t4);cb.append(w4);
-  cb.append(mk('div','hint','Tỉ lệ hủy = đơn hủy (cả hủy trước khi đóng) / tổng đơn. Tỉ lệ hoàn = đơn hoàn / đơn đã gửi đi. Phí vận chuyển: phần shop chịu (Shopee: từ tiền về từng đơn, đơn chưa có tiền về chưa tính; Viettel: tổng phí trong file; TikTok: từ bảng đối soát). Phí hoàn: Shopee theo escrow, chưa có số thì 2.700đ/đơn; Viettel: tổng phí đơn hoàn. Ô đỏ: hủy trên 10%, hoàn trên 8%.'));
+  cb.append(mk('div','hint','Tỉ lệ hủy = đơn hủy (cả hủy trước khi đóng) / tổng đơn. Tỉ lệ hoàn = đơn hoàn (gồm cả trả hàng / hoàn tiền sau khi giao) / đơn đã gửi đi. Phí vận chuyển: phần shop chịu (Shopee: từ tiền về từng đơn, đơn chưa có tiền về chưa tính; Viettel: tổng phí trong file; TikTok: từ bảng đối soát). Phí hoàn: Shopee theo escrow, chưa có số thì 2.700đ/đơn; Viettel: tổng phí đơn hoàn. Ô đỏ: hủy trên 10%, hoàn trên 8%.'));
   const loc=$('dsLoc').value,ch=$('dsChang').value,q=$('dsQ').value.trim().toUpperCase();
   const list=rows.filter(r=>(!loc||(loc==='treo'?r.tre!=null&&r.tre>=0:loc==='mo'?!r.xong:r.xong))&&(!ch||r.chang===ch)&&(!q||r.ma_don.includes(q)))
     .sort((a,b)=>(b.tre==null?-1e9:b.tre)-(a.tre==null?-1e9:a.tre)||(a.dong_luc||a.tao_luc||0)-(b.dong_luc||b.tao_luc||0));
