@@ -140,6 +140,14 @@ test("quyền xem Đối soát đơn: chỉ anh Tùng, anh Dũng (và mã chung 
   ] as any, moc);
   assert.deepEqual(kq.map((r: any) => r.chang), ["hoan_don_so", "huy_don_so", "dang_giao", "dang_hoan", "huy_chua_lay"]);
   assert.ok(KET_THUC.has("hoan_don_so") && KET_THUC.has("huy_don_so"));
+  const { tomTatDoiSoat } = await import("../src/lib/doi-soat-don");
+  const T11 = Date.parse("2026-11-10T03:00:00Z"), T12 = Date.parse("2026-12-02T03:00:00Z");
+  const r = (chang: string, tao: number, kenh = "Shopee") => ({ ma_don: chang + tao, chang, tao_luc: tao, kenh, dong_luc: null, lay_luc: null, thu_luc: null, gia_tri: 100, tien_ve: null, trang_thai: null, ngay_tu_dong: null, ngay_tu_lay: null, khong_video: false } as any);
+  const tt = tomTatDoiSoat([r("dang_giao", T11), r("da_thanh_toan", T11), r("da_thu_tien", T11, "Facebook"), r("dang_giao", T12)], { thang: "2026-11", toiDa: 10 });
+  assert.equal(tt.theo_thang_dat["2026-11"].don, 3);
+  assert.equal(tt.theo_thang_dat["2026-11"].con_do, 2);
+  assert.deepEqual(tt.don_chua_ket_thuc.ds.map((x: any) => x.chang).sort(), ["da_thu_tien", "dang_giao"]);
+  assert.equal(tomTatDoiSoat([r("dang_giao", T11), r("da_thu_tien", T11, "Facebook")], { chang: ["da_thu_tien"], toiDa: 10 }).don_chua_ket_thuc.tong, 1);
   const { duocXemDoiSoat } = await import("../src/lib/doi-soat-don");
   assert.equal(duocXemDoiSoat("anh Tùng", ""), true);
   assert.equal(duocXemDoiSoat(" dũng ", ""), true);
