@@ -41,7 +41,7 @@ test("gồm cả đơn chưa đóng và đơn đã đi mà không có video; b�
   ];
   const r = tinhDoiSoat([], don, [], new Set(), new Set(), NOW, NOW - 10 * 86400_000);
   const c = Object.fromEntries(r.map((x) => [x.ma_don, [x.chang, x.khong_video, x.ngay_tu_dong]]));
-  assert.deepEqual(c, { M1: ["chua_dong", false, 1], M2: ["dang_giao", true, 3] });
+  assert.deepEqual(c, { M1: ["chua_dong", false, 1], M2: ["dang_giao", true, 3], M4: ["huy_truoc_dong", false, 1] });
 });
 
 test("ví Shopee: tiền vào ví là đã thu tiền; có lần rút sau đó là đã thanh toán", () => {
@@ -113,7 +113,7 @@ test("TikTok: chặng theo trạng thái, bảng đối soát và lần chuyển
   const dong = NOW - 4 * 86400_000;
   const c = (d: any, thu: any = null, rut: number[] = [], dl: number | null = dong) => changTiktok(d, dl, thu, rut, new Set(), new Set(), NOW)?.chang ?? null;
   assert.equal(c(o("UNPAID")), null);
-  assert.equal(c(o("CANCELLED"), null, [], null), null);
+  assert.equal(c(o("CANCELLED"), null, [], null), "huy_truoc_dong");
   assert.equal(c(o("CANCELLED")), "huy_chua_lay");
   assert.equal(c(o("AWAITING_SHIPMENT"), null, [], null), "chua_dong");
   assert.equal(c(o("AWAITING_COLLECTION")), "cho_lay");
@@ -137,4 +137,16 @@ test("quyền xem Đối soát đơn: chỉ anh Tùng, anh Dũng (và mã chung 
   assert.equal(duocXemDoiSoat("Khánh", ""), false);
   assert.equal(duocXemDoiSoat(null, ""), true);
   assert.equal(duocXemDoiSoat("Hiền", "anh Tùng, Hiền"), true);
+});
+
+test("phí vận chuyển, phí hoàn: Shopee từ escrow (hoàn chưa có số = 2.700đ), Viettel tổng phí", async () => {
+  const { phiShopee, changViettel } = await import("../src/lib/doi-soat-don");
+  assert.deepEqual(phiShopee({ actual_shipping_fee: 30000, shopee_shipping_rebate: 15000, buyer_paid_shipping_fee: 5000, shipping_fee_discount_from_3pl: 0, reverse_shipping_fee: 0 }, "da_thanh_toan"), { phi_vc: 10000, phi_hoan: 0 });
+  assert.deepEqual(phiShopee(null, "dang_hoan"), { phi_vc: null, phi_hoan: 2700 });
+  const v = (tt: string) => ({ ma: "PKE1", tao: NOW - 5 * 86400_000, tt, ly_do: "", cod: 200000, cuoc: 16000, dsoat: "Chưa đối soát COD", luc: NOW });
+  const g = changViettel("PKE1", v("Giao thành công"), NOW - 5 * 86400_000, new Set(), new Set(), [], NOW);
+  assert.equal(g.phi_vc, 16000); assert.equal(g.phi_hoan, 0);
+  const h = changViettel("PKE1", v("Đã trả"), NOW - 5 * 86400_000, new Set(), new Set(), [], NOW);
+  assert.equal(h.phi_vc, 0); assert.equal(h.phi_hoan, 16000);
+  assert.equal(changViettel("PKE1", v("Shop hủy lấy"), null, new Set(), new Set(), [], NOW).chang, "huy_truoc_dong");
 });

@@ -619,7 +619,8 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 <section id="vDs" class="card view" hidden>
   <h2>Đối soát đơn</h2>
   <div class="filters">
-    <label>Đơn đặt từ ngày <input type="date" id="dsTu"></label>
+    <label hidden>Đơn đặt từ ngày <input type="date" id="dsTu"></label>
+    <select id="dsKy" title="Kỳ theo tháng đặt đơn"><option value="">Tháng này + đơn tháng trước còn dở</option></select>
     <select id="dsLoc" hidden><option value="">Tất cả</option><option value="treo">Đơn treo (quá hạn)</option><option value="mo">Chưa kết thúc</option><option value="xong">Đã kết thúc</option></select>
     <select id="dsKenh"><option value="">Mọi kênh</option><option>Shopee</option><option>Facebook</option><option>TikTok</option></select>
     <select id="dsChang" hidden><option value="">Mọi chặng</option></select>
@@ -1376,8 +1377,8 @@ async function tryWrite(meta,blob){
 /* ---------- Đối soát đơn đã đi tới điểm kết thúc (anh Tùng 08/12/2026). Đợt 1: Shopee.
    Tiến trình lấy thẳng từ sàn (máy chủ đọc số Shopee API đã đồng bộ), không dựa Pancake. Chỉ đọc. ---------- */
 const DS={data:null,busy:false,err:''};
-const DS_CHANG={chua_dong:'Chưa đóng hàng',chua_co_so:'Chưa có số sàn / hãng',cho_lay:'Đã đóng, hãng chưa lấy',dang_giao:'Đang giao',da_giao_chua_thu:'Giao thành công, chưa thu tiền',da_thu_tien:'Đã thu tiền, chưa thanh toán',dang_hoan:'Đang hoàn về',huy_chua_lay:'Hủy sau khi đóng, chưa lấy lại',da_thanh_toan:'Đã thanh toán (về tài khoản)',hoan_ve_kho:'Hoàn đã về kho',huy_lay_lai:'Hủy, đã lấy lại hàng'};
-const DS_XONG=new Set(['da_thanh_toan','hoan_ve_kho','huy_lay_lai']);
+const DS_CHANG={huy_truoc_dong:'Hủy trước khi đóng',chua_dong:'Chưa đóng hàng',chua_co_so:'Chưa có số sàn / hãng',cho_lay:'Đã đóng, hãng chưa lấy',dang_giao:'Đang giao',da_giao_chua_thu:'Giao thành công, chưa thu tiền',da_thu_tien:'Đã thu tiền, chưa thanh toán',dang_hoan:'Đang hoàn về',huy_chua_lay:'Hủy sau khi đóng, chưa lấy lại',da_thanh_toan:'Đã thanh toán (về tài khoản)',hoan_ve_kho:'Hoàn đã về kho',huy_lay_lai:'Hủy, đã lấy lại hàng'};
+const DS_XONG=new Set(['da_thanh_toan','hoan_ve_kho','huy_lay_lai','huy_truoc_dong']);
 function dsHan(){const st=S.settings||{},n=(k,d)=>{const v=+st[k];return Number.isFinite(v)&&st[k]!==''&&st[k]!=null?v:d;};return {lay:n('dsHanLay',1),giao:n('dsHanGiao',5),tien:n('dsHanTien',10),tt:n('dsHanTt',7),hoan:n('dsHanHoan',10)};}
 /* hạn của chặng: [số ngày đã qua, hạn, người phụ trách] */
 function dsTreo(r,h){
@@ -1397,12 +1398,13 @@ function dsTreo(r,h){
 function mockDoiSoat(){
   const now=Date.now(),D=86400000,mk=(ma,chang,dong,lay,gia,tien)=>({ma_don:ma,shop_id:1,trang_thai:'',chang,dong_luc:now-dong*D,lay_luc:lay==null?null:now-lay*D,gia_tri:gia,tien_ve:tien,hoan_tien:0,ngay_tu_dong:dong,ngay_tu_lay:lay});
   const fb=(ma,chang,dong,lay,gia,tien,x)=>Object.assign(mk(ma,chang,dong,lay,gia,tien),{kenh:'Facebook'},x||{});
-  return {at:now,tu:'2026-12-01',khongCoSo:1,vtp:{nhapLuc:now-3600000,soVd:1506},rows:[Object.assign(mk('587513807141110916','da_thu_tien',5,4,179999,106922),{kenh:'TikTok',thu_luc:now-1*D}),Object.assign(mk('587522856728299211','da_giao_chua_thu',4,3,179999,null),{kenh:'TikTok'}),fb('PKE1590000001','da_thu_tien',4,3,259000,null,{thu_luc:now-2*D}),fb('PKE1590000002','da_thanh_toan',6,5,199000,183000,{thu_luc:now-4*D,tt_luc:now-1*D}),fb('PKE1590000003','dang_giao',7,6,329000,null),fb('PKE1590000004','dang_hoan',12,11,229000,null),Object.assign(mk('261201AAAA01','da_thanh_toan',7,6,250000,212000),{thu_luc:now-3*D,tt_luc:now-1*D}),Object.assign(mk('261201AAAA02','da_thu_tien',6,5,199000,169000),{thu_luc:now-9*D}),mk('261202BBBB01','da_giao_chua_thu',6,5,239000,null),mk('261203CCCC01','da_giao_chua_thu',17,16,299000,null),mk('261204DDDD01','dang_giao',4,3,219000,null),mk('261204DDDD02','dang_giao',8,7,189000,null),mk('261206EEEE01','cho_lay',2,null,159000,null),mk('261207EEEE02','cho_lay',0,null,179000,null),mk('261203FFFF01','dang_hoan',18,16,229000,null),mk('261205GGGG01','hoan_ve_kho',5,4,199000,null),mk('261206HHHH01','huy_chua_lay',2,null,149000,null),mk('261206HHHH02','huy_lay_lai',2,null,169000,null),mk('261207IIII01','chua_co_so',3,null,null,null),Object.assign(mk('261208JJJJ01','chua_dong',2,null,199000,null),{dong_luc:null}),Object.assign(mk('261205KKKK01','dang_giao',3,2,259000,null),{dong_luc:null,khong_video:true})]};
+  const cu=(ma,chang,ngay,gia,x)=>Object.assign(mk(ma,chang,ngay,ngay-1,gia,null),{tao_luc:now-ngay*D,kenh:'Shopee',phi_vc:12000},x||{});
+  return {at:now,tu:'2026-11-01',khongCoSo:1,vtp:{nhapLuc:now-3600000,soVd:1506},rows:[cu('261125AAAA01','da_giao_chua_thu',13,239000),cu('261126AAAA02','dang_hoan',12,199000,{phi_hoan:2700}),cu('261120AAAA03','da_thanh_toan',18,259000,{tien_ve:220000,thu_luc:now-12*D,tt_luc:now-10*D}),cu('261121AAAA04','huy_truoc_dong',17,179000,{phi_vc:null}),Object.assign(mk('587513807141110916','da_thu_tien',5,4,179999,106922),{kenh:'TikTok',thu_luc:now-1*D}),Object.assign(mk('587522856728299211','da_giao_chua_thu',4,3,179999,null),{kenh:'TikTok'}),fb('PKE1590000001','da_thu_tien',4,3,259000,null,{thu_luc:now-2*D}),fb('PKE1590000002','da_thanh_toan',6,5,199000,183000,{thu_luc:now-4*D,tt_luc:now-1*D}),fb('PKE1590000003','dang_giao',7,6,329000,null),fb('PKE1590000004','dang_hoan',12,11,229000,null),Object.assign(mk('261201AAAA01','da_thanh_toan',7,6,250000,212000),{thu_luc:now-3*D,tt_luc:now-1*D}),Object.assign(mk('261201AAAA02','da_thu_tien',6,5,199000,169000),{thu_luc:now-9*D}),mk('261202BBBB01','da_giao_chua_thu',6,5,239000,null),mk('261203CCCC01','da_giao_chua_thu',17,16,299000,null),mk('261204DDDD01','dang_giao',4,3,219000,null),mk('261204DDDD02','dang_giao',8,7,189000,null),mk('261206EEEE01','cho_lay',2,null,159000,null),mk('261207EEEE02','cho_lay',0,null,179000,null),mk('261203FFFF01','dang_hoan',18,16,229000,null),mk('261205GGGG01','hoan_ve_kho',5,4,199000,null),mk('261206HHHH01','huy_chua_lay',2,null,149000,null),mk('261206HHHH02','huy_lay_lai',2,null,169000,null),mk('261207IIII01','chua_co_so',3,null,null,null),Object.assign(mk('261208JJJJ01','chua_dong',2,null,199000,null),{dong_luc:null}),Object.assign(mk('261205KKKK01','dang_giao',3,2,259000,null),{dong_luc:null,khong_video:true})]};
 }
 async function dsLoad(force){
   if(DS.busy)return;
   if(!checkOn()){DS.err='Máy này chưa đăng nhập dịch vụ (Cài đặt).';dsVe();return;}
-  if(!$('dsTu').value)$('dsTu').value=S.settings&&S.settings.dsTu||'2026-12-01';
+  {const n=new Date(),t=new Date(n.getFullYear(),n.getMonth()-1,1);$('dsTu').value=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-01';}   /* lấy từ đầu tháng trước để không sót đơn còn dở */
   DS.busy=true;DS.err='';dsVe();
   try{const d=await api(Object.assign({doisoat:1,tu:$('dsTu').value},force?{moi:1}:{}),60000);if(!d||!Array.isArray(d.rows))throw new Error(d&&d.error||'máy chủ trả sai dạng');DS.data=d;}
   catch(e){DS.err='Chưa tải được số đối soát ('+(e.name==='AbortError'?'quá thời gian chờ':e.message||e.name)+'). Bấm "Tải lại".';}
@@ -1416,7 +1418,11 @@ function dsVe(){
   $('dsInfo').textContent=DS.err||(d&&d.loi&&d.loi.length?'LỖI ĐỌC SỐ: '+d.loi.join(' | ')+'. ':'')+(DS.busy?'Đang tải số đối soát…':!d?'':'Số lấy lúc '+vnTime(d.at).slice(11,16)+' · Viettel: '+(d.vtp&&d.vtp.nhapLuc?'file nhập '+vnTime(d.vtp.nhapLuc).slice(0,16):'CHƯA NHẬP file, bấm "Nhập file Viettel"')+'.');
   $('dsNguon').textContent=!d?'':('Mọi đơn Shopee và Facebook (Viettel) từ '+d.tu.slice(8)+'/'+d.tu.slice(5,7)+' (chưa đóng và đã đóng; bỏ đơn chưa thanh toán và đơn hủy trước khi đóng). Số lấy lúc '+vnTime(d.at).slice(11,16)+'. Shopee: trạng thái đơn, ví Shopee (tiền vào ví = đã thu, rút về tài khoản = đã thanh toán). Viettel: file vận đơn'+(d.vtp&&d.vtp.nhapLuc?' nhập lúc '+vnTime(d.vtp.nhapLuc).slice(0,16)+' ('+d.vtp.soVd+' vận đơn)':' CHƯA NHẬP: bấm "Nhập file Viettel"')+' (giao thành công = đã thu, Đã nhận COD = đã thanh toán). TikTok: trạng thái đơn, bảng đối soát hằng ngày (tiền từng đơn vào số dư TikTok = đã thu), lần chuyển về ngân hàng (= đã thanh toán). Kèm sổ hàng hoàn và sổ đơn hủy của phần mềm.');
   if(!d||DS.err)return;
-  const kenhLoc=$('dsKenh').value,fmt=n=>Number(n||0).toLocaleString('vi-VN'),rows=d.rows.filter(r=>!kenhLoc||r.kenh===kenhLoc).map(r=>{const t=dsTreo(r,h);return Object.assign({},r,{xong:DS_XONG.has(r.chang),tre:t?t[0]-t[1]:null,han:t?t[1]:null,ai:t?t[2]:''});});
+  const kenhLoc=$('dsKenh').value,fmt=n=>Number(n||0).toLocaleString('vi-VN'),thangCua=r=>{const t=r.tao_luc||r.dong_luc;return t?dayStr(new Date(t)).slice(0,7):'?';};
+  const tatCa=d.rows.filter(r=>!kenhLoc||r.kenh===kenhLoc).map(r=>{const t=dsTreo(r,h);return Object.assign({},r,{thang:thangCua(r),xong:DS_XONG.has(r.chang),tre:t?t[0]-t[1]:null,han:t?t[1]:null,ai:t?t[2]:''});});
+  const thangNay=dayStr(new Date()).slice(0,7),ky=$('dsKy').value,thangs=[...new Set(tatCa.map(r=>r.thang))].filter(x=>x!=='?').sort().reverse();
+  {const sk=$('dsKy'),cu=sk.value;sk.textContent='';const op=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;sk.append(o);};op('','Tháng này + đơn tháng trước còn dở');for(const m of thangs)op(m,'Tháng '+m.slice(5)+'/'+m.slice(0,4));op('*','Tất cả');sk.value=[...sk.options].some(o=>o.value===cu)?cu:'';}
+  const rows=tatCa.filter(r=>ky==='*'?true:ky?r.thang===ky:(r.thang===thangNay||(r.thang<thangNay&&!r.xong)));
   /* anh Tùng 08/12/2026: trình bày trực quan: 4 ô tiền, thanh hành trình đơn, biểu đồ tiền về theo ngày, tốc độ tiền về */
   const treo=rows.filter(r=>r.tre!=null&&r.tre>=0),cnt=c=>rows.filter(r=>r.chang===c),tong=(xs,k)=>xs.reduce((a,x)=>a+(x[k]||0),0);
   const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
@@ -1431,8 +1437,15 @@ function dsVe(){
   o('xanh','Đang trên đường',tr(tong(chua,'gia_tri')),chua.length+' đơn đang giao, chưa thu',()=>loc0('dang_giao',''));
   const hh=rows.filter(r=>/hoan|huy/.test(r.chang)),dangHoan=cnt('dang_hoan').length+cnt('huy_chua_lay').length;
   o('cam','Hoàn, hủy',fmt(hh.length)+' đơn',tr(tong(hh,'gia_tri'))+(dangHoan?' · '+dangHoan+' đơn chưa về kho':' · đã về kho hết'));
+  /* kỳ theo tháng đặt đơn: tháng nào hết đơn dở thì khóa sổ */
+  {const kb2=mk('div','dsbox');cards.append(kb2);kb2.append(mk('h3','tsec','Theo tháng đặt đơn (kỳ)'));
+   const cu=tatCa.filter(r=>r.thang<thangNay&&!r.xong);if(cu.length){const w=mk('div','dswarn','⚠ Tháng trước còn '+cu.length+' đơn chưa kết thúc ('+tr(tong(cu,'gia_tri'))+'): đang tính chung vào trang này.');kb2.append(w);}
+   const t2=mk('table','t'),h2=t2.createTHead().insertRow();for(const x of ['Tháng','Đơn','% kết thúc','Đã về tài khoản','Sàn / hãng đang giữ','Đang trên đường','Còn dở','Sổ'])h2.append(mk('th',x==='Tháng'||x==='Sổ'?'':'num',x));
+   const b2=t2.createTBody();for(const m of thangs){const xs=tatCa.filter(r=>r.thang===m),g3=k=>xs.filter(r=>r.chang===k),mo=xs.filter(r=>!r.xong).length,rr=b2.insertRow(),c=(v,cl)=>{const x=rr.insertCell();x.textContent=v;x.className=cl==null?'num':cl;return x;};
+     c('Tháng '+m.slice(5)+'/'+m.slice(0,4),'');c(fmt(xs.length));c(Math.round((xs.length-mo)*100/Math.max(1,xs.length))+'%');c(tr(tong(g3('da_thanh_toan'),'tien_ve')));c(tr(tong(g3('da_thu_tien'),'tien_ve')));c(tr(tong(xs.filter(r=>r.chang==='dang_giao'||r.chang==='da_giao_chua_thu'),'gia_tri')));c(fmt(mo),mo?'num warn':'num');c(mo?(m===thangNay?'đang chạy':'còn dở'):'✓ khóa sổ','');}
+   const w3=mk('div','wrap');w3.append(t2);kb2.append(w3);}
   // 2. thanh hành trình đơn
-  const PH=[['chua_dong','Chưa đóng','#9ca3af'],['cho_lay','Chờ hãng lấy','#93c5fd'],['dang_giao','Đang giao','#3b82f6'],['da_giao_chua_thu','Giao xong, chưa thu','#8b5cf6'],['da_thu_tien','Đã thu, chưa về TK','#f59e0b'],['da_thanh_toan','Đã về tài khoản','#16a34a'],['dang_hoan','Đang hoàn','#f97316'],['hoan_ve_kho','Hoàn về kho','#a3a3a3'],['huy_chua_lay','Hủy chưa lấy lại','#ef4444'],['huy_lay_lai','Hủy đã lấy lại','#d4d4d4'],['chua_co_so','Chưa có số','#e5e7eb']];
+  const PH=[['chua_dong','Chưa đóng','#9ca3af'],['cho_lay','Chờ hãng lấy','#93c5fd'],['dang_giao','Đang giao','#3b82f6'],['da_giao_chua_thu','Giao xong, chưa thu','#8b5cf6'],['da_thu_tien','Đã thu, chưa về TK','#f59e0b'],['da_thanh_toan','Đã về tài khoản','#16a34a'],['dang_hoan','Đang hoàn','#f97316'],['hoan_ve_kho','Hoàn về kho','#a3a3a3'],['huy_chua_lay','Hủy chưa lấy lại','#ef4444'],['huy_lay_lai','Hủy đã lấy lại','#d4d4d4'],['huy_truoc_dong','Hủy trước khi đóng','#ececec'],['chua_co_so','Chưa có số','#e5e7eb']];
   const hb=mk('div','dsbox');cards.append(hb);
   hb.append(mk('h3','tsec','Hành trình '+fmt(rows.length)+' đơn ('+Math.round((rows.length-rows.filter(r=>!r.xong).length)*100/Math.max(1,rows.length))+'% đã kết thúc)'));
   const bar=mk('div','dsflow'),leg=mk('div','dsleg');hb.append(bar,leg);
@@ -1464,6 +1477,19 @@ function dsVe(){
     c(fmt(xs.filter(r=>r.chang==='chua_dong'||r.chang==='cho_lay').length));c(fmt(xs.filter(r=>/hoan|huy/.test(r.chang)).length));c(Math.round(xs.filter(r=>DS_XONG.has(r.chang)).length*100/Math.max(1,xs.length))+'%');};
   for(const kn of kenhs)dongK(kn,rows.filter(r=>(r.kenh||'Shopee')===kn));if(kenhs.length>1){dongK('Tổng',rows);tb2.rows[tb2.rows.length-1].style.fontWeight='700';}
   const w2=mk('div','wrap');w2.append(t);kb.append(w2);
+  /* anh Tùng 08/12/2026: chỉ số chi phí vận chuyển, hoàn, hủy, tỉ lệ hoàn hủy */
+  const cb=mk('div','dsbox');cards.append(cb);cb.append(mk('h3','tsec','Chỉ số vận chuyển, hoàn, hủy'));
+  const GIAO=new Set(['dang_giao','da_giao_chua_thu','da_thu_tien','da_thanh_toan','dang_hoan','hoan_ve_kho']),XONGGIAO=new Set(['da_giao_chua_thu','da_thu_tien','da_thanh_toan']);
+  const t4=mk('table','t'),h4=t4.createTHead().insertRow();for(const x of ['Kênh','Đơn','Hủy','Tỉ lệ hủy','Đã gửi đi','Hoàn','Tỉ lệ hoàn','Phí vận chuyển','Phí VC / đơn','Phí VC / doanh thu giao','Phí hoàn'])h4.append(mk('th',x==='Kênh'?'':'num',x));
+  const b4=t4.createTBody(),pct=(a,b)=>b?(a*100/b).toFixed(1).replace('.',',')+'%':'–';
+  const dongCs=(ten,xs)=>{const rr=b4.insertRow(),c=(v,cl)=>{const x=rr.insertCell();x.textContent=v;x.className=cl==null?'num':cl;};
+    const huy=xs.filter(r=>/^huy_/.test(r.chang)).length,di=xs.filter(r=>GIAO.has(r.chang)),hoan=xs.filter(r=>r.chang==='dang_hoan'||r.chang==='hoan_ve_kho').length;
+    const coPhi=di.filter(r=>r.phi_vc!=null),vc=tong(coPhi,'phi_vc'),dtGiao=tong(xs.filter(r=>XONGGIAO.has(r.chang)&&r.phi_vc!=null),'gia_tri'),ph=tong(xs,'phi_hoan');
+    c(ten,'');c(fmt(xs.length));c(fmt(huy));c(pct(huy,xs.length),huy*100>xs.length*10?'num warn':'num');c(fmt(di.length));c(fmt(hoan));c(pct(hoan,di.length),hoan*100>di.length*8?'num warn':'num');
+    c(tr(vc));c(coPhi.length?fmt(Math.round(vc/coPhi.length))+' đ':'–');c(pct(vc,dtGiao));c(tr(ph));};
+  for(const kn of kenhs)dongCs(kn,rows.filter(r=>(r.kenh||'Shopee')===kn));if(kenhs.length>1){dongCs('Tổng',rows);b4.rows[b4.rows.length-1].style.fontWeight='700';}
+  const w4=mk('div','wrap');w4.append(t4);cb.append(w4);
+  cb.append(mk('div','hint','Tỉ lệ hủy = đơn hủy (cả hủy trước khi đóng) / tổng đơn. Tỉ lệ hoàn = đơn hoàn / đơn đã gửi đi. Phí vận chuyển: phần shop chịu (Shopee: từ tiền về từng đơn, đơn chưa có tiền về chưa tính; Viettel: tổng phí trong file; TikTok: từ bảng đối soát). Phí hoàn: Shopee theo escrow, chưa có số thì 2.700đ/đơn; Viettel: tổng phí đơn hoàn. Ô đỏ: hủy trên 10%, hoàn trên 8%.'));
   const loc=$('dsLoc').value,ch=$('dsChang').value,q=$('dsQ').value.trim().toUpperCase();
   const list=rows.filter(r=>(!loc||(loc==='treo'?r.tre!=null&&r.tre>=0:loc==='mo'?!r.xong:r.xong))&&(!ch||r.chang===ch)&&(!q||r.ma_don.includes(q)))
     .sort((a,b)=>(b.tre==null?-1e9:b.tre)-(a.tre==null?-1e9:a.tre)||(a.dong_luc||a.tao_luc||0)-(b.dong_luc||b.tao_luc||0));
@@ -4839,7 +4865,7 @@ $('btnXuatTem').onclick=()=>xuatTem(XUAT.sel,'các đơn đang chọn');$('xTem'
 $('btnSoatClear').onclick=soatClear;$('btnNgoaiClear').onclick=ngoaiClear;
 $('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=async()=>{S.settings=Object.assign({},S.settings,{hoanFrom:$('hFrom').value});try{await kvSet('settings',S.settings);}catch(e){}renderHoan();};$('hKenh').onchange=renderHoan;$('hLoc').onchange=renderHoan;$('btnHoanCsv').onclick=hoanCsv;
 $('btnXuatSoat').onclick=xuatToSoat;$('btnXuatPrint').onclick=()=>{if(!XUAT.sel.length){banner('Chưa có đơn nào để in.','warn');return;}window.print();};
-$('btnDsReload').onclick=()=>dsLoad(true);$('btnDsCsv').onclick=dsCsv;$('btnDsVtp').onclick=()=>$('dsVtpFile').click();$('dsVtpFile').onchange=e=>dsNhapVtp(e.target.files);$('dsKenh').onchange=dsVe;$('dsLoc').onchange=dsVe;$('dsChang').onchange=dsVe;$('dsQ').oninput=dsVe;$('dsTu').onchange=()=>{S.settings=Object.assign({},S.settings,{dsTu:$('dsTu').value});kvSet('settings',S.settings).catch(()=>{});DS.data=null;dsLoad(false);};for(const [id,k] of [['dsHanLay','dsHanLay'],['dsHanGiao','dsHanGiao'],['dsHanTien','dsHanTien'],['dsHanTt','dsHanTt'],['dsHanHoan','dsHanHoan']])$(id).onchange=()=>{const v=Math.max(0,Math.min(60,Math.round(+$(id).value||0)));S.settings=Object.assign({},S.settings,{[k]:v});kvSet('settings',S.settings).catch(()=>{});dsVe();};
+$('btnDsReload').onclick=()=>dsLoad(true);$('btnDsCsv').onclick=dsCsv;$('btnDsVtp').onclick=()=>$('dsVtpFile').click();$('dsVtpFile').onchange=e=>dsNhapVtp(e.target.files);$('dsKenh').onchange=dsVe;$('dsKy').onchange=dsVe;$('dsLoc').onchange=dsVe;$('dsChang').onchange=dsVe;$('dsQ').oninput=dsVe;$('dsTu').onchange=()=>{S.settings=Object.assign({},S.settings,{dsTu:$('dsTu').value});kvSet('settings',S.settings).catch(()=>{});DS.data=null;dsLoad(false);};for(const [id,k] of [['dsHanLay','dsHanLay'],['dsHanGiao','dsHanGiao'],['dsHanTien','dsHanTien'],['dsHanTt','dsHanTt'],['dsHanHoan','dsHanHoan']])$(id).onchange=()=>{const v=Math.max(0,Math.min(60,Math.round(+$(id).value||0)));S.settings=Object.assign({},S.settings,{[k]:v});kvSet('settings',S.settings).catch(()=>{});dsVe();};
 $('sDay').onchange=()=>soatReload(true);   /* đổi ngày: lấy danh sách ngày đó từ máy chủ, máy mở thư mục riêng không có sẵn */$('huyAll').onchange=renderHuy;$('btnSoatReload').onclick=()=>soatReload(true);$('sAll').onchange=renderSoat;$('btnSoatCsv').onclick=soatCsv;$('btnChuaCopy').onclick=chuaCopy;$('btnChuaCsv').onclick=chuaCsv;$('cAll').onchange=renderChua;
 $('tDay').onchange=()=>{if($('tDay').value){$('sDay').value=$('tDay').value;soatReload(true);}};$('btnTienCopy').onclick=chuaCopy;
 /* ---------- Kiểm hàng xưởng về (anh Tùng chốt 30/11/2026): phiếu xưởng giao → quét mã → chốt phiếu kiểm (so lệch) → nhập sổ kho

@@ -19,9 +19,10 @@ export type ChangDon =
   | "huy_chua_lay" // đơn hủy sau khi đóng, chưa lấy lại hàng
   | "da_thanh_toan" // kết thúc: tiền đã rút về tài khoản
   | "hoan_ve_kho" // kết thúc
-  | "huy_lay_lai"; // kết thúc
+  | "huy_lay_lai" // kết thúc
+  | "huy_truoc_dong"; // kết thúc: hủy khi hàng chưa ra khỏi kho (chỉ để tính tỉ lệ hủy)
 
-export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai"]);
+export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong"]);
 
 export interface VideoDong {
   ma_don: string;
@@ -39,6 +40,7 @@ export interface TienVe {
   order_sn: string;
   escrow_amount: number | null;
   refund_amount: number | null;
+  raw?: any; // order_income của escrow (phí từng khoản)
 }
 
 /** Ví Shopee: tiền từng đơn vào ví lúc nào (ESCROW_VERIFIED_ADD) và các lần rút về tài khoản theo shop. */
@@ -61,6 +63,8 @@ export interface DongDoiSoat {
   thu_luc: number | null; // ms, tiền vào ví Shopee
   tt_luc: number | null; // ms, lần rút về tài khoản
   hoan_tien: number | null; // tiền đã hoàn cho khách (hoàn một phần)
+  phi_vc?: number | null; // phí vận chuyển shop chịu
+  phi_hoan?: number | null; // phí chuyển hoàn shop chịu
   ngay_tu_dong: number; // số ngày từ lúc đóng (chưa đóng: từ lúc đặt)
   ngay_tu_lay: number | null;
   kenh?: string; // Shopee / Facebook (Viettel)
@@ -68,6 +72,16 @@ export interface DongDoiSoat {
 }
 
 const NGAY = 86400_000;
+const PHI_HOAN_SHOPEE = 2700; // phí hoàn Shopee 2.700đ/đơn (CLAUDE.md) khi chưa có số escrow
+const so0 = (v: unknown) => Number(v ?? 0) || 0;
+/** Phí vận chuyển, phí hoàn của đơn Shopee từ escrow (cùng cách tính với Autopilot fees.ts). */
+export function phiShopee(raw: any, chang: ChangDon): { phi_vc: number | null; phi_hoan: number | null } {
+  const hoan = chang === "dang_hoan" || chang === "hoan_ve_kho";
+  if (!raw) return { phi_vc: null, phi_hoan: hoan ? PHI_HOAN_SHOPEE : null };
+  const vc = Math.max(0, so0(raw.actual_shipping_fee) - so0(raw.shopee_shipping_rebate) - so0(raw.buyer_paid_shipping_fee) - so0(raw.shipping_fee_discount_from_3pl));
+  const ph = so0(raw.reverse_shipping_fee) + so0(raw.final_return_to_seller_shipping_fee);
+  return { phi_vc: vc, phi_hoan: ph || (hoan ? PHI_HOAN_SHOPEE : 0) };
+}
 const num = (x: unknown) => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 
 /**
@@ -99,7 +113,7 @@ export function tinhDoiSoat(
     const ma = d.order_sn.toUpperCase();
     if (keys.has(ma)) continue;
     const st = d.order_status ?? "";
-    if (st === "UNPAID" || st === "CANCELLED" || st === "IN_CANCEL" || !st) continue;
+    if (st === "UNPAID" || !st) continue;
     if (tuMs && (d.create_time ?? 0) * 1000 < tuMs) continue;
     keys.add(ma);
   }
@@ -116,6 +130,7 @@ export function tinhDoiSoat(
     if (thu && d) ttLuc = (vi.rut.get(d.shop_id) ?? []).find((x) => x >= thu.luc) ?? null;
     let chang: ChangDon;
     if (dongLuc == null && !lay && (st === "READY_TO_SHIP" || st === "PROCESSED" || st === "RETRY_SHIP")) chang = "chua_dong";
+    else if ((st === "CANCELLED" || st === "IN_CANCEL") && dongLuc == null && !lay && !veKho.has(ma)) chang = "huy_truoc_dong";
     else if (thu && ttLuc) chang = "da_thanh_toan";
     else if (thu || (st === "COMPLETED" && t && num(t.escrow_amount) != null)) chang = "da_thu_tien";
     else if (st === "COMPLETED") chang = "da_giao_chua_thu";
@@ -133,13 +148,14 @@ export function tinhDoiSoat(
       chang,
       dong_luc: dongLuc,
       tao_luc: taoLuc,
-      khong_video: dongLuc == null && chang !== "chua_dong",
+      khong_video: dongLuc == null && chang !== "chua_dong" && chang !== "huy_truoc_dong",
       lay_luc: lay,
       gia_tri: num(d?.total_amount),
       tien_ve: thu ? thu.tien : num(t?.escrow_amount),
       thu_luc: thu?.luc ?? null,
       tt_luc: ttLuc,
       hoan_tien: num(t?.refund_amount),
+      ...phiShopee(t?.raw, chang),
       ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? taoLuc ?? now)) / NGAY)),
       ngay_tu_lay: lay ? Math.max(0, Math.floor((now - lay) / NGAY)) : null,
     });
@@ -211,7 +227,7 @@ export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: strin
   }
   const tien: TienVe[] = [];
   for (const b of chunk([...new Set(don.map((d) => d.order_sn))], 200)) {
-    const e = await db().from("order_escrow").select("order_sn, escrow_amount, refund_amount").in("order_sn", b);
+    const e = await db().from("order_escrow").select("order_sn, escrow_amount, refund_amount, raw").in("order_sn", b);
     if (e.error) throw new Error(`order_escrow: ${e.error.message}`);
     tien.push(...((e.data ?? []) as TienVe[]));
   }
@@ -346,7 +362,7 @@ export function changViettel(
     else if (v.dsoat === "Đã nhận COD") { chang = "da_thanh_toan"; ttLuc = v.nhan_luc ?? null; tienVe = v.cod - v.cuoc; }
     else { chang = "da_thu_tien"; tienVe = v.cod - v.cuoc; } // Viettel đang giữ tiền thu hộ
   } else if (co(veKho)) chang = tt === "Shop hủy lấy" ? "huy_lay_lai" : "hoan_ve_kho";
-  else if (tt === "Shop hủy lấy") chang = dongLuc == null || co(layLai) ? "huy_lay_lai" : "huy_chua_lay";
+  else if (tt === "Shop hủy lấy") chang = dongLuc == null ? "huy_truoc_dong" : co(layLai) ? "huy_lay_lai" : "huy_chua_lay";
   else if (VTP_HOAN.has(tt) || tt === "Đã trả") chang = "dang_hoan"; // Đã trả = Viettel đã trả hàng về shop, kho chưa quét
   else if (tt === "Đã tiếp nhận") chang = dongLuc == null ? "chua_dong" : "cho_lay";
   else chang = "dang_giao";
@@ -358,13 +374,15 @@ export function changViettel(
     chang,
     dong_luc: dongLuc,
     tao_luc: v?.tao ?? null,
-    khong_video: dongLuc == null && chang !== "chua_dong" && chang !== "huy_lay_lai",
+    khong_video: dongLuc == null && chang !== "chua_dong" && chang !== "huy_lay_lai" && chang !== "huy_truoc_dong",
     lay_luc: lay,
     gia_tri: v ? v.cod : null,
     tien_ve: tienVe,
     thu_luc: thuLuc,
     tt_luc: ttLuc,
     hoan_tien: null,
+    phi_vc: v && lay && chang !== "dang_hoan" && chang !== "hoan_ve_kho" ? v.cuoc : v ? 0 : null, // tổng phí Viettel
+    phi_hoan: v && (chang === "dang_hoan" || chang === "hoan_ve_kho") ? v.cuoc : v ? 0 : null, // đơn hoàn: tổng phí gồm cả chiều về
     ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? v?.tao ?? now)) / NGAY)),
     ngay_tu_lay: lay ? Math.max(0, Math.floor((now - lay) / NGAY)) : null,
     ly_do: v?.ly_do || undefined,
@@ -396,7 +414,7 @@ export async function doiSoatViettel(tu: string): Promise<{ rows: DongDoiSoat[];
     if (!o || t < o.luc) dong.set(ma, { luc: t, khac: v.ma_don ? [String(v.ma_don)] : [] });
   }
   const keys = new Set(dong.keys());
-  for (const [ma, v] of vtp) if ((v.tao ?? 0) >= tuMs && v.tt !== "Shop hủy lấy") keys.add(ma);
+  for (const [ma, v] of vtp) if ((v.tao ?? 0) >= tuMs) keys.add(ma);
   const now = Date.now();
   const rows = [...keys].map((ma) => changViettel(ma, vtp.get(ma) ?? null, dong.get(ma)?.luc ?? null, veKho, layLai, dong.get(ma)?.khac ?? [], now));
   const nhapLuc = luu.reduce((m, r) => Math.max(m, r.du_lieu?.nhap_luc ?? 0), 0) || null;
@@ -422,7 +440,7 @@ export interface DonTiktok {
 export function changTiktok(
   d: DonTiktok,
   dongLuc: number | null,
-  thu: { luc: number; tien: number } | null,
+  thu: { luc: number; tien: number; vc?: number; hoan?: number } | null,
   rut: number[],
   veKho: Set<string>,
   layLai: Set<string>,
@@ -432,10 +450,10 @@ export function changTiktok(
   if (st === "UNPAID") return null;
   const co = (s: Set<string>) => s.has(d.id) || (!!d.vd && s.has(d.vd.toUpperCase()));
   const huy = st === "CANCELLED";
-  if (huy && dongLuc == null && !co(veKho)) return null; // hủy khi chưa đóng: hàng chưa ra khỏi kho
   let chang: ChangDon;
   let ttLuc: number | null = null;
-  if (thu && thu.tien > 0) {
+  if (huy && dongLuc == null && !d.lay && !co(veKho)) chang = "huy_truoc_dong"; // hủy khi hàng chưa ra khỏi kho
+  else if (thu && thu.tien > 0) {
     ttLuc = rut.find((x) => x >= thu.luc) ?? null;
     chang = ttLuc ? "da_thanh_toan" : "da_thu_tien";
   } else if (co(veKho)) chang = huy ? "huy_lay_lai" : "hoan_ve_kho";
@@ -451,13 +469,15 @@ export function changTiktok(
     chang,
     dong_luc: dongLuc,
     tao_luc: d.tao,
-    khong_video: dongLuc == null && !["chua_dong", "huy_lay_lai"].includes(chang),
+    khong_video: dongLuc == null && !["chua_dong", "huy_lay_lai", "huy_truoc_dong"].includes(chang),
     lay_luc: d.lay,
     gia_tri: d.tong,
     tien_ve: thu && thu.tien > 0 ? thu.tien : null,
     thu_luc: thu && thu.tien > 0 ? thu.luc : null,
     tt_luc: ttLuc,
     hoan_tien: null,
+    phi_vc: thu ? (thu.vc ?? 0) : null,
+    phi_hoan: thu ? (thu.hoan ?? 0) : null,
     ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? d.tao ?? now)) / NGAY)),
     ngay_tu_lay: d.lay ? Math.max(0, Math.floor((now - d.lay) / NGAY)) : null,
   };
@@ -516,7 +536,7 @@ export async function doiSoatTiktok(tu: string): Promise<{ rows: DongDoiSoat[]; 
     } catch (e) { loi.push(e instanceof Error ? e.message : String(e)); }
   }
   // 3. bảng đối soát hằng ngày → tiền từng đơn vào số dư TikTok
-  const thu = new Map<string, { luc: number; tien: number }>();
+  const thu = new Map<string, { luc: number; tien: number; vc: number; hoan: number }>();
   try {
     let st = "";
     const ds: any[] = [];
@@ -534,7 +554,8 @@ export async function doiSoatTiktok(tu: string): Promise<{ rows: DongDoiSoat[]; 
         for (const t of d.statement_transactions ?? []) {
           if (!t.order_id) continue;
           const id = String(t.order_id), o = thu.get(id);
-          thu.set(id, { luc: o ? Math.min(o.luc, luc) : luc, tien: (o?.tien ?? 0) + (Number(t.settlement_amount) || 0) });
+          const am = (x: unknown) => Math.max(0, -(Number(x) || 0)); // khoản trừ của shop (số âm)
+          thu.set(id, { luc: o ? Math.min(o.luc, luc) : luc, tien: (o?.tien ?? 0) + (Number(t.settlement_amount) || 0), vc: (o?.vc ?? 0) + am(t.shipping_cost_amount), hoan: (o?.hoan ?? 0) + am(t.return_shipping_fee_amount) + am(t.actual_return_shipping_fee_amount) });
         }
         pt = d.next_page_token ?? "";
         if (!pt) break;
