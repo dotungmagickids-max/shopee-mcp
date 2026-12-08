@@ -51,7 +51,7 @@ export interface KhoItem {
 
 export interface KhoOrder {
   found: true;
-  order: { id: string; system_id: number | null; source: string; status_name: string; cancelled: boolean; tracking: string };
+  order: { id: string; system_id: number | null; source: string; status_name: string; cancelled: boolean; tracking: string; carrier: string };
   items: KhoItem[];
 }
 
@@ -104,6 +104,7 @@ export function shapeOrder(orders: any[], code: string): KhoOrder | { found: fal
       status_name: STATUS_VI[st] ?? st,
       cancelled: st === "canceled" || st === "removed" || Number(o.status) === 6 || Number(o.status) === 7,
       tracking: String(o.partner?.extend_code ?? ""),
+      carrier: o.partner?.partner_name ? carrierGroup(o.partner.partner_name) : "",   // để trang kho tách hàng Hỏa tốc
     },
     items: [...merged.values()],
   };

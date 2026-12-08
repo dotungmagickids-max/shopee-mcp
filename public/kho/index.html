@@ -187,7 +187,7 @@ details.log div{max-height:120px;overflow:auto;font-family:Consolas,monospace}
 .twarn{color:var(--red);font-weight:700}
 .tok{color:var(--dh);font-weight:700}
 .tsec{margin:16px 0 6px;font-size:16px}
-.tk{display:grid;grid-template-columns:96px 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.tk{display:grid;grid-template-columns:96px 1fr auto auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
 .tk .tbar{margin:0}
 .tv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .tv b{font-size:18px}
@@ -569,14 +569,9 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     <button id="btnSoatClear" class="danger">Xóa danh sách ngày này</button>
   </div>
   <!-- anh Tùng 01/12/2026: Tiến độ đóng hàng gộp vào Soát đơn (trùng nhau): tóm tắt ở đầu, bảng soát chi tiết ở dưới -->
+  <div id="inHold" hidden></div>
   <div id="inBox" class="noprint" hidden style="border:1px solid var(--line,#dde1e6);border-radius:10px;padding:8px 10px;margin:8px 0 4px;background:#f7f9fc">
     <div class="filters" style="align-items:center">
-      <b style="font-size:15px">In đơn hôm nay</b>
-      <select id="xKenh"><option value="">Tất cả kênh</option><option>Shopee</option><option>TikTok</option><option value="Facebook">Viettel (Facebook)</option></select>
-      <select id="xNhom"><option value="">Mọi hãng vận chuyển</option></select>
-      <label><input type="checkbox" id="xGap"> Chỉ đơn gấp</label>
-      <button id="btnXuatTem" class="primary">In tem Shopee</button>
-      <button id="btnInVtp" class="primary" title="In đơn theo mẫu in Pancake (đơn Viettel, vận chuyển ngoài). Chỉ đọc Pancake, không đổi trạng thái đơn">In đơn Viettel</button>
       <button id="btnXuatPrint">In phiếu lấy hàng</button>
       <button id="btnXuatLoad" title="Không bắt buộc: lấy hạn giao, đơn gấp, đơn đổi và đề xuất từ Shopee, Pancake">Tải dữ liệu sàn</button>
       <label>Tem <select id="xTem"><option value="tem">Chỉ in đơn đã chuẩn bị hàng</option><option value="chuanbi">Chuẩn bị hàng trên Shopee rồi in</option></select></label>
@@ -1907,6 +1902,7 @@ async function apiPost(body,timeout){
     if(body.action==='vetao'){await sleep(200);const l=MOCKVE.lo.find(x=>x.ma_hang===body.ma_hang&&x.lo===body.lo);const id=100+MOCKVE.phieu.length;MOCKVE.phieu.unshift({id,ngay:body.ngay,ma_hang:l.ma_hang,lo:l.lo,so_phieu_xuong:body.so_phieu||null,nguoi_ky:null,so_phieu_pancake:null,trang_thai:'cho_kiem',dong:body.dong.map(d=>({mau:d.mau,size:d.size,sku:l.ma_hang+norm(d.mau).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/Đ/g,'D')+d.size,xuong_giao:d.so,kho_dem:null}))});MOCKVE.luot[id]=[];return {id};}
     if(body.action==='chuppancake'){await sleep(300);return {khoa:'2026-12-01T05:30',at:Date.now(),so_ma:502};}
     if(body.action==='phiendong'){await sleep(100);const s=MOCKSV();s.phien=s.phien||[];s.phien.push(body);try{localStorage.setItem('mkMockCloud',JSON.stringify(s));}catch(e){}return {ket_qua:'moi',phien:body.phien,so_dong:body.ma_quet.length};}
+    if(body.action==='intiktok')return {files:body.orders.map(id=>({id,pdf:fakePdf([id])})),failed:[]};
     if(body.action==='invtp'){await sleep(300);const bad=body.orders.filter(x=>/9$/.test(x));return {files:body.orders.filter(x=>!/9$/.test(x)).map(id=>({id,pdf:fakePdf([id])})),failed:bad.map(id=>({id,reason:'Chưa lấy được file in: lỗi giả'}))};}
     if(body.action==='ngay'||body.action==='video'||body.action==='hoanmark'||body.action==='giaomark'||body.action==='huymark'||body.action==='nhaphoan'||body.action==='laylech'){await sleep(120);return mockCloudPost(body);}
     await sleep(600);
@@ -1957,6 +1953,8 @@ async function api(params,timeout){
     if(/^KHONGCO/.test(params.ma))return {found:false};
     const fb=/^PKE|^5\d{5}$/.test(params.ma),k=Number(params.ma.slice(-1))||0,PP=['ADT25002TRANG','ADT25002TRANG','QD26036DEN','QD26036DEN','BD26011GHI','SV24001DEN','ADT25002TRANG','QD26036DEN','AO23006TRANG','ADT25002TRANG'];
     const its=fb?[{display_id:PP[k]+(130+10*(k%5)),name:'Sản phẩm giả',detail:'Màu · '+(130+10*(k%5)),quantity:1+(k%3===0?1:0)}].concat(k%4===1?[{display_id:'QD26001BE150',name:'Sản phẩm giả',detail:'BE · 150',quantity:1}]:[]):MOCK.items;
+    if(/^5\d{17}$/.test(params.ma))return {found:true,order:{id:params.ma,source:'Tiktok',tracking:'86283'+params.ma.slice(-7),status_name:'Chờ đóng',cancelled:false,carrier:'J&T'},items:its.length?its:MOCK.items};
+    if(/^\d{6}HT/.test(params.ma))return {found:true,order:{id:params.ma,source:'Shopee (đơn giả)',tracking:'SPXVN'+params.ma.slice(-6),status_name:'Chờ đóng',cancelled:false,carrier:'Hỏa tốc'},items:MOCK.items};
     return {found:true,order:{id:fb?params.ma.replace(/^PKE\d*(\d{6})$/,'$1'):'GIA-'+params.ma.slice(-4),source:fb?'Facebook':'Shopee (đơn giả)',tracking:fb&&/^PKE/.test(params.ma)?params.ma:'',status_name:/^HUY/.test(params.ma)?'Đã hủy':'Chờ đóng',cancelled:/^HUY/.test(params.ma)},items:its};
   }
   const u=new URL(S.settings.apiUrl);
@@ -2743,10 +2741,9 @@ function renderXuat(){
      phần mềm đọc mã đơn, tra sản phẩm rồi chia đợt cho kho. Dữ liệu sàn chỉ còn để bổ sung hạn giao và làm bảng đề xuất. */
   const d0=XUAT.data,body=$('xuatBody'),phieu=$('xuatPhieu');body.textContent='';phieu.textContent='';
   $('inBox').hidden=!inHomNay();if(!inHomNay())return;
-  if(!d0&&!NGOAI.codes.length){$('xuatInfo').textContent=NGOAI.err||'Hôm nay chưa có đơn nào. Bấm "Nhập đơn cần đóng" ở trên rồi chọn file PDF tem, hoặc dán mã đơn.';XUAT.sel=[];$('btnXuatTem').textContent='In tem Shopee';$('btnInVtp').textContent='In đơn Viettel';$('btnXuatPrint').textContent='In phiếu lấy hàng';return;}
+  if(!d0&&!NGOAI.codes.length){$('xuatInfo').textContent=NGOAI.err||'Hôm nay chưa có đơn nào. Bấm "Nhập đơn cần đóng" ở trên rồi chọn file PDF tem, hoặc dán mã đơn.';XUAT.sel=[];XUAT.kenh=null;$('btnXuatPrint').textContent='In phiếu lấy hàng';return;}
   const d=d0||{at:0,orders:[],errors:[]};
   const ok=d.orders.filter(o=>o.eligible),bad=d.orders.filter(o=>!o.eligible);
-  const kenh=$('xKenh').value,gapOnly=$('xGap').checked,sn=$('xNhom');
   /* Shopee: chỉ chia đợt các đơn chị Hiền ĐÃ chuẩn bị hàng. Đơn có hàng mà chưa chuẩn bị nằm ở bảng riêng bên dưới. */
   const needArr=S.settings.temMode!=='chuanbi';
   /* Viettel Post (đơn Facebook): chỉ chia đợt đơn Pancake đã "Đã gửi hàng" mà bưu tá chưa nhận. Đơn TikTok trên sàn giữ như cũ. */
@@ -2757,20 +2754,17 @@ function renderXuat(){
   for(const o of ng.list)if(!o.eligible)bad.push(o);
   const waitArr=ok.filter(o=>!ngIds.has(norm(o.id)));      /* dịch vụ thấy có hàng mà chưa có trong danh sách chị Hiền gửi */
   const okGo=ng.list.filter(o=>o.eligible);
-  const inK=okGo.filter(o=>!kenh||o.channel===kenh);
-  const groups=[...new Set(inK.map(o=>o.group))].sort();
-  const keep=sn.value;sn.textContent='';
-  const o0=document.createElement('option');o0.value='';o0.textContent='Mọi hãng vận chuyển';sn.append(o0);
-  for(const g of groups){const o=document.createElement('option');o.value=g;o.textContent=g+' ('+inK.filter(x=>x.group===g).length+')';sn.append(o);}
-  sn.value=groups.includes(keep)?keep:'';
-  const sel=inK.filter(o=>(!sn.value||o.group===sn.value)&&(!gapOnly||o.urgent));
+  /* anh Tùng 08/12/2026: nút in nằm cuối hàng kênh (Shopee, Facebook, TikTok, Hỏa tốc) ở tóm tắt; in các đơn CHƯA ĐÓNG của kênh đó */
+  const daDong=new Set((SOAT.rows||[]).filter(r=>r.v&&r.c).map(r=>norm(r.c)));
+  const sel=okGo.filter(o=>!daDong.has(norm(o.code||o.id)));
   XUAT.sel=sel;
+  const ht=o=>o.channel==='Shopee'&&o.group==='Hỏa tốc';
+  XUAT.kenh={'Shopee':sel.filter(o=>o.channel==='Shopee'&&!ht(o)),'Hỏa tốc':sel.filter(ht),'Facebook':sel.filter(o=>o.channel==='Facebook'),'TikTok':sel.filter(o=>o.channel==='TikTok')};
+  const htMoi=okGo.filter(ht).map(o=>norm(o.code||o.id)).sort().join(',');
+  if(htMoi!==(XUAT.htKey||'')){XUAT.htKey=htMoi;XUAT.ht=new Set(htMoi?htMoi.split(','):[]);setTimeout(renderTien,0);}
   const cnt=ch=>okGo.filter(o=>o.channel===ch).length,pcs=l=>l.reduce((s,o)=>s+o.items.reduce((a,i)=>a+i.quantity,0),0),nGap=okGo.filter(o=>o.urgent).length;
-  const shSel=sel.filter(o=>o.channel==='Shopee');
-  $('btnXuatTem').textContent='In tem Shopee ('+(S.settings.temMode==='chuanbi'?shSel.length:shSel.filter(o=>o.arranged).length)+')';
-  $('btnInVtp').textContent='In đơn Viettel ('+sel.filter(o=>o.channel==='Facebook').length+')';
   $('btnXuatPrint').textContent='In phiếu lấy hàng ('+sel.length+' đơn · '+pcs(sel)+' cái)';
-  $('xuatInfo').textContent='Đang chọn '+sel.length+'/'+okGo.length+' đơn · Shopee '+cnt('Shopee')+' · TikTok '+cnt('TikTok')+' · Viettel '+cnt('Facebook')+(nGap?' · GẤP '+nGap:'')+(ng.pending?(ngoaiFail()&&!NGOAI.busy?' (CHƯA TRA ĐƯỢC '+ng.pending+' mã)':' (đang tra sản phẩm '+ng.pending+' mã…)'):'')+'.'+(ngoaiFail()&&ng.pending?' '+ngoaiFail():'')
+  $('xuatInfo').textContent='Chưa đóng '+sel.length+'/'+okGo.length+' đơn'+(nGap?' · GẤP '+nGap:'')+'. Nút in ở cuối mỗi hàng kênh'+(ng.pending?(ngoaiFail()&&!NGOAI.busy?' (CHƯA TRA ĐƯỢC '+ng.pending+' mã)':' (đang tra sản phẩm '+ng.pending+' mã…)'):'')+'.'+(ngoaiFail()&&ng.pending?' '+ngoaiFail():'')
     +(ng.miss.length?' KHÔNG TRA ĐƯỢC '+ng.miss.length+' mã: '+ng.miss.slice(0,20).join(', ')+(ng.miss.length>20?'…':'')+'.':'')
     +(ng.warn.length?' CẢNH BÁO: '+ng.warn.length+' đơn trong danh sách bị dữ liệu sàn báo chưa có hàng: '+ng.warn.slice(0,20).join(', ')+(ng.warn.length>20?'…':'')+'.':'')
     +(NGOAI.err?' '+NGOAI.err:'')
@@ -2889,8 +2883,8 @@ function ngoaiOrders(d){
     const vtp=/^PKE/.test(tr)||/^PKE/.test(c);
     const s=sv.get(norm(id));                    /* dữ liệu sàn (nếu đã tải): lấy thêm hạn giao, đơn gấp, nhóm vận chuyển */
     if(s&&!s.eligible&&!r.order.cancelled)warn.push(id);
-    const grp=s?s.group:/^SPXVN/.test(tr)?'SPX':vtp?'Viettel Post':/^\d{12}$/.test(tr)?'J&T':/^[A-Z0-9]{8}$/.test(tr)?'GHN':ch==='Facebook'?'Vận chuyển ngoài':ch;
-    list.push({id,channel:ch,shop:s?s.shop:(src||'Pancake'),carrier:vtp?'VTP':'',group:grp,urgent:!!(s&&s.urgent),shipBy:s?s.shipBy:null,created:s?s.created:null,exchange:s?s.exchange:undefined,
+    const grp=s?s.group:r.order.carrier&&r.order.carrier!=='Chưa rõ'?r.order.carrier:/^SPXVN/.test(tr)?'SPX':vtp?'Viettel Post':/^\d{12}$/.test(tr)?'J&T':/^[A-Z0-9]{8}$/.test(tr)?'GHN':ch==='Facebook'?'Vận chuyển ngoài':ch;
+    list.push({id,code:c,channel:ch,shop:s?s.shop:(src||'Pancake'),carrier:vtp?'VTP':'',group:grp,urgent:!!(s&&s.urgent),shipBy:s?s.shipBy:null,created:s?s.created:null,exchange:s?s.exchange:undefined,
       eligible:!r.order.cancelled,reason:r.order.cancelled?'Đơn đã hủy trên Pancake (có trong danh sách chị Hiền gửi)':'',arranged:true,ngoai:true,
       items:(r.items||[]).map(i=>{const sku=norm(i.display_id||i.barcode||i.name);return {sku,product:(sku.match(/^[A-Z]{1,5}\d{4,6}/)||[sku])[0],name:i.name,detail:i.detail,quantity:i.quantity,image:i.image||''};})});
   }
@@ -2992,26 +2986,28 @@ function phanNhom(list){
 }
 /* In đơn Viettel / vận chuyển ngoài theo mẫu in Pancake (anh Tùng 08/12/2026). Máy chủ lấy file in từng đơn trên Pancake (chỉ đọc);
    trang kho ghép thành một lượt in theo thứ tự phân loại ở trên. File có thông tin khách: chỉ hiện để in, không lưu. */
-async function inVtp(){
+const IN_PDF={vtp:{action:'invtp',ten:'đơn Viettel',nguon:'mẫu in Pancake',may:'máy in đơn Viettel'},tiktok:{action:'intiktok',ten:'tem TikTok',nguon:'tem gốc của TikTok',may:'máy in tem'}};
+async function inVtp(list0,kind){
+  const K=IN_PDF[kind||'vtp'];
   if(TEM.busy)return;
   if(!checkOn()){banner('Chưa đăng nhập dịch vụ nên chưa in được.','err');return;}
-  let list=XUAT.sel.filter(o=>o.channel==='Facebook');
-  if(!list.length){banner('Phần đang chọn không có đơn Viettel / vận chuyển ngoài.','warn');return;}
+  let list=(list0||[]).slice();
+  if(!list.length){banner('Không có đơn chưa đóng để in.','warn');return;}
   const again=list.filter(o=>TEM.printed[o.id]);
   if(again.length&&!confirm(again.length+' đơn trong phần này đã in rồi.\n\nOK = in lại cả các đơn đó.\nHủy = chỉ in đơn chưa in.'))list=list.filter(o=>!TEM.printed[o.id]);
   if(!list.length){banner('Các đơn này đã in hết rồi.','ok');return;}
   const box=$('temBox');box.hidden=false;box.textContent='';
   const say=(txt,cls)=>{const x=document.createElement('p');if(cls)x.className=cls;x.textContent=txt;box.append(x);return x;};
   const parts=(a,n)=>{const r=[];for(let i=0;i<a.length;i+=n)r.push(a.slice(i,i+n));return r;};
-  TEM.busy=true;$('btnInVtp').disabled=true;
-  say('In đơn Viettel theo mẫu in Pancake · '+list.length+' đơn');
+  TEM.busy=true;renderTien();
+  say('In '+K.ten+' theo '+K.nguon+' · '+list.length+' đơn');
   try{
     const nh=phanNhom(list),thu=nh.flatMap(g=>g.list),pdf=new Map(),fails=[];
-    const st=say('Đang lấy file in từ Pancake: 0/'+thu.length+'…');
+    const st=say('Đang lấy file in: 0/'+thu.length+'…');
     for(const part of parts(thu.map(o=>String(o.id)),8)){
-      try{const r=await apiPost({action:'invtp',orders:part},90000);for(const x of r.files||[])pdf.set(String(x.id).toUpperCase(),x.pdf);fails.push(...(r.failed||[]));}
+      try{const r=await apiPost({action:K.action,orders:part},90000);for(const x of r.files||[])pdf.set(String(x.id).toUpperCase(),x.pdf);fails.push(...(r.failed||[]));}
       catch(e){for(const id of part)fails.push({id,reason:e.message||e.name});}
-      st.textContent='Đang lấy file in từ Pancake: '+pdf.size+'/'+thu.length+'…';
+      st.textContent='Đang lấy file in: '+pdf.size+'/'+thu.length+'…';
     }
     st.textContent='Đang dựng trang in…';
     const lib=await loadPdf(),pages=[],tom=[];let size=null;
@@ -3035,27 +3031,27 @@ async function inVtp(){
     }
     if(!pages.length)st.textContent='Chưa lấy được file in nào.';
     else{
-      st.textContent='Đã sẵn sàng '+pages.length+' trang. Bấm nút dưới để in, chọn máy in đơn Viettel.';
+      st.textContent='Đã sẵn sàng '+pages.length+' trang. Bấm nút dưới để in, chọn '+K.may+'.';
       for(const t of tom)say(t);
       const mm=pt=>(pt*25.4/72).toFixed(1)+'mm',urls=pages.map(b=>URL.createObjectURL(b));
       const old=document.getElementById('khungInVtp');if(old)old.remove();
       const fr=document.createElement('iframe');fr.id='khungInVtp';fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
       fr.srcdoc='<!doctype html><html><head><style>@page{size:'+mm(size[0])+' '+mm(size[1])+';margin:0}html,body{margin:0}img{display:block;width:'+mm(size[0])+';height:'+mm(size[1])+';break-after:page}</style></head><body>'+urls.map(u=>'<img src="'+u+'">').join('')+'</body></html>';
       document.body.append(fr);
-      const bt=document.createElement('button');bt.className='primary';bt.textContent='In '+pages.length+' trang đơn Viettel';
+      const bt=document.createElement('button');bt.className='primary';bt.textContent='In '+pages.length+' trang '+K.ten;
       bt.onclick=()=>{try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){banner('Chưa mở được hộp in: '+(e.message||e.name),'err');}};
       box.append(bt);
       try{await kvSet('temIn',TEM.printed);}catch(e){}
     }
     for(const x of fails)say('Đơn '+x.id+': '+x.reason,'warn');
   }catch(e){say('LỖI: '+(e.message||e.name)+'. Chưa xong, bấm in lại.','warn');}
-  finally{TEM.busy=false;$('btnInVtp').disabled=false;renderXuat();}
+  finally{TEM.busy=false;renderXuat();renderTien();}
 }
 async function xuatTem(list,label){
   if(TEM.busy)return;
   if(!checkOn()){banner('Chưa có "Mã truy cập dịch vụ" trong Cài đặt.','err');return;}
   const sh=list.filter(o=>o.channel==='Shopee');
-  if(!sh.length){banner('Phần đang chọn không có đơn Shopee. Tem TikTok và Facebook chưa in được ở đây.','warn');return;}
+  if(!sh.length){banner('Không có đơn Shopee chưa đóng để in tem.','warn');return;}
   const box=$('temBox');box.hidden=false;box.textContent='';
   const say=(txt,cls)=>{const x=document.createElement('p');if(cls)x.className=cls;x.textContent=txt;box.append(x);return x;};
   const byShop=l=>{const m=new Map();for(const o of l){if(!m.has(o.shop))m.set(o.shop,[]);m.get(o.shop).push(o.id);}return m;};
@@ -3063,7 +3059,7 @@ async function xuatTem(list,label){
   const first=o=>o.items.length?o.items[0].sku:'';
   let ready=sh.filter(o=>o.arranged),wait=sh.filter(o=>!o.arranged),just=false;
   const fails=[];
-  TEM.busy=true;$('btnXuatTem').disabled=true;
+  TEM.busy=true;renderTien();
   say('In tem Shopee · '+label);
   try{
     if(S.settings.temMode==='chuanbi'&&wait.length){
@@ -3122,7 +3118,7 @@ async function xuatTem(list,label){
     if(wait.length)say(wait.length+' đơn CHƯA CHUẨN BỊ HÀNG trên Shopee nên chưa có tem: '+wait.map(o=>o.id).join(', '),'warn');
     for(const f of fails)say('Đơn '+f.id+': '+f.reason,'warn');
   }catch(e){say('LỖI: '+(e.message||e.name)+'. Chưa xong, bấm in lại.','warn');}
-  finally{TEM.busy=false;$('btnXuatTem').disabled=false;renderXuat();}
+  finally{TEM.busy=false;renderXuat();renderTien();}
 }
 async function xuatToSoat(){
   const ids=XUAT.sel.map(o=>norm(o.id)).filter(Boolean);
@@ -4278,6 +4274,7 @@ async function tienHoanTai(){
 }
 function renderTien(){
   const el=$('tienBody');if(!el)return;
+  const ib=$('inBox');if(ib&&ib.parentNode!==$('inHold'))$('inHold').append(ib);   /* giữ khối In đơn khi dựng lại tóm tắt */
   const day=SOAT.day;$('tDay').value=day;el.textContent='';
   const mk=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x;};
   const bar=(a,b)=>{const o=mk('div','tbar'),i=document.createElement('i');i.style.width=(b?Math.round(a*100/b):0)+'%';o.append(i);return o;};
@@ -4304,13 +4301,23 @@ function renderTien(){
   /* 2. theo kênh */
   if(tot){
     const nhom=new Map(list.map(x=>[x.r.key,x.nhom])),km=new Map();
-    for(const r of inList){const k=kenh3(r.c,r.v?r.v.source:(KENH_ORDER.includes(nhom.get(r.key))?nhom.get(r.key):''));let o=km.get(k);if(!o)km.set(k,o={tot:0,done:0});o.tot++;if(r.v)o.done++;}
+    const HT=XUAT.ht||new Set();
+    for(const r of inList){let k=kenh3(r.c,r.v?r.v.source:(KENH_ORDER.includes(nhom.get(r.key))?nhom.get(r.key):''));if(k==='Shopee'&&HT.has(norm(r.c)))k='Hỏa tốc';let o=km.get(k);if(!o)km.set(k,o={tot:0,done:0});o.tot++;if(r.v)o.done++;}
     el.append(mk('h3','tsec','Theo kênh'));
     for(const k of [...km.keys()].sort((a,b)=>kenhRank(a)-kenhRank(b))){
       const o=km.get(k),row=mk('div','tk');
       row.append(mk('b','',k),bar(o.done,o.tot),mk('span',o.tot-o.done?'twarn':'tok',o.done+' / '+o.tot+(o.tot-o.done?' · còn '+(o.tot-o.done):'')));
-      el.append(row);
+      /* nút in cuối hàng (anh Tùng 08/12/2026): Shopee, Hỏa tốc in tem Shopee; Facebook in đơn theo mẫu Pancake; TikTok in tem TikTok */
+      const l=inHomNay()&&XUAT.kenh?XUAT.kenh[k]:null,cell=mk('span','');
+      if(l){
+        const b=mk('button','noprint',(k==='Facebook'?'In đơn':'In tem')+' ('+l.length+')');b.style.cssText='padding:3px 10px;font-size:13px';
+        b.disabled=!l.length||TEM.busy;b.title=k==='Facebook'?'In đơn chưa đóng theo mẫu in Pancake':k==='TikTok'?'In tem TikTok các đơn chưa đóng':'In tem Shopee các đơn chưa đóng';
+        b.onclick=()=>k==='Facebook'?inVtp(l,'vtp'):k==='TikTok'?inVtp(l,'tiktok'):xuatTem(l,k==='Hỏa tốc'?'đơn hỏa tốc':'Shopee');
+        cell.append(b);
+      }
+      row.append(cell);el.append(row);
     }
+    if(inHomNay())el.append(ib);
   }
   /* 3. vấn đề */
   const lech=LECH.entries.filter(e=>dayStr(new Date(e.at))===day).length;
@@ -4926,8 +4933,7 @@ setInterval(()=>{if(S.remote&&!document.querySelector('dialog[open]'))remoteVide
 $('btnXuatLoad').onclick=()=>xuatLoad(false);
 setInterval(xuatTick,30000);addEventListener('beforeprint',()=>{XUAT.printing=true;});addEventListener('afterprint',()=>{XUAT.printing=false;});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')xuatTick();});
-$('xKenh').onchange=renderXuat;$('xNhom').onchange=renderXuat;$('xGap').onchange=renderXuat;
-$('btnXuatTem').onclick=()=>xuatTem(XUAT.sel,'các đơn đang chọn');$('btnInVtp').onclick=inVtp;$('xTem').onchange=temModeChange;
+$('xTem').onchange=temModeChange;
 $('btnSoatClear').onclick=soatClear;
 $('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=async()=>{S.settings=Object.assign({},S.settings,{hoanFrom:$('hFrom').value});try{await kvSet('settings',S.settings);}catch(e){}renderHoan();};$('hKenh').onchange=renderHoan;$('hLoc').onchange=renderHoan;$('btnHoanCsv').onclick=hoanCsv;
 $('btnXuatPrint').onclick=()=>{if(!XUAT.sel.length){banner('Chưa có đơn nào để in.','warn');return;}document.body.classList.add('inphieu');window.print();};

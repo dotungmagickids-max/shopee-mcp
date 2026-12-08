@@ -1,3 +1,4 @@
+import { tiktokLabels } from "@/lib/kho-tem-tiktok";
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakePrint, pancakeStock, productCatalog, returnsExpected, shopeeArrange, shopeeLabels, vtpMailPush, vtpTrangPush } from "@/lib/kho";
 import { soChoKho } from "@/lib/kho-san-xuat";
 import { tenTuVe } from "@/lib/tai-khoan";
@@ -169,6 +170,7 @@ export async function GET(request: Request) {
  *                     kho ghi đã lấy lại hàng của đơn hủy sau khi đóng; chỉ ghi sổ mình
  *   action "invtp"   { orders: string[] mã đơn Pancake, tối đa 8 } → { files: [{ id, pdf (base64) }], failed[] }
  *                     file in đơn theo mẫu in Pancake (đơn Viettel, vận chuyển ngoài). Chỉ đọc Pancake.
+ *   action "intiktok" { orders: string[] mã đơn TikTok, tối đa 8 } → { files: [{ id, pdf (base64) }], failed[] } tem TikTok A6. Chỉ đọc TikTok.
  * Tem vận đơn Shopee: { action, shop, orders: string[] (tối đa 50) }
  *   action "tem"     → { files: [{ type, carrier, orders[], pdf (base64) }], failed: [{ id, reason }] }. Không đổi trạng thái đơn.
  *   action "chuanbi" → { done[], failed[] }. Bấm "chuẩn bị hàng" trên Shopee (lệnh ghi thật); chỉ chạy khi máy chủ đặt KHO_CHUAN_BI=1.
@@ -245,6 +247,11 @@ export async function POST(request: Request) {
       const ids = [...new Set((Array.isArray(body?.orders) ? body.orders : []).map((x: unknown) => String(x).trim().toUpperCase()))] as string[];
       if (!ids.length || ids.length > 8 || ids.some((x) => !/^[A-Z0-9]{3,20}$/.test(x))) return json({ error: "Cần 1 đến 8 mã đơn Pancake hợp lệ" }, 400);
       return json(await pancakePrint(ids));
+    }
+    if (body?.action === "intiktok") {
+      const ids = [...new Set((Array.isArray(body?.orders) ? body.orders : []).map((x: unknown) => String(x).trim()))] as string[];
+      if (!ids.length || ids.length > 8 || ids.some((x) => !/^\d{10,22}$/.test(x))) return json({ error: "Cần 1 đến 8 mã đơn TikTok hợp lệ" }, 400);
+      return json(await tiktokLabels(ids));
     }
     if (body?.action === "kiemvtp") {
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
