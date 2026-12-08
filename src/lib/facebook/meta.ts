@@ -385,6 +385,124 @@ export async function pagePosts(pageId: string, days = 30): Promise<PagePost[]> 
   return out;
 }
 
+/**
+ * Chỉ số bài thường dò theo thứ tự. Meta bỏ dần chỉ số cũ (impressions, engaged_users) để chuyển sang
+ * "views", nên mỗi chỉ số được thử riêng trên một bài: chỉ số nào Meta còn trả mới hỏi cho cả trang.
+ */
+export const POST_METRICS = [
+  "post_media_view",
+  "post_total_media_view_unique",
+  "post_impressions_unique",
+  "post_impressions",
+  "post_clicks",
+  "post_engaged_users",
+  "post_video_views",
+] as const;
+
+export type PagePostStat = {
+  id: string;
+  created_time: string;
+  kind: string;
+  permalink: string | null;
+  message: string; // 80 ký tự đầu
+  reactions: number | null;
+  comments: number | null;
+  shares: number | null;
+  insights: Record<string, number>;
+};
+
+export type PageStats = {
+  page_id: string;
+  page_name: string | null;
+  doc_duoc: boolean;
+  loi?: string;
+  chi_so_meta_con_tra: string[];
+  chi_so_bi_tu_choi: Record<string, string>;
+  bai: PagePostStat[];
+};
+
+function metricValue(v: unknown): number {
+  if (typeof v === "number") return v;
+  // post_reactions_by_type_total và các chỉ số dạng bảng: cộng các giá trị.
+  if (v && typeof v === "object") return Object.values(v as Record<string, unknown>).reduce<number>((s, x) => s + (typeof x === "number" ? x : 0), 0);
+  return 0;
+}
+
+/** Lượt xem, tiếp cận, tương tác của bài thường (không QC) trên page trong `days` ngày. Chỉ đọc, token của page. */
+export async function pagePostStats(pageId: string, days = 7): Promise<PageStats> {
+  const out: PageStats = { page_id: pageId, page_name: null, doc_duoc: false, chi_so_meta_con_tra: [], chi_so_bi_tu_choi: {}, bai: [] };
+  let pageToken: string | undefined;
+  try {
+    const page = await get(pageId, { fields: "name,access_token" });
+    out.page_name = page?.name ? String(page.name) : null;
+    pageToken = page?.access_token ? String(page.access_token) : undefined;
+  } catch (e) {
+    out.loi = scrub(String((e as Error).message));
+    return out;
+  }
+  if (!pageToken) {
+    out.loi = "Token hệ thống chưa được gán quyền page này";
+    return out;
+  }
+  let posts: any[] = [];
+  try {
+    let body = await get(
+      `${pageId}/published_posts`,
+      {
+        fields: "id,created_time,permalink_url,status_type,message,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares",
+        since: String(Math.floor(Date.now() / 1000) - days * 86_400),
+        limit: "100",
+      },
+      pageToken
+    );
+    for (let i = 0; i < 10; i++) {
+      posts.push(...(body?.data ?? []));
+      const next = body?.paging?.next;
+      if (!next) break;
+      body = await get(next, {}, pageToken);
+    }
+  } catch (e) {
+    out.loi = scrub(String((e as Error).message));
+    return out;
+  }
+  out.doc_duoc = true;
+  if (posts.length > 0) {
+    const probe = String(posts[0].id);
+    for (const m of POST_METRICS) {
+      try {
+        await get(`${probe}/insights`, { metric: m }, pageToken);
+        out.chi_so_meta_con_tra.push(m);
+      } catch (e) {
+        out.chi_so_bi_tu_choi[m] = scrub(String((e as Error).message)).slice(0, 160);
+      }
+    }
+  }
+  const metrics = out.chi_so_meta_con_tra.join(",");
+  for (const p of posts) {
+    const insights: Record<string, number> = {};
+    if (metrics) {
+      try {
+        const r = await get(`${p.id}/insights`, { metric: metrics }, pageToken);
+        for (const row of r?.data ?? []) insights[String(row.name)] = metricValue(row.values?.[0]?.value);
+      } catch {
+        // bài lẻ lỗi thì để trống, không dừng cả trang
+      }
+    }
+    out.bai.push({
+      id: String(p.id),
+      created_time: String(p.created_time ?? ""),
+      kind: String(p.status_type ?? ""),
+      permalink: p.permalink_url ?? null,
+      message: String(p.message ?? "").slice(0, 80),
+      reactions: p.reactions?.summary?.total_count ?? null,
+      comments: p.comments?.summary?.total_count ?? null,
+      shares: p.shares?.count ?? (p.shares ? 0 : null),
+      insights,
+    });
+  }
+  return out;
+}
+
 /** Lệnh tạo trên Meta (chỉ FB Magic Tool gọi, sau khi anh bấm xác nhận). Không tự thử lại. Trả id đối tượng mới. */
 export async function createObject(accountId: string, edge: "campaigns" | "adsets" | "adcreatives" | "ads", params: Record<string, string>): Promise<string> {
   const r = await post(`act_${accountId}/${edge}`, params);

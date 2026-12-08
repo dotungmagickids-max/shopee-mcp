@@ -140,6 +140,29 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
   );
 
   server.registerTool(
+    "mk_fb_bai_page",
+    {
+      title: "Magickids: số bài đăng thường trên page Facebook (lượt xem, tương tác)",
+      description:
+        "Bài đã đăng trên page FB trong `so_ngay` ngày gần nhất, kèm cảm xúc, bình luận, chia sẻ và các chỉ số Page Insights Meta còn trả " +
+        "(lượt xem, tiếp cận, lượt bấm…). Mặc định 3 page Magic Kids, Magickids.Official, Magickids Store. Page chưa gán cho token hệ thống thì báo lỗi riêng page đó. " +
+        "Chỉ đọc, không đăng hay sửa gì trên page.",
+      inputSchema: {
+        page_ids: z.array(z.string().regex(/^\d+$/)).max(10).optional().describe("Bỏ trống = 3 page mặc định"),
+        so_ngay: z.coerce.number().int().min(1).max(30).default(7),
+      },
+      annotations: ro,
+    },
+    safe(async ({ page_ids, so_ngay }: { page_ids?: string[]; so_ngay: number }) => {
+      const { pagePostStats } = await import("./facebook/meta");
+      const ids = page_ids?.length ? page_ids : FB_PAGES_MAC_DINH;
+      const pages = [];
+      for (const id of ids) pages.push(await pagePostStats(id, so_ngay));
+      return { so_ngay, pages };
+    })
+  );
+
+  server.registerTool(
     "mk_hom_nay",
     {
       title: "Magickids: trang Hôm nay (web quản trị)",
@@ -175,3 +198,6 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
     })
   );
 }
+
+/** Magic Kids, Magickids.Official, Magickids Store. */
+const FB_PAGES_MAC_DINH = ["159993608025607", "341841645677834", "458712413984606"];
