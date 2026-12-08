@@ -625,7 +625,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <div class="hint" id="dsInfo" style="margin:6px 0;white-space:normal"></div>
   <div class="tgrid" id="dsCards" style="margin:6px 0 10px"></div>
   <details id="dsHanBox" style="margin:0 0 10px"><summary style="cursor:pointer">Hạn từng chặng (bấm để sửa)</summary><div class="filters" style="margin-top:6px"><label>Đóng → hãng lấy <input type="number" id="dsHanLay" min="0" max="30" style="width:56px;min-width:0"> ngày</label><label>Đang giao <input type="number" id="dsHanGiao" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Giao xong → thu tiền <input type="number" id="dsHanTien" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Thu tiền → thanh toán về tài khoản <input type="number" id="dsHanTt" min="0" max="60" style="width:56px;min-width:0"> ngày</label><label>Đang hoàn → về kho <input type="number" id="dsHanHoan" min="0" max="60" style="width:56px;min-width:0"> ngày</label></div></details>
-  <table class="t" id="dsTb"><thead><tr><th class="num">STT</th><th>Mã đơn</th><th>Chặng</th><th>Đóng lúc</th><th class="num">Số ngày</th><th>Quá hạn</th><th>Phụ trách</th><th class="num">Tiền đơn</th><th class="num">Tiền về</th><th>Thu / thanh toán lúc</th></tr></thead><tbody id="dsBody"></tbody></table>
+  <table class="t" id="dsTb"><thead><tr><th class="num">STT</th><th>Mã đơn</th><th>Chặng</th><th>Đóng lúc</th><th class="num">Số ngày</th><th>Quá hạn</th><th>Phụ trách</th><th class="num">Tiền đơn</th><th class="num">Tiền về</th></tr></thead><tbody id="dsBody"></tbody></table>
 </section>
 </div>
 
@@ -1415,6 +1415,11 @@ function dsVe(){
   tile('Đã thanh toán (về tài khoản)',tt.length+' đơn · '+sum(tt,'tien_ve'),false,true);
   tile('Đã thu tiền, chưa thanh toán (ví Shopee)',thu.length+' đơn · '+sum(thu,'tien_ve'),false);
   tile('Giao thành công, chưa thu tiền',chuaThu.length+' đơn · '+sum(chuaThu,'gia_tri'),false);
+  /* tốc độ tiền về (anh Tùng 08/12/2026): trung bình số ngày từ lúc đóng → tiền vào ví, và tiền vào ví → về tài khoản */
+  const tb=(xs,f)=>{const v=xs.map(f).filter(x=>x!=null&&x>=0);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1).replace('.',',')+' ngày':'–';};
+  const coThu=rows.filter(r=>r.thu_luc&&(r.dong_luc||r.tao_luc)),coTt=rows.filter(r=>r.thu_luc&&r.tt_luc);
+  tile('Tốc độ tiền về: đóng → thu tiền ('+coThu.length+' đơn)',tb(coThu,r=>(r.thu_luc-(r.dong_luc||r.tao_luc))/86400000));
+  tile('Tốc độ tiền về: thu tiền → về tài khoản ('+coTt.length+' đơn)',tb(coTt,r=>(r.tt_luc-r.thu_luc)/86400000));
   tile('Hoàn đã về kho',cnt('hoan_ve_kho').length);tile('Hủy, đã lấy lại',cnt('huy_lay_lai').length);
   tile('ĐƠN TREO (quá hạn)',treo.length,treo.length>0);
   const treoTien=rows.filter(r=>r.chang==='dang_giao'||r.chang==='da_giao_chua_thu');
@@ -1425,14 +1430,14 @@ function dsVe(){
   const list=rows.filter(r=>(!loc||(loc==='treo'?r.tre!=null&&r.tre>=0:loc==='mo'?!r.xong:r.xong))&&(!ch||r.chang===ch)&&(!q||r.ma_don.includes(q)))
     .sort((a,b)=>(b.tre==null?-1e9:b.tre)-(a.tre==null?-1e9:a.tre)||(a.dong_luc||a.tao_luc||0)-(b.dong_luc||b.tao_luc||0));
   DS.list=list;
-  if(!list.length){const c=body.insertRow().insertCell();c.colSpan=10;c.textContent=loc==='treo'?'Không có đơn treo. Mọi đơn đều trong hạn.':'Không có đơn nào khớp bộ lọc.';return;}
+  if(!list.length){const c=body.insertRow().insertCell();c.colSpan=9;c.textContent=loc==='treo'?'Không có đơn treo. Mọi đơn đều trong hạn.':'Không có đơn nào khớp bộ lọc.';return;}
   list.forEach((r,i)=>{
     const row=body.insertRow(),cell=(t,cls)=>{const c=row.insertCell();c.textContent=t;c.className=cls||'';return c;};
     if(r.tre!=null&&r.tre>=0)row.className='bad';
     cell(i+1,'num');cell(r.ma_don,'code');cell((DS_CHANG[r.chang]||r.chang)+(r.khong_video?' · KHÔNG có video đóng':''),r.khong_video?'wrap warn':r.xong?'':'wrap');cell(r.dong_luc?vnTime(r.dong_luc).slice(0,16):'chưa đóng');
     {const tuDong=r.chang==='chua_dong'||r.chang==='cho_lay'||r.chang==='chua_co_so'||r.chang==='huy_chua_lay'||r.ngay_tu_lay==null;cell(r.xong?'':r.chang==='da_thu_tien'&&r.thu_luc?Math.floor((Date.now()-r.thu_luc)/86400000)+' · từ lúc thu tiền':(tuDong?r.ngay_tu_dong+(r.dong_luc?' · từ lúc đóng':' · từ lúc đặt'):r.ngay_tu_lay+' · từ lúc hãng lấy'),'num');}
     cell(r.tre==null?'':r.tre>=0?'QUÁ HẠN'+(r.tre>0?' '+r.tre+' ngày':'')+' (hạn '+r.han+')':'còn '+(-r.tre)+' ngày',r.tre!=null&&r.tre>=0?'warn':'');
-    cell(r.xong?'':r.ai);cell(r.gia_tri==null?'':fmt(r.gia_tri),'num');cell(r.tien_ve==null?'':fmt(r.tien_ve),'num');cell((r.thu_luc?'thu '+vnTime(r.thu_luc).slice(0,5):'')+(r.tt_luc?' · TT '+vnTime(r.tt_luc).slice(0,5):''));
+    cell(r.xong?'':r.ai);cell(r.gia_tri==null?'':fmt(r.gia_tri),'num');cell(r.tien_ve==null?'':fmt(r.tien_ve),'num');
   });
 }
 function dsCsv(){
