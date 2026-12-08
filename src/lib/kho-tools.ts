@@ -51,11 +51,12 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
         "Số của mục Đối soát đơn trên trang kho: mọi đơn Shopee, Facebook (Viettel Post), TikTok từ ngày `tu`, theo tháng đặt đơn × chặng " +
         "(chưa đóng, đang giao, giao xong chưa thu, đã thu chưa về tài khoản, đang hoàn, hủy chưa lấy lại, chưa có số…, và các chặng kết thúc). " +
         "Kèm danh sách đơn CHƯA kết thúc để xử lý, lọc theo `thang` (YYYY-MM, tháng đặt), `chang`, `kenh`. Lần đầu tính mất 30–50 giây, sau đó dùng bản lưu 5 phút. " +
-        "Không có tên, SĐT, địa chỉ khách. Chỉ đọc.",
+        "Mỗi đơn có phi_vc, phi_hoan (đồng); theo_thang_dat có tổng phí hoàn theo kênh. Viettel: phi_hoan = cột phí hoàn nếu file có, không thì tổng phí cả chiều đi và về. " +
+        "Shopee: phí hoàn từ escrow (chưa có thì 2.700đ). Không có tên, SĐT, địa chỉ khách. Chỉ đọc.",
       inputSchema: {
         tu: date.optional().describe("Từ ngày đặt đơn, mặc định ngày 1 tháng trước (giờ VN)"),
         thang: z.string().regex(/^\d{4}-\d{2}$/).optional().describe("Chỉ liệt kê đơn đặt trong tháng này, vd 2026-11"),
-        chang: z.array(z.enum(["chua_dong", "chua_co_so", "cho_lay", "dang_giao", "da_giao_chua_thu", "da_thu_tien", "dang_hoan", "huy_chua_lay"])).optional().describe("Chỉ liệt kê các chặng này"),
+        chang: z.array(z.enum(["chua_dong", "chua_co_so", "cho_lay", "dang_giao", "da_giao_chua_thu", "da_thu_tien", "dang_hoan", "huy_chua_lay", "hoan_ve_kho", "hoan_don_so", "hoan_tien", "da_thanh_toan", "huy_lay_lai"])).optional().describe("Chỉ liệt kê các chặng này"),
         kenh: z.enum(["Shopee", "Facebook", "TikTok"]).optional(),
         toi_da: z.coerce.number().int().min(1).max(1000).default(200).describe("Số đơn tối đa trong danh sách"),
       },

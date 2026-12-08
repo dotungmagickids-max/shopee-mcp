@@ -63,10 +63,15 @@ const gioVn = (ms: number | null) => (ms == null ? null : new Date(ms + 7 * 3600
  * Không có tên, SĐT, địa chỉ khách (nguồn số không có các trường này).
  */
 export function tomTatDoiSoat(rows: Array<DongDoiSoat & { kenh?: string }>, o: { thang?: string; chang?: string[]; kenh?: string; toiDa: number }) {
-  const theoThang: Record<string, { don: number; ket_thuc: number; con_do: number; chang: Record<string, number> }> = {};
+  const theoThang: Record<string, { don: number; ket_thuc: number; con_do: number; chang: Record<string, number>; phi_hoan: Record<string, { don: number; tien: number }> }> = {};
   for (const r of rows) {
     const m = thangVn(r.tao_luc);
-    const t = (theoThang[m] ??= { don: 0, ket_thuc: 0, con_do: 0, chang: {} });
+    const t = (theoThang[m] ??= { don: 0, ket_thuc: 0, con_do: 0, chang: {}, phi_hoan: {} });
+    if (r.phi_hoan) {
+      const k = (t.phi_hoan[r.kenh ?? "?"] ??= { don: 0, tien: 0 });
+      k.don++;
+      k.tien += r.phi_hoan;
+    }
     t.don++;
     if (KET_THUC.has(r.chang)) t.ket_thuc++;
     else t.con_do++;
@@ -83,7 +88,7 @@ export function tomTatDoiSoat(rows: Array<DongDoiSoat & { kenh?: string }>, o: {
       ds: loc.slice(0, o.toiDa).map((r) => ({
         ma_don: r.ma_don, kenh: r.kenh ?? null, chang: r.chang, chang_ten: TEN_CHANG[r.chang] ?? r.chang, trang_thai: r.trang_thai, ly_do: r.ly_do ?? null,
         dat_luc: gioVn(r.tao_luc), dong_luc: gioVn(r.dong_luc), lay_luc: gioVn(r.lay_luc), thu_luc: gioVn(r.thu_luc), ngay_tu_dong: r.ngay_tu_dong, ngay_tu_lay: r.ngay_tu_lay,
-        gia_tri: r.gia_tri, tien_ve: r.tien_ve, khong_video: r.khong_video,
+        gia_tri: r.gia_tri, tien_ve: r.tien_ve, phi_vc: r.phi_vc ?? null, phi_hoan: r.phi_hoan ?? null, khong_video: r.khong_video,
       })),
     },
   };
@@ -357,6 +362,7 @@ export interface VtpVanDon {
   ly_do: string;
   cod: number; // tiền thu hộ
   cuoc: number; // tổng phí
+  cuoc_hoan?: number | null; // cột phí hoàn riêng nếu file Viettel có (không có thì null)
   dsoat: string; // Trạng thái đối soát COD: Chưa đối soát COD / Đã nhận COD / Không có COD
   luc: number | null; // ms, ngày chuyển trạng thái
 }
@@ -391,6 +397,7 @@ export function cleanVtpVanDon(rowsIn: unknown, max = 5000): VtpVanDon[] {
       ly_do: s(r?.ly_do, 120),
       cod: so(r?.cod),
       cuoc: so(r?.cuoc),
+      cuoc_hoan: r?.cuoc_hoan == null || String(r.cuoc_hoan).trim() === "" ? null : so(r.cuoc_hoan),
       dsoat: s(r?.dsoat, 40),
       luc: typeof r?.luc === "number" ? r.luc : ngayVn(r?.luc),
     });
@@ -471,7 +478,8 @@ export function changViettel(
     tt_luc: ttLuc,
     hoan_tien: null,
     phi_vc: v && lay && chang !== "dang_hoan" && chang !== "hoan_ve_kho" ? v.cuoc : v ? 0 : null, // tổng phí Viettel
-    phi_hoan: v && (chang === "dang_hoan" || chang === "hoan_ve_kho") ? v.cuoc : v ? 0 : null, // đơn hoàn: tổng phí gồm cả chiều về
+    // đơn hoàn: cột phí hoàn riêng nếu file có, không thì tổng phí (gồm cả chiều đi và chiều về)
+    phi_hoan: v && (chang === "dang_hoan" || chang === "hoan_ve_kho") ? (v.cuoc_hoan ?? v.cuoc) : v ? 0 : null,
     ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? v?.tao ?? now)) / NGAY)),
     ngay_tu_lay: lay ? Math.max(0, Math.floor((now - lay) / NGAY)) : null,
     ly_do: v?.ly_do || undefined,

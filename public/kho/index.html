@@ -1521,9 +1521,9 @@ function vtpTuFile(rows){
   const hi=rows.findIndex(o=>Object.values(o).some(v=>/^Mã Vận Đơn$/i.test(String(v).trim())));
   if(hi<0)return null;
   const H=rows[hi],col=re=>{for(const [k,v] of Object.entries(H))if(re.test(String(v).trim()))return k;return null;};
-  const c={ma:col(/^Mã Vận Đơn$/i),tao:col(/^Ngày tạo$/i),tt:col(/^Trạng Thái$/i),ly_do:col(/^Lý do$/i),cod:col(/^Tiền thu hộ/i),cuoc:col(/^Tổng phí/i),dsoat:col(/^Trạng thái đối soát COD$/i),luc:col(/^Ngày chuyển trạng thái$/i)};
+  const c={ma:col(/^Mã Vận Đơn$/i),tao:col(/^Ngày tạo$/i),tt:col(/^Trạng Thái$/i),ly_do:col(/^Lý do$/i),cod:col(/^Tiền thu hộ/i),cuoc:col(/^Tổng phí/i),cuoc_hoan:col(/^(Phí|Cước)[^,]*hoàn/i),dsoat:col(/^Trạng thái đối soát COD$/i),luc:col(/^Ngày chuyển trạng thái$/i)};
   if(!c.ma||!c.tt||!c.dsoat)return null;
-  return rows.slice(hi+1).map(o=>({ma:o[c.ma],tao:o[c.tao],tt:o[c.tt],ly_do:c.ly_do?o[c.ly_do]:'',cod:o[c.cod],cuoc:o[c.cuoc],dsoat:o[c.dsoat],luc:c.luc?o[c.luc]:''})).filter(x=>/^[A-Z]{2,5}\d{6,}/i.test(String(x.ma||'').trim()));
+  return rows.slice(hi+1).map(o=>({ma:o[c.ma],tao:o[c.tao],tt:o[c.tt],ly_do:c.ly_do?o[c.ly_do]:'',cod:o[c.cod],cuoc:o[c.cuoc],cuoc_hoan:c.cuoc_hoan?o[c.cuoc_hoan]:'',dsoat:o[c.dsoat],luc:c.luc?o[c.luc]:''})).filter(x=>/^[A-Z]{2,5}\d{6,}/i.test(String(x.ma||'').trim()));
 }
 async function dsNhapVtp(files){
   if(!files||!files.length)return;
