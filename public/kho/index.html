@@ -99,7 +99,6 @@ table.t tr.out td{background:#fff4d6}
 .retu .rn{flex:1;min-width:120px;font-size:13px}
 .retu .lech{color:#c62828;font-weight:700}
 .batch{margin:18px 0 6px}
-.phieu{display:none}
 .batch h3 button{float:right;font-size:13px;padding:3px 10px;margin:-2px 0}
 .tembox{border:2px solid #0f7a4a;border-radius:10px;padding:10px 14px;margin:8px 0;background:#f3fbf6}
 .tembox p{margin:4px 0;white-space:normal}
@@ -114,8 +113,6 @@ table.t tr.out td{background:#fff4d6}
   body>header,#nav,#banner,#pendingBar,details.log,#gate,.noprint,dialog{display:none!important}
   .shell{display:block}.view{margin:0;border:0;overflow:visible;padding:0}
   .batch+.batch{break-before:page}
-  body.inphieu #vSoat>*:not(#xuatPhieu){display:none!important}
-  body.inphieu #xuatPhieu{display:block}
   table.t th{position:static}
 }
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px;padding:12px}
@@ -570,19 +567,11 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   </div>
   <!-- anh Tùng 01/12/2026: Tiến độ đóng hàng gộp vào Soát đơn (trùng nhau): tóm tắt ở đầu, bảng soát chi tiết ở dưới -->
   <div id="inHold" hidden></div>
-  <div id="inBox" class="noprint" hidden style="border:1px solid var(--line,#dde1e6);border-radius:10px;padding:8px 10px;margin:8px 0 4px;background:#f7f9fc">
-    <div class="filters" style="align-items:center">
-      <button id="btnXuatPrint">In phiếu lấy hàng</button>
-      <button id="btnXuatLoad" title="Không bắt buộc: lấy hạn giao, đơn gấp, đơn đổi và đề xuất từ Shopee, Pancake">Tải dữ liệu sàn</button>
-      <label>Tem <select id="xTem"><option value="tem">Chỉ in đơn đã chuẩn bị hàng</option><option value="chuanbi">Chuẩn bị hàng trên Shopee rồi in</option></select></label>
-    </div>
-    <div class="hint" id="xuatInfo" style="margin:4px 0 0;white-space:normal"></div>
-    <div id="xuatOld" hidden style="margin:6px 0;padding:6px 10px;border-radius:8px;background:#fdecea;color:#b42318;font-weight:700"></div>
-    <div id="xuatDiff" hidden style="margin:6px 0;padding:6px 10px;border-radius:8px;background:#eef0f3;white-space:normal"></div>
+  <!-- anh Tùng 08/12/2026: bỏ phiếu lấy hàng, nút tải dữ liệu sàn và các bảng đề xuất (thừa). Chỉ còn kết quả in; dữ liệu sàn tự tải ngầm để biết đơn gấp -->
+  <div id="inBox" class="noprint" hidden style="margin:6px 0 4px">
     <div id="temBox" class="tembox" hidden></div>
-    <div id="xuatBody"></div>
+    <div hidden><div id="xuatInfo"></div><div id="xuatOld"></div><div id="xuatDiff"></div><div id="xuatBody"></div><button id="btnXuatLoad"></button></div>
   </div>
-  <div id="xuatPhieu" class="phieu"></div>
   <div id="tienWrap" style="margin:6px 0 14px"><div style="display:none"><input type="date" id="tDay"><button id="btnTienReload">Tải lại</button></div><div class="hint" id="tienInfo" style="margin:4px 0"></div><button id="btnTienCopy" hidden>Chép danh sách gửi CSKH</button><div id="tienBody"></div></div>
   <div id="chuaBox" hidden style="border:1px solid #e3b4b4;border-radius:10px;padding:12px;margin:10px 0 16px;background:#fffafa">
     <h3 style="margin:0 0 6px;font-size:16px">Đơn chưa đóng: ghi lý do chưa đi được đơn và việc cần xử lý</h3>
@@ -681,6 +670,8 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
     </div>
     <label for="sKey" id="sKeyLbl" hidden>Mã truy cập dịch vụ (cũ)</label>
     <input id="sKey" type="password" placeholder="Để trống = không soát sản phẩm" autocomplete="off" hidden>
+    <label for="xTem">In tem Shopee</label>
+    <select id="xTem"><option value="tem">Chỉ in đơn đã chuẩn bị hàng</option><option value="chuanbi">Chuẩn bị hàng trên Shopee rồi in</option></select>
     <label for="sCach">Khi chuẩn bị hàng Shopee</label>
     <select id="sCach"><option value="pickup">Hãng tới kho lấy (khung giờ sớm nhất)</option><option value="dropoff">Kho tự mang ra bưu cục</option></select>
     <label for="sSoKho">Sổ kho</label>
@@ -2735,13 +2726,14 @@ async function xuatOpen(){
   setTimeout(xuatTick,0);
   if(!XUAT.data){try{XUAT.data=await kvGet('xuat')||null;}catch(e){}}
   renderXuat();
+  if(inHomNay()&&checkOn()&&(!XUAT.data||Date.now()-XUAT.data.at>XUAT_AUTO_MS))xuatLoad(true);
 }
 function renderXuat(){
   /* Anh Tùng chốt 20/11: Shopee, TikTok, Viettel đều cập nhật thủ công. Chị Hiền gửi file PDF tem (hoặc dán mã),
      phần mềm đọc mã đơn, tra sản phẩm rồi chia đợt cho kho. Dữ liệu sàn chỉ còn để bổ sung hạn giao và làm bảng đề xuất. */
-  const d0=XUAT.data,body=$('xuatBody'),phieu=$('xuatPhieu');body.textContent='';phieu.textContent='';
+  const d0=XUAT.data;
   $('inBox').hidden=!inHomNay();if(!inHomNay())return;
-  if(!d0&&!NGOAI.codes.length){$('xuatInfo').textContent=NGOAI.err||'Hôm nay chưa có đơn nào. Bấm "Nhập đơn cần đóng" ở trên rồi chọn file PDF tem, hoặc dán mã đơn.';XUAT.sel=[];XUAT.kenh=null;$('btnXuatPrint').textContent='In phiếu lấy hàng';return;}
+  if(!d0&&!NGOAI.codes.length){$('xuatInfo').textContent=NGOAI.err||'Hôm nay chưa có đơn nào. Bấm "Nhập đơn cần đóng" ở trên rồi chọn file PDF tem, hoặc dán mã đơn.';XUAT.sel=[];XUAT.kenh=null;return;}
   const d=d0||{at:0,orders:[],errors:[]};
   const ok=d.orders.filter(o=>o.eligible),bad=d.orders.filter(o=>!o.eligible);
   /* Shopee: chỉ chia đợt các đơn chị Hiền ĐÃ chuẩn bị hàng. Đơn có hàng mà chưa chuẩn bị nằm ở bảng riêng bên dưới. */
@@ -2763,62 +2755,12 @@ function renderXuat(){
   const htMoi=okGo.filter(ht).map(o=>norm(o.code||o.id)).sort().join(',');
   if(htMoi!==(XUAT.htKey||'')){XUAT.htKey=htMoi;XUAT.ht=new Set(htMoi?htMoi.split(','):[]);setTimeout(renderTien,0);}
   const cnt=ch=>okGo.filter(o=>o.channel===ch).length,pcs=l=>l.reduce((s,o)=>s+o.items.reduce((a,i)=>a+i.quantity,0),0),nGap=okGo.filter(o=>o.urgent).length;
-  $('btnXuatPrint').textContent='In phiếu lấy hàng ('+sel.length+' đơn · '+pcs(sel)+' cái)';
   $('xuatInfo').textContent='Chưa đóng '+sel.length+'/'+okGo.length+' đơn'+(nGap?' · GẤP '+nGap:'')+'. Nút in ở cuối mỗi hàng kênh'+(ng.pending?(ngoaiFail()&&!NGOAI.busy?' (CHƯA TRA ĐƯỢC '+ng.pending+' mã)':' (đang tra sản phẩm '+ng.pending+' mã…)'):'')+'.'+(ngoaiFail()&&ng.pending?' '+ngoaiFail():'')
     +(ng.miss.length?' KHÔNG TRA ĐƯỢC '+ng.miss.length+' mã: '+ng.miss.slice(0,20).join(', ')+(ng.miss.length>20?'…':'')+'.':'')
     +(ng.warn.length?' CẢNH BÁO: '+ng.warn.length+' đơn trong danh sách bị dữ liệu sàn báo chưa có hàng: '+ng.warn.slice(0,20).join(', ')+(ng.warn.length>20?'…':'')+'.':'')
     +(NGOAI.err?' '+NGOAI.err:'')
     +(d0?' Dữ liệu sàn lấy lúc '+vnTime(d.at).slice(11,16)+'.'+(d.errors&&d.errors.length?' LỖI NGUỒN: '+d.errors.join(' | '):''):'');
-  const doi=d.orders.filter(o=>o.exchange);
-  const el=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x;};
-  const gap=(t,open)=>{const x=el('details');x.style.margin='6px 0';if(open)x.open=true;const sm=el('summary','',t);sm.style.cssText='cursor:pointer;font-weight:700';x.append(sm);return x;};
-  const table=(heads)=>{const t=el('table','t'),r=t.createTHead().insertRow();for(const h of heads){const th=el('th',h[1]||'',h[0]);r.append(th);}t.createTBody();return t;};
-  /* phiếu lấy hàng: một bảng theo mã phân loại, chỉ hiện khi bấm In phiếu lấy hàng (anh Tùng 08/12: không chia đợt theo sản phẩm trên màn hình) */
-  if(sel.length){
-    const need=new Map();
-    for(const o of sel)for(const i of o.items){const r=need.get(i.sku)||{sku:i.sku,detail:i.detail,q:0,ids:[]};r.q+=i.quantity;r.ids.push(o.id+(i.quantity>1?' ×'+i.quantity:'')+(o.urgent?' (GẤP)':'')+(o.exchange==='doi'?' (ĐƠN ĐỔI)':''));need.set(i.sku,r);}
-    const bx=el('div','batch');bx.append(el('h3','','Phiếu lấy hàng '+dayStr(new Date()).slice(8)+'/'+dayStr(new Date()).slice(5,7)+' · '+sel.length+' đơn · '+pcs(sel)+' cái'));
-    const t=table([['Mã phân loại'],['Màu · size'],['SL','num'],['Các mã đơn']]);
-    for(const r of [...need.values()].sort((a,b)=>a.sku<b.sku?-1:1)){
-      const row=t.tBodies[0].insertRow();
-      const c1=row.insertCell();c1.textContent=r.sku;c1.className='code';row.insertCell().textContent=r.detail;
-      const c3=row.insertCell();c3.textContent=r.q;c3.className='qty';const c4=row.insertCell();c4.textContent=r.ids.join(', ');c4.className='ids';
-    }
-    bx.append(t);phieu.append(bx);
-  }
-  if(waitArr.length){
-    const g=waitArr.filter(o=>o.urgent).length;
-    const bx=gap('Đề xuất: đơn có hàng, chưa có trong danh sách ('+waitArr.length+(g?', có '+g+' đơn gấp':'')+')');
-    const h=el('p','hint','Chỉ để tham khảo. Dữ liệu sàn cho thấy các đơn này đủ hàng nhưng chưa có trong danh sách chị Hiền gửi hôm nay. Muốn đóng thì chị Hiền chuẩn bị đơn, in tem rồi gửi file PDF tem (hoặc mã đơn) qua nút "Nhập đơn cần đóng".');h.style.whiteSpace='normal';bx.append(h);
-    const t=table([['Mã đơn'],['Kênh'],['Hãng'],['Hạn giao'],['Đặt lúc'],['Sản phẩm']]);
-    for(const o of waitArr.slice().sort((a,b)=>(a.shipBy||9e15)-(b.shipBy||9e15))){
-      const r=t.tBodies[0].insertRow();const a=r.insertCell();a.textContent=o.id;a.className='code';
-      r.insertCell().textContent=o.channel==='Shopee'?'Shopee '+o.shop:o.channel+(o.arranged?' · đã gửi hàng':' · chưa đẩy')+(o.exchange==='doi'?' (ĐƠN ĐỔI)':'');r.insertCell().textContent=o.group;
-      const d=r.insertCell();d.textContent=(o.shipBy?vnTime(o.shipBy).slice(0,16):'')+(o.urgent?' (GẤP)':'');if(o.urgent)d.className='warn';
-      r.insertCell().textContent=o.created?vnTime(o.created).slice(0,16):'';
-      const c=r.insertCell();c.textContent=o.items.map(i=>i.sku+' ×'+i.quantity).join(', ');c.style.whiteSpace='normal';
-    }
-    bx.append(t);body.append(bx);
-  }
-  if(doi.length){
-    const bx=gap('Đơn đổi hàng đi Viettel Post ('+doi.length+'): kiểm lại khi đẩy đơn');
-    const h=el('p','hint','Khi đẩy các đơn này sang VTP trên Pancake: chọn "Dịch vụ mở rộng VTP" = GGDH - Đổi hàng để bưu tá cầm hàng cũ về. Đơn thường thì để trống ô đó. Dòng "Nghi ngờ" là ghi chú có nhắc đổi/trả nhưng chưa rõ có hàng cầm về không.');h.style.whiteSpace='normal';bx.append(h);
-    const t=table([['Mã đơn'],['Phần mềm xếp'],['Ghi chú trên đơn'],['Sản phẩm'],['Tình trạng']]);
-    for(const o of doi.slice().sort((a,b)=>a.exchange<b.exchange?-1:a.exchange>b.exchange?1:0)){
-      const r=t.tBodies[0].insertRow();const a=r.insertCell();a.textContent=o.id;a.className='code';
-      const k=r.insertCell();k.textContent=o.exchange==='doi'?'ĐƠN ĐỔI (GGDH)':'Nghi ngờ';k.className=o.exchange==='doi'?'warn':'';
-      const n=r.insertCell();n.textContent=o.exchangeNote||'';n.style.whiteSpace='normal';
-      const c=r.insertCell();c.textContent=o.items.map(i=>i.sku+' ×'+i.quantity).join(', ');c.style.whiteSpace='normal';
-      r.insertCell().textContent=o.eligible?'Đi được':'Chưa đi được';
-    }
-    bx.append(t);body.append(bx);
-  }
-  if(bad.length){
-    const bx=gap('Sàn báo chưa đi được ('+bad.length+'): chưa có hàng, đặt trước, khách hẹn giao');
-    const t=table([['Kênh'],['Mã đơn'],['Lý do'],['Sản phẩm']]);
-    for(const o of bad){const r=t.tBodies[0].insertRow();r.insertCell().textContent=o.channel+(o.urgent?' (GẤP)':'');const a=r.insertCell();a.textContent=o.id;a.className='code';const b=r.insertCell();b.textContent=o.reason;b.style.whiteSpace='normal';const c=r.insertCell();c.textContent=o.items.map(i=>i.sku+' ×'+i.quantity).join(', ');c.style.whiteSpace='normal';}
-    bx.append(t);body.append(bx);
-  }
+
 }
 /* ---------- Đơn Viettel / vận chuyển ngoài: chị Hiền dán hoặc tải file danh sách đơn cần đóng. Dùng chung danh sách với Soát đơn (soat-don/NGÀY.json trong thư mục video, và trên máy chủ). Sản phẩm của từng đơn tra qua dịch vụ ---------- */
 const NGOAI={day:'',codes:[],cache:{},busy:false,err:''};
@@ -4936,8 +4878,6 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 $('xTem').onchange=temModeChange;
 $('btnSoatClear').onclick=soatClear;
 $('btnHoanLoad').onclick=hoanLoad;nhapWire();hoanScanWire();$('hFrom').onchange=async()=>{S.settings=Object.assign({},S.settings,{hoanFrom:$('hFrom').value});try{await kvSet('settings',S.settings);}catch(e){}renderHoan();};$('hKenh').onchange=renderHoan;$('hLoc').onchange=renderHoan;$('btnHoanCsv').onclick=hoanCsv;
-$('btnXuatPrint').onclick=()=>{if(!XUAT.sel.length){banner('Chưa có đơn nào để in.','warn');return;}document.body.classList.add('inphieu');window.print();};
-addEventListener('afterprint',()=>document.body.classList.remove('inphieu'));
 $('btnDsReload').onclick=()=>dsLoad(true);$('btnDsCsv').onclick=dsCsv;$('btnDsVtp').onclick=()=>$('dsVtpFile').click();$('dsVtpFile').onchange=e=>dsNhapVtp(e.target.files);$('dsKenh').onchange=dsVe;$('dsKy').onchange=dsVe;$('dsLoc').onchange=dsVe;$('dsChang').onchange=dsVe;$('dsQ').oninput=dsVe;$('dsTu').onchange=()=>{S.settings=Object.assign({},S.settings,{dsTu:$('dsTu').value});kvSet('settings',S.settings).catch(()=>{});DS.data=null;dsLoad(false);};for(const [id,k] of [['dsHanLay','dsHanLay'],['dsHanGiao','dsHanGiao'],['dsHanTien','dsHanTien'],['dsHanTt','dsHanTt'],['dsHanHoan','dsHanHoan']])$(id).onchange=()=>{const v=Math.max(0,Math.min(60,Math.round(+$(id).value||0)));S.settings=Object.assign({},S.settings,{[k]:v});kvSet('settings',S.settings).catch(()=>{});dsVe();};
 $('sDay').onchange=()=>soatReload(true);   /* đổi ngày: lấy danh sách ngày đó từ máy chủ, máy mở thư mục riêng không có sẵn */$('huyAll').onchange=renderHuy;$('btnSoatReload').onclick=()=>soatReload(true);$('sAll').onchange=renderSoat;$('btnSoatCsv').onclick=soatCsv;$('btnChuaCopy').onclick=chuaCopy;$('btnChuaCsv').onclick=chuaCsv;$('cAll').onchange=renderChua;
 $('tDay').onchange=()=>{if($('tDay').value){$('sDay').value=$('tDay').value;soatReload(true);}};$('btnTienCopy').onclick=chuaCopy;
