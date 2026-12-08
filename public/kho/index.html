@@ -1365,7 +1365,8 @@ async function tryWrite(meta,blob){
    Tiến trình lấy thẳng từ sàn (máy chủ đọc số Shopee API đã đồng bộ), không dựa Pancake. Chỉ đọc. ---------- */
 const DS={data:null,busy:false,err:''};
 const DS_CHANG={hoan_tien:'Hoàn tiền, không trả hàng',huy_truoc_dong:'Hủy trước khi đóng',chua_dong:'Chưa đóng hàng',chua_co_so:'Chưa có số sàn / hãng',cho_lay:'Đã đóng, hãng chưa lấy',dang_giao:'Đang giao',da_giao_chua_thu:'Giao thành công, chưa thu tiền',da_thu_tien:'Đã thu tiền, chưa thanh toán',dang_hoan:'Đang hoàn về',huy_chua_lay:'Hủy sau khi đóng, chưa lấy lại',da_thanh_toan:'Đã thanh toán (về tài khoản)',hoan_ve_kho:'Hoàn đã về kho',huy_lay_lai:'Hủy, đã lấy lại hàng',hoan_don_so:'Hoàn, đã dọn sổ (đơn trước 25/11)',huy_don_so:'Hủy, đã dọn sổ (đơn trước 25/11)'};
-const DS_XONG=new Set(['da_thanh_toan','hoan_ve_kho','huy_lay_lai','huy_truoc_dong','hoan_tien','hoan_don_so','huy_don_so']);
+const DS_XONG=new Set(['da_thu_tien','da_thanh_toan',   /* anh 08/12: tiền đã về ví là hoàn thành */
+'hoan_ve_kho','huy_lay_lai','huy_truoc_dong','hoan_tien','hoan_don_so','huy_don_so']);
 function dsHan(){const st=S.settings||{},n=(k,d)=>{const v=+st[k];return Number.isFinite(v)&&st[k]!==''&&st[k]!=null?v:d;};return {lay:n('dsHanLay',1),giao:n('dsHanGiao',5),tien:n('dsHanTien',10),tt:n('dsHanTt',7),hoan:n('dsHanHoan',10)};}
 /* hạn của chặng: [số ngày đã qua, hạn, người phụ trách] */
 function dsTreo(r,h){
