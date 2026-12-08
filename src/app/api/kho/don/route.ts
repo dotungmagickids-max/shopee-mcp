@@ -11,7 +11,7 @@ import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
 import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
-import { doiSoatShopee, doiSoatTiktok, doiSoatViettel, duocXemDoiSoat, luuVtpVanDon, xoaNhanLucSai } from "@/lib/doi-soat-don";
+import { doiSoatShopee, doiSoatTiktok, doiSoatViettel, donSo, mocDonSo, duocXemDoiSoat, luuVtpVanDon, xoaNhanLucSai } from "@/lib/doi-soat-don";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
 
@@ -96,7 +96,9 @@ export async function GET(request: Request) {
         const kq = { ...sp, loi: [...sp.loi, ...tk.loi], rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" })), ...tk.rows.map((x) => ({ ...x, kenh: "TikTok" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
         return { z: gzipSync(JSON.stringify(kq)).toString("base64") }; // bản lưu nén (anh 08/12: lưu có tốn không)
       }, () => true, moi);
-      return json(JSON.parse(gunzipSync(Buffer.from(goi.z, "base64")).toString("utf8")));
+      const kq = JSON.parse(gunzipSync(Buffer.from(goi.z, "base64")).toString("utf8"));
+      const moc = mocDonSo();
+      return json({ ...kq, rows: donSo(kq.rows ?? [], moc), donSoTruoc: moc }); // dọn sổ hoàn / hủy đơn đặt trước mốc (anh 08/12)
     }
     const nq = sp.get("nhapquet");
     if (nq != null) return validDay(nq) ? json(await dsNhapQuet(nq)) : json({ error: "nhapquet phải có dạng YYYY-MM-DD" }, 400);

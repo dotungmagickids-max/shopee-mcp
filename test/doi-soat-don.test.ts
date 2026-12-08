@@ -130,6 +130,16 @@ test("TikTok: chặng theo trạng thái, bảng đối soát và lần chuyển
 });
 
 test("quyền xem Đối soát đơn: chỉ anh Tùng, anh Dũng (và mã chung của hệ thống)", async () => {
+  const { donSo, mocDonSo, KET_THUC } = await import("../src/lib/doi-soat-don");
+  const moc = mocDonSo("");
+  assert.equal(new Date(moc).toISOString(), "2026-11-24T17:00:00.000Z");
+  const truoc = moc - 1, sau = moc + 1;
+  const kq = donSo([
+    { chang: "dang_hoan", tao_luc: truoc }, { chang: "huy_chua_lay", tao_luc: truoc }, { chang: "dang_giao", tao_luc: truoc },
+    { chang: "dang_hoan", tao_luc: sau }, { chang: "huy_chua_lay", tao_luc: null },
+  ] as any, moc);
+  assert.deepEqual(kq.map((r: any) => r.chang), ["hoan_don_so", "huy_don_so", "dang_giao", "dang_hoan", "huy_chua_lay"]);
+  assert.ok(KET_THUC.has("hoan_don_so") && KET_THUC.has("huy_don_so"));
   const { duocXemDoiSoat } = await import("../src/lib/doi-soat-don");
   assert.equal(duocXemDoiSoat("anh Tùng", ""), true);
   assert.equal(duocXemDoiSoat(" dũng ", ""), true);

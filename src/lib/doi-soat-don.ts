@@ -19,11 +19,31 @@ export type ChangDon =
   | "huy_chua_lay" // đơn hủy sau khi đóng, chưa lấy lại hàng
   | "da_thanh_toan" // kết thúc: tiền đã rút về tài khoản
   | "hoan_ve_kho" // kết thúc
+  | "hoan_don_so" // kết thúc: hoàn của đơn đặt trước mốc dọn sổ, kho chưa quét (xem donSo)
+  | "huy_don_so" // kết thúc: hủy sau đóng của đơn đặt trước mốc dọn sổ, chưa bấm lấy lại
   | "huy_lay_lai" // kết thúc
   | "huy_truoc_dong" // kết thúc: hủy khi hàng chưa ra khỏi kho (chỉ để tính tỉ lệ hủy)
   | "hoan_tien"; // kết thúc: sàn hoàn tiền cho khách, không trả hàng về
 
-export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong", "hoan_tien"]);
+export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong", "hoan_tien", "hoan_don_so", "huy_don_so"]);
+
+/**
+ * Dọn sổ (anh Tùng 08/12/2026: "em clear các đơn hoàn hủy trước 25/11 đi"). Kho mới quét kiện hoàn trên phần mềm từ khoảng 25/11,
+ * nên đơn ĐẶT trước mốc này còn "đang hoàn" / "hủy chưa lấy lại" chỉ là chưa ghi nhận: coi như đã xong.
+ * Đánh dấu chặng riêng (không ghi là kho đã quét về) để vẫn phân biệt được. Không ghi gì vào sổ; đổi mốc bằng KHO_DON_SO_TRUOC=YYYY-MM-DD.
+ */
+export function mocDonSo(env = process.env.KHO_DON_SO_TRUOC): number {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(env ?? "").trim()) ? String(env).trim() : "2026-11-25";
+  return Date.parse(`${d}T00:00:00+07:00`);
+}
+export function donSo<T extends { chang: ChangDon; tao_luc: number | null }>(rows: T[], truocMs: number): T[] {
+  return rows.map((r) => {
+    if (r.tao_luc == null || r.tao_luc >= truocMs) return r;
+    if (r.chang === "dang_hoan") return { ...r, chang: "hoan_don_so" as ChangDon };
+    if (r.chang === "huy_chua_lay") return { ...r, chang: "huy_don_so" as ChangDon };
+    return r;
+  });
+}
 
 export interface VideoDong {
   ma_don: string;
