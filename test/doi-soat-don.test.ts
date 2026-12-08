@@ -29,3 +29,17 @@ test("mã kiện hoàn đã về lấy từ sổ hoàn (chỉ kiện có tình t
   const s = maTuSoHoan({ "R:1": { state: "dung", code: "abc" }, "Q:2": { state: "khongvideo", code: "XYZ", codes: ["SPX1"] }, "R:3": { code: "CHUA" } });
   assert.deepEqual([...s].sort(), ["ABC", "SPX1", "XYZ"]);
 });
+
+test("gồm cả đơn chưa đóng và đơn đã đi mà không có video; bỏ đơn chưa thanh toán, hủy khi chưa đóng, đặt trước ngày tính", () => {
+  const tao = (d: number) => Math.floor((NOW - d * 86400_000) / 1000);
+  const don: DonShopee[] = [
+    { ...d("M1", "READY_TO_SHIP"), create_time: tao(1) },
+    { ...d("M2", "SHIPPED", 1), create_time: tao(3) },
+    { ...d("M3", "UNPAID"), create_time: tao(1) },
+    { ...d("M4", "CANCELLED"), create_time: tao(1) },
+    { ...d("M5", "READY_TO_SHIP"), create_time: tao(20) },
+  ];
+  const r = tinhDoiSoat([], don, [], new Set(), new Set(), NOW, NOW - 10 * 86400_000);
+  const c = Object.fromEntries(r.map((x) => [x.ma_don, [x.chang, x.khong_video, x.ngay_tu_dong]]));
+  assert.deepEqual(c, { M1: ["chua_dong", false, 1], M2: ["dang_giao", true, 3] });
+});

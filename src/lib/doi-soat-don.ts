@@ -8,6 +8,7 @@
 import { allRows, db } from "./supabase";
 
 export type ChangDon =
+  | "chua_dong" // đơn đã thanh toán/xác nhận, kho chưa đóng (chưa có video)
   | "chua_co_so" // video có, Shopee chưa có số đơn (chờ đồng bộ)
   | "cho_lay" // đã đóng, hãng chưa lấy
   | "dang_giao"
@@ -27,6 +28,7 @@ export interface VideoDong {
 export interface DonShopee {
   order_sn: string;
   shop_id: number;
+  create_time?: number | null; // giây unix
   order_status: string | null;
   total_amount: number | null;
   pickup_done_time: number | null; // giây unix
@@ -42,19 +44,25 @@ export interface DongDoiSoat {
   shop_id: number | null;
   trang_thai: string | null; // trạng thái Shopee
   chang: ChangDon;
-  dong_luc: number; // ms
+  dong_luc: number | null; // ms, null = chưa có video đóng
+  tao_luc: number | null; // ms, lúc đặt đơn
+  khong_video: boolean; // đơn đã đi (hãng lấy/giao/xong) mà kho không có video đóng
   lay_luc: number | null; // ms, hãng đã lấy
   gia_tri: number | null; // tiền đơn
   tien_ve: number | null; // escrow
   hoan_tien: number | null; // tiền đã hoàn cho khách (hoàn một phần)
-  ngay_tu_dong: number; // số ngày từ lúc đóng
+  ngay_tu_dong: number; // số ngày từ lúc đóng (chưa đóng: từ lúc đặt)
   ngay_tu_lay: number | null;
 }
 
 const NGAY = 86400_000;
 const num = (x: unknown) => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 
-/** Xếp chặng cho từng đơn đã đóng. veKho: mã đơn đã có kiện hoàn quét về kho; layLai: đơn hủy kho đã ghi lấy lại. */
+/**
+ * Xếp chặng cho mọi đơn: đơn có video đóng, và đơn Shopee đặt từ tuMs chưa có video (chưa đóng, hoặc đã đi mà không quay).
+ * Bỏ đơn chưa thanh toán và đơn hủy khi chưa đóng (hàng chưa ra khỏi kho).
+ * veKho: mã đơn đã có kiện hoàn quét về kho; layLai: đơn hủy kho đã ghi lấy lại.
+ */
 export function tinhDoiSoat(
   videos: VideoDong[],
   don: DonShopee[],
@@ -62,6 +70,7 @@ export function tinhDoiSoat(
   veKho: Set<string>,
   layLai: Set<string>,
   now = Date.now(),
+  tuMs = 0,
 ): DongDoiSoat[] {
   const dong = new Map<string, number>();
   for (const v of videos) {
@@ -72,14 +81,26 @@ export function tinhDoiSoat(
   }
   const byDon = new Map(don.map((d) => [d.order_sn.toUpperCase(), d]));
   const byTien = new Map(tien.map((t) => [t.order_sn.toUpperCase(), t]));
+  const keys = new Set(dong.keys());
+  for (const d of don) {
+    const ma = d.order_sn.toUpperCase();
+    if (keys.has(ma)) continue;
+    const st = d.order_status ?? "";
+    if (st === "UNPAID" || st === "CANCELLED" || st === "IN_CANCEL" || !st) continue;
+    if (tuMs && (d.create_time ?? 0) * 1000 < tuMs) continue;
+    keys.add(ma);
+  }
   const out: DongDoiSoat[] = [];
-  for (const [ma, dongLuc] of dong) {
+  for (const ma of keys) {
+    const dongLuc = dong.get(ma) ?? null;
     const d = byDon.get(ma) ?? null;
     const t = byTien.get(ma) ?? null;
     const st = d?.order_status ?? null;
     const lay = d?.pickup_done_time ? d.pickup_done_time * 1000 : null;
+    const taoLuc = d?.create_time ? d.create_time * 1000 : null;
     let chang: ChangDon;
-    if (st === "COMPLETED" && t && num(t.escrow_amount) != null) chang = "da_nhan_tien";
+    if (dongLuc == null && !lay && (st === "READY_TO_SHIP" || st === "PROCESSED" || st === "RETRY_SHIP")) chang = "chua_dong";
+    else if (st === "COMPLETED" && t && num(t.escrow_amount) != null) chang = "da_nhan_tien";
     else if (st === "COMPLETED") chang = "cho_tien";
     else if (veKho.has(ma)) chang = st === "CANCELLED" || st === "IN_CANCEL" ? "huy_lay_lai" : "hoan_ve_kho";
     else if (st === "CANCELLED" || st === "IN_CANCEL") chang = layLai.has(ma) ? "huy_lay_lai" : "huy_chua_lay";
@@ -94,15 +115,17 @@ export function tinhDoiSoat(
       trang_thai: st,
       chang,
       dong_luc: dongLuc,
+      tao_luc: taoLuc,
+      khong_video: dongLuc == null && chang !== "chua_dong",
       lay_luc: lay,
       gia_tri: num(d?.total_amount),
       tien_ve: num(t?.escrow_amount),
       hoan_tien: num(t?.refund_amount),
-      ngay_tu_dong: Math.max(0, Math.floor((now - dongLuc) / NGAY)),
+      ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? taoLuc ?? now)) / NGAY)),
       ngay_tu_lay: lay ? Math.max(0, Math.floor((now - lay) / NGAY)) : null,
     });
   }
-  return out.sort((a, b) => a.dong_luc - b.dong_luc);
+  return out.sort((a, b) => (a.dong_luc ?? a.tao_luc ?? 0) - (b.dong_luc ?? b.tao_luc ?? 0));
 }
 
 /** Mã đơn của kiện hoàn đã quét về kho (sổ hàng hoàn), và đơn hủy kho đã ghi lấy lại. */
@@ -122,33 +145,40 @@ function chunk<T>(a: T[], n: number): T[][] {
   return o;
 }
 
-/** Đọc số Shopee cho đơn đóng từ ngày `tu` (YYYY-MM-DD, giờ VN). */
+/** Đọc số Shopee: mọi đơn đặt từ ngày `tu` (YYYY-MM-DD, giờ VN) và mọi đơn có video đóng từ ngày đó. */
 export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: string; rows: DongDoiSoat[]; khongCoSo: number }> {
   const since = new Date(`${tu}T00:00:00+07:00`).toISOString();
-  const vids = await allRows<{ ma_don: string | null; bat_dau: string; kenh: string | null }>(() =>
-    db().from("kho_video").select("ma_don, bat_dau, kenh").eq("da_xoa", false).eq("che_do", "DH").gte("bat_dau", since).order("bat_dau").order("file"),
-  );
+  const tuMs = Date.parse(since);
+  const cot = "order_sn, shop_id, create_time, order_status, total_amount, pickup_done_time";
+  const [vids, moi] = await Promise.all([
+    allRows<{ ma_don: string | null; bat_dau: string; kenh: string | null }>(() =>
+      db().from("kho_video").select("ma_don, bat_dau, kenh").eq("da_xoa", false).eq("che_do", "DH").gte("bat_dau", since).order("bat_dau").order("file"),
+    ),
+    allRows<DonShopee>(() => db().from("orders").select(cot).gte("create_time", Math.floor(tuMs / 1000)).order("order_sn")),
+  ]);
   const shopee = vids.filter((v) => v.ma_don && /shopee/i.test(v.kenh ?? "")).map((v) => ({ ma_don: String(v.ma_don), bat_dau: v.bat_dau }));
-  const mas = [...new Set(shopee.map((v) => v.ma_don.toUpperCase()))];
-  const don: DonShopee[] = [];
-  const tien: TienVe[] = [];
-  for (const b of chunk(mas, 200)) {
-    const [o, e] = await Promise.all([
-      db().from("orders").select("order_sn, shop_id, order_status, total_amount, pickup_done_time").in("order_sn", b),
-      db().from("order_escrow").select("order_sn, escrow_amount, refund_amount").in("order_sn", b),
-    ]);
+  const don: DonShopee[] = [...moi];
+  const coSan = new Set(moi.map((d) => d.order_sn.toUpperCase()));
+  // đơn đóng từ ngày tu nhưng đặt trước ngày tu
+  const thieu = [...new Set(shopee.map((v) => v.ma_don.toUpperCase()))].filter((m) => !coSan.has(m));
+  for (const b of chunk(thieu, 200)) {
+    const o = await db().from("orders").select(cot).in("order_sn", b);
     if (o.error) throw new Error(`orders: ${o.error.message}`);
-    if (e.error) throw new Error(`order_escrow: ${e.error.message}`);
     don.push(...((o.data ?? []) as DonShopee[]));
+  }
+  const tien: TienVe[] = [];
+  for (const b of chunk([...new Set(don.map((d) => d.order_sn))], 200)) {
+    const e = await db().from("order_escrow").select("order_sn, escrow_amount, refund_amount").in("order_sn", b);
+    if (e.error) throw new Error(`order_escrow: ${e.error.message}`);
     tien.push(...((e.data ?? []) as TienVe[]));
   }
   const since90 = new Date(Date.now() - 90 * NGAY).toISOString();
   const [hoan, huy] = await Promise.all([
-    allRows<{ du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "hoan").gte("cap_nhat", since90).order("khoa")),
+    allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "hoan").gte("cap_nhat", since90).order("khoa")),
     allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "huy-sau-dong").gte("cap_nhat", since90).order("khoa")),
   ]);
-  const veKho = maTuSoHoan(Object.fromEntries(hoan.map((r, i) => [String(i), r.du_lieu ?? {}])));
+  const veKho = maTuSoHoan(Object.fromEntries(hoan.map((r) => [r.khoa, r.du_lieu ?? {}])));
   const layLai = new Set(huy.filter((r) => (r.du_lieu ?? {}).state === "lay-lai").map((r) => r.khoa.toUpperCase()));
-  const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai);
+  const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai, Date.now(), tuMs);
   return { at: Date.now(), tu, rows, khongCoSo: rows.filter((r) => r.chang === "chua_co_so").length };
 }
