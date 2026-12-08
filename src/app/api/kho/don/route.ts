@@ -10,7 +10,7 @@ import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
 import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
-import { doiSoatShopee, doiSoatTiktok, doiSoatViettel, luuVtpVanDon } from "@/lib/doi-soat-don";
+import { doiSoatShopee, doiSoatTiktok, doiSoatViettel, duocXemDoiSoat, luuVtpVanDon } from "@/lib/doi-soat-don";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
 
 export const runtime = "nodejs";
@@ -86,6 +86,7 @@ export async function GET(request: Request) {
     if (sp.get("hoanpk")) return json(await hoanChuaLenPancake());
     // Đối soát đơn tới điểm kết thúc (anh Tùng 08/12/2026), đợt 1 Shopee: ?doisoat=1&tu=YYYY-MM-DD
     if (sp.get("doisoat")) {
+      if (!duocXemDoiSoat(tenTuVe(request, "kho"))) return json({ error: "Mục Đối soát đơn chỉ dành cho tài khoản anh Tùng và anh Dũng" }, 403);
       const tu = sp.get("tu") || "2026-12-01";
       if (!validDay(tu)) return json({ error: "tu phải có dạng YYYY-MM-DD" }, 400);
       return json(await cached(`doisoat:${tu}`, 5 * 60_000, async () => {
@@ -229,6 +230,7 @@ export async function POST(request: Request) {
     }
     // File danh sách vận đơn Viettel Post (trang kho đọc file, chỉ gửi cột số và trạng thái): { rows: [{ ma, tao, tt, ly_do, cod, cuoc, dsoat, luc }] }
     if (body?.action === "vtpvd") {
+      if (!duocXemDoiSoat(ten)) return json({ error: "Mục Đối soát đơn chỉ dành cho tài khoản anh Tùng và anh Dũng" }, 403);
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
       const kq = await luuVtpVanDon(body.rows);
       return json(kq); // trang tải lại đối soát bằng &moi=1

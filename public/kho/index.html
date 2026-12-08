@@ -317,7 +317,7 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
 <nav id="nav">
   <button data-v="home"><i data-ic="pie"></i>Tổng quan</button>
   <button data-v="soat"><i data-ic="trend"></i><span class="ll">Soát đơn</span><span class="sl">Soát đơn</span></button>
-  <button data-v="doisoat"><i data-ic="book"></i><span class="ll">Đối soát đơn</span><span class="sl">Đối soát</span></button>
+  <button data-v="doisoat" hidden><i data-ic="book"></i><span class="ll">Đối soát đơn</span><span class="sl">Đối soát</span></button>
   <div class="nvg"><button class="nvh" type="button"><i data-ic="box"></i>Đóng hàng<i data-ic="chev" class="chev"></i></button><div class="nvi">
     <button data-v="xuat">Đơn cần đóng</button>
     <button data-v="rec" data-m="DH" class="on">Quay mới</button>
@@ -2459,7 +2459,8 @@ function go(view,mode){
     if(S.viewOnly){banner('Máy này đang ở chế độ chỉ xem. Muốn quay thì tải lại trang và bấm "Bắt đầu ca làm".','warn');return;}
     setMode(mode||S.mode);
   }
-  if(view==='tien')view='soat';   /* Tiến độ đóng hàng đã gộp vào Soát đơn */
+  if(view==='tien')view='soat';
+  if(view==='doisoat'&&!dsDuocXem())view='home';   /* Tiến độ đóng hàng đã gộp vào Soát đơn */
   S.view=view;if(view==='list')S.listMode=mode||S.listMode||'DH';
   $('vRec').hidden=view!=='rec';$('vDs').hidden=view!=='doisoat';$('vHome').hidden=view!=='home';$('vList').hidden=view!=='list';$('vTien').hidden=view!=='tien';$('vSoat').hidden=view!=='soat';$('vXuat').hidden=view!=='xuat';$('vHoan').hidden=view!=='hoan';$('vNhap').hidden=view!=='nhap';$('vGiao').hidden=view!=='giao';
   $('vVe').hidden=view!=='xve';$('vNq').hidden=view!=='nhapquet';$('vCk').hidden=view!=='cankho';$('vSk').hidden=!/^sk/.test(view);$('vSxlo').hidden=view!=='sxlo';$('vSxve').hidden=view!=='sxve';$('vSxdat').hidden=view!=='sxdat';
@@ -2479,7 +2480,11 @@ function go(view,mode){
   if(view==='list'){renderBig();$('q2').focus();}
   if(view==='rec')$('scan').focus();
 }
+/* anh Tùng 08/12/2026: mục Đối soát đơn chỉ tài khoản anh và anh Dũng thấy (máy chủ cũng chặn) */
+const DS_NGUOI=['anh tùng','dũng'];
+const dsDuocXem=()=>TEST||DS_NGUOI.includes(tenVe(S.settings&&S.settings.apiKey||'').normalize('NFC').trim().toLowerCase());
 function navMark(){
+  {const b=document.querySelector('#nav [data-v="doisoat"]');if(b)b.hidden=!dsDuocXem();}
   for(const b of document.querySelectorAll('#nav button[data-v]'))
     b.classList.toggle('on',b.dataset.v===S.view&&(S.view==='home'||S.view==='doisoat'||S.view==='tien'||S.view==='soat'||S.view==='xuat'||S.view==='hoan'||S.view==='nhap'||S.view==='giao'||S.view==='xve'||S.view==='nhapquet'||S.view==='cankho'||/^sk/.test(S.view)||b.dataset.g==='sx'||b.dataset.m===(S.view==='rec'?S.mode:S.listMode)));
   for(const g of document.querySelectorAll('#nav .nvg')){const co=!!g.querySelector('button.on');g.classList.toggle('act',co);if(co)for(const x of document.querySelectorAll('#nav .nvg'))x.classList.toggle('mo',x===g);}   /* nhóm đang dùng tự mở, nhóm khác thu lại */

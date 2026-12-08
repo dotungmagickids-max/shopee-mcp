@@ -565,3 +565,15 @@ export async function doiSoatTiktok(tu: string): Promise<{ rows: DongDoiSoat[]; 
   for (const [id, luc] of dong) if (!don.has(id)) rows.push({ ma_don: id, shop_id: null, trang_thai: null, chang: "chua_co_so", dong_luc: luc, tao_luc: null, khong_video: false, lay_luc: null, gia_tri: null, tien_ve: null, thu_luc: null, tt_luc: null, hoan_tien: null, ngay_tu_dong: Math.floor((now - luc) / NGAY), ngay_tu_lay: null });
   return { rows, loi };
 }
+
+/**
+ * Ai được xem / nhập số Đối soát đơn (anh Tùng 08/12/2026: chỉ tài khoản anh và anh Dũng).
+ * ten = tên trong vé đăng nhập riêng; null = mã truy cập chung của hệ thống (AI, script) → được.
+ * Đổi danh sách bằng biến KHO_DOI_SOAT_NGUOI="anh Tùng,Dũng".
+ */
+export function duocXemDoiSoat(ten: string | null, ds = process.env.KHO_DOI_SOAT_NGUOI): boolean {
+  if (ten == null) return true;
+  const chuan = (x: string) => x.normalize("NFC").trim().toLowerCase();
+  const list = (ds?.trim() ? ds.split(",") : ["anh Tùng", "Dũng"]).map(chuan).filter(Boolean);
+  return list.includes(chuan(ten));
+}

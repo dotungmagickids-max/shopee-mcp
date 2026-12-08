@@ -128,3 +128,13 @@ test("TikTok: chặng theo trạng thái, bảng đối soát và lần chuyển
   assert.equal(r.ngay_tu_lay, 3);
   assert.equal(r.gia_tri, 179999);
 });
+
+test("quyền xem Đối soát đơn: chỉ anh Tùng, anh Dũng (và mã chung của hệ thống)", async () => {
+  const { duocXemDoiSoat } = await import("../src/lib/doi-soat-don");
+  assert.equal(duocXemDoiSoat("anh Tùng", ""), true);
+  assert.equal(duocXemDoiSoat(" dũng ", ""), true);
+  assert.equal(duocXemDoiSoat("Hiền", ""), false);
+  assert.equal(duocXemDoiSoat("Khánh", ""), false);
+  assert.equal(duocXemDoiSoat(null, ""), true);
+  assert.equal(duocXemDoiSoat("Hiền", "anh Tùng, Hiền"), true);
+});
