@@ -216,3 +216,42 @@ test("phí hoàn: Viettel lấy cột phí hoàn nếu có, không thì tổng p
   assert.deepEqual(tt.theo_thang_dat["2026-12"].phi_hoan, { Facebook: { don: 2, tien: 58000 } });
   assert.deepEqual(tt.don_chua_ket_thuc.ds.map((x: any) => x.phi_hoan), [18000, 40000]);
 });
+
+test("#818 mục 1: chỉ hỏi lại đơn Shopee còn dở quá 3 ngày, theo shop", async () => {
+  const { donCanLamMoi } = await import("../src/lib/doi-soat-don");
+  const NOW = Date.parse("2026-12-08T05:00:00Z");
+  const s = (d: number) => Math.floor((NOW - d * 86400_000) / 1000);
+  const kq = donCanLamMoi([
+    { order_sn: "A", shop_id: 1, create_time: s(20), order_status: "SHIPPED" },
+    { order_sn: "B", shop_id: 1, create_time: s(20), order_status: "COMPLETED" },
+    { order_sn: "C", shop_id: 2, create_time: s(25), order_status: "PROCESSED" },
+    { order_sn: "D", shop_id: 1, create_time: s(1), order_status: "READY_TO_SHIP" },
+  ] as any, NOW);
+  assert.deepEqual(kq, [[2, ["C"]], [1, ["A"]]]);
+});
+
+test("#818 mục 3: số đơn Pancake đi Viettel gộp vào dòng Viettel; đơn đi SPX lấy chặng theo Pancake", async () => {
+  const { noiMaPancake, maCanTraPancake } = await import("../src/lib/doi-soat-don");
+  assert.equal(maCanTraPancake("501064"), true);
+  assert.equal(maCanTraPancake("SPXVN06043590530B"), true);
+  assert.equal(maCanTraPancake("PKE1593728047"), false);
+  assert.equal(maCanTraPancake("2611124UNQGPQ1"), false);
+  const base = { shop_id: null, trang_thai: null, tao_luc: null, khong_video: false, lay_luc: null, gia_tri: null, tien_ve: null, thu_luc: null, tt_luc: null, hoan_tien: null, ngay_tu_dong: 1, ngay_tu_lay: null };
+  const rows: any[] = [
+    { ...base, ma_don: "501064", kenh: "Shopee", chang: "chua_co_so", dong_luc: 111 },
+    { ...base, ma_don: "PKE1579902034", kenh: "Facebook", chang: "dang_giao", dong_luc: null, khong_video: true },
+    { ...base, ma_don: "SPXVN06043590530B", kenh: "Facebook", chang: "chua_co_so", dong_luc: 222 },
+  ];
+  const get = async (path: string, p: Record<string, string | number>) => {
+    if (path === "orders/501064") return { data: { status: 3, partner: { order_number_vtp: "PKE1579902034", extend_code: "PKE10974849396", partner_name: "VTP" } } };
+    if (path === "orders" && p.search === "SPXVN06043590530B") return { data: [{ status: 3, status_name: "delivered", cod: 359000, partner_fee: 11000, partner: { partner_name: "SPX", extend_code: "SPXVN06043590530B" }, inserted_at: "2026-11-28T03:00:00" }] };
+    throw new Error("không có");
+  };
+  const kq = await noiMaPancake(rows, new Set(), new Set(), get);
+  assert.deepEqual(kq.rows.map((r) => r.ma_don), ["PKE1579902034", "SPXVN06043590530B"]);
+  assert.equal(kq.rows[0].dong_luc, 111);
+  assert.equal(kq.rows[0].khong_video, false);
+  assert.equal(kq.rows[1].chang, "da_thu_tien");
+  assert.equal(kq.rows[1].gia_tri, 359000);
+  assert.equal(kq.rows[1].tao_luc, Date.parse("2026-11-28T03:00:00Z"));
+});

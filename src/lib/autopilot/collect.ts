@@ -246,7 +246,7 @@ async function listOrders(
 }
 
 /** Lấy chi tiết và upsert vào bảng orders. */
-async function fetchOrderDetails(shopId: number, orderSns: string[]): Promise<number> {
+export async function fetchOrderDetails(shopId: number, orderSns: string[]): Promise<number> {
   let count = 0;
   for (const batch of chunk(orderSns, 50)) {
     const res = await callShopee(shopId, "order.get_order_detail", {
