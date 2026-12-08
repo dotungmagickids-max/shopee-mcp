@@ -42,7 +42,18 @@ export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thu_tien", "da_thanh
 export async function doiSoatGop(tu: string, moi = false): Promise<{ rows: Array<DongDoiSoat & { kenh: string }>; loi: string[]; vtp: { nhapLuc: number | null; soVd: number }; donSoTruoc: number; [k: string]: unknown }> {
   const goi = await cached(`doisoat2:${tu}`, 5 * 60_000, async () => {
     const [sp, vt, tk] = await Promise.all([doiSoatShopee(tu), doiSoatViettel(tu), doiSoatTiktok(tu).catch((e) => ({ rows: [] as DongDoiSoat[], loi: ["TikTok: " + (e instanceof Error ? e.message : String(e))] }))]);
-    const kq = { ...sp, loi: [...sp.loi, ...tk.loi], rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" })), ...tk.rows.map((x) => ({ ...x, kenh: "TikTok" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
+    let rows = [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" })), ...tk.rows.map((x) => ({ ...x, kenh: "TikTok" }))];
+    const noiLoi: string[] = [];
+    try {
+      const so = await soHoanHuy();
+      const { pancakeGet } = await import("./kho");
+      const n = await noiMaPancake(rows, so.veKho, so.layLai, pancakeGet);
+      rows = n.rows;
+      noiLoi.push(...n.loi.slice(0, 5));
+    } catch (e) {
+      noiLoi.push(`nối mã Pancake: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const kq = { ...sp, loi: [...sp.loi, ...tk.loi, ...noiLoi], rows, vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
     return { z: gzipSync(JSON.stringify(kq)).toString("base64") }; // bản lưu nén (anh 08/12: lưu có tốn không)
   }, () => true, moi);
   const kq = JSON.parse(gunzipSync(Buffer.from(goi.z, "base64")).toString("utf8"));
@@ -291,6 +302,90 @@ function chunk<T>(a: T[], n: number): T[][] {
 }
 
 /** Đọc số Shopee: mọi đơn đặt từ ngày `tu` (YYYY-MM-DD, giờ VN) và mọi đơn có video đóng từ ngày đó. */
+const DO_DANG = new Set(["UNPAID", "READY_TO_SHIP", "PROCESSED", "RETRY_SHIP", "SHIPPED", "TO_CONFIRM_RECEIVE", "IN_CANCEL"]);
+/** Đơn Shopee còn trạng thái dở, đặt quá `ngay` ngày: cần hỏi lại Shopee. Tối đa `toiDa` đơn mỗi lần (mỗi 50 đơn 1 lần gọi). */
+export function donCanLamMoi(don: DonShopee[], now: number, ngay = 3, toiDa = 200): Array<[number, string[]]> {
+  const moc = Math.floor((now - ngay * NGAY) / 1000);
+  const theoShop = new Map<number, string[]>();
+  let n = 0;
+  for (const d of [...don].sort((a, b) => (a.create_time ?? 0) - (b.create_time ?? 0))) {
+    if (n >= toiDa) break;
+    if (!DO_DANG.has(d.order_status ?? "") || (d.create_time ?? 0) > moc) continue;
+    const l = theoShop.get(d.shop_id) ?? [];
+    l.push(d.order_sn);
+    theoShop.set(d.shop_id, l);
+    n++;
+  }
+  return [...theoShop];
+}
+
+/** Video đóng bằng số đơn Pancake (5–7 chữ số) hoặc mã vận đơn hãng khác Viettel (SPXVN…, GHN…): không phải mã đơn sàn. */
+export const maCanTraPancake = (ma: string) => /^\d{5,7}$/.test(ma) || (/^[A-Z]{2,6}\d{6,}[A-Z0-9]*$/.test(ma) && !/^PKE/.test(ma));
+
+/** Trạng thái đơn Pancake → chặng đối soát (đơn đổi hàng, đơn đi hãng khác Viettel). */
+export function changPancake(o: any, veKho: Set<string>, layLai: Set<string>, ma: string): ChangDon {
+  const st = Number(o?.status);
+  const co = (s: Set<string>) => s.has(ma) || s.has(String(o?.partner?.extend_code ?? "").toUpperCase());
+  if (st === 3 || st === 16) return o?.partner?.paid_at || Number(o?.cod ?? 0) === 0 ? "da_thanh_toan" : "da_thu_tien";
+  if (st === 4 || st === 5 || st === 15) return co(veKho) ? "hoan_ve_kho" : "dang_hoan";
+  if (st === 6 || st === 7) return co(layLai) ? "huy_lay_lai" : "huy_chua_lay";
+  if (st === 2) return "dang_giao";
+  return "cho_lay";
+}
+
+/**
+ * Việc #818 mục 3: dòng "Chưa có số" mà video đóng bằng số đơn Pancake hoặc mã vận đơn hãng khác.
+ * Tra Pancake (chỉ đọc): đơn đi Viettel có trong file Viettel thì gộp vào dòng Viettel đó (bỏ dòng trùng);
+ * còn lại lấy chặng theo trạng thái Pancake. Tối đa `toiDa` lần tra mỗi lượt.
+ */
+export async function noiMaPancake(
+  rows: Array<DongDoiSoat & { kenh: string }>,
+  veKho: Set<string>,
+  layLai: Set<string>,
+  get: (path: string, params: Record<string, string | number>) => Promise<any>,
+  toiDa = 80,
+): Promise<{ rows: Array<DongDoiSoat & { kenh: string }>; loi: string[] }> {
+  const theoMa = new Map(rows.map((r) => [r.ma_don.toUpperCase(), r]));
+  const can = rows.filter((r) => r.chang === "chua_co_so" && maCanTraPancake(r.ma_don.toUpperCase())).slice(0, toiDa);
+  const bo = new Set<DongDoiSoat>();
+  const loi: string[] = [];
+  // tra song song từng nhóm 8 (trang kho giới hạn 60 giây)
+  const tra = async (ma: string): Promise<any> => {
+    try {
+      return /^\d+$/.test(ma) ? (await get(`orders/${ma}`, {}))?.data : ((await get("orders", { search: ma, page_size: 5, page_number: 1 }))?.data ?? [])[0];
+    } catch (e) {
+      loi.push(`Pancake ${ma}: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  };
+  const ketQua = new Map<DongDoiSoat, any>();
+  for (const nhom of chunk(can, 8)) {
+    const kq = await Promise.all(nhom.map((r) => tra(r.ma_don.toUpperCase())));
+    nhom.forEach((r, i) => ketQua.set(r, kq[i]));
+  }
+  for (const r of can) {
+    const ma = r.ma_don.toUpperCase();
+    const o = ketQua.get(r);
+    if (!o) continue;
+    const vds = [o.partner?.order_number_vtp, o.partner?.extend_code].map((x) => String(x ?? "").toUpperCase()).filter(Boolean);
+    const vt = vds.map((v) => theoMa.get(v)).find((x) => x && x.kenh === "Facebook" && x !== r);
+    if (vt) {
+      if (vt.dong_luc == null && r.dong_luc != null) {
+        vt.dong_luc = r.dong_luc;
+        vt.khong_video = false;
+      }
+      bo.add(r);
+      continue;
+    }
+    r.chang = changPancake(o, veKho, layLai, ma);
+    r.trang_thai = `Pancake: ${String(o.status_name ?? o.status ?? "")}${o.partner?.partner_name ? " · " + String(o.partner.partner_name) : ""}`;
+    r.gia_tri = Number(o.cod ?? 0) || null;
+    r.phi_vc = Number(o.partner_fee ?? 0) || null;
+    r.tao_luc = o.inserted_at ? Date.parse(String(o.inserted_at) + "Z") : r.tao_luc;
+  }
+  return { rows: rows.filter((r) => !bo.has(r)), loi };
+}
+
 export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: string; rows: DongDoiSoat[]; khongCoSo: number; loi: string[] }> {
   const since = new Date(`${tu}T00:00:00+07:00`).toISOString();
   const tuMs = Date.parse(since);
@@ -310,6 +405,26 @@ export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: strin
     const o = await db().from("orders").select(cot).in("order_sn", b);
     if (o.error) throw new Error(`orders: ${o.error.message}`);
     don.push(...((o.data ?? []) as DonShopee[]));
+  }
+  // Đơn còn trạng thái dở quá 3 ngày: bảng orders có thể không được cập nhật (lỗi đồng bộ 12–16/11, việc #818).
+  // Hỏi lại Shopee chi tiết (chỉ đọc), ghi đè bảng orders, rồi đọc lại.
+  const loiLamMoi: string[] = [];
+  try {
+    const cu = donCanLamMoi(don, Date.now());
+    if (cu.length) {
+      const { fetchOrderDetails } = await import("./autopilot/collect");
+      for (const [sid, sns] of cu) await fetchOrderDetails(sid, sns);
+      const ma = cu.flatMap(([, sns]) => sns);
+      const moiLai = new Map<string, DonShopee>();
+      for (const b of chunk(ma, 200)) {
+        const o = await db().from("orders").select(cot).in("order_sn", b);
+        if (o.error) throw new Error(`orders: ${o.error.message}`);
+        for (const d of (o.data ?? []) as DonShopee[]) moiLai.set(d.order_sn, d);
+      }
+      for (let i = 0; i < don.length; i++) don[i] = moiLai.get(don[i].order_sn) ?? don[i];
+    }
+  } catch (e) {
+    loiLamMoi.push(`làm mới đơn Shopee cũ: ${e instanceof Error ? e.message : String(e)}`);
   }
   const tien: TienVe[] = [];
   for (const b of chunk([...new Set(don.map((d) => d.order_sn))], 200)) {
@@ -346,7 +461,7 @@ export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: strin
     }
   }
   const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai, Date.now(), tuMs, vi, traHang);
-  return { at: Date.now(), tu, rows, khongCoSo: rows.filter((r) => r.chang === "chua_co_so").length, loi: viLoi };
+  return { at: Date.now(), tu, rows, khongCoSo: rows.filter((r) => r.chang === "chua_co_so").length, loi: [...viLoi, ...loiLamMoi] };
 }
 
 // ---------------------------------------------------------------------------
@@ -717,4 +832,17 @@ export async function xoaNhanLucSai(tuMs: number, denMs: number): Promise<{ sua:
     if (w.error) throw new Error(`kho_ghi_chu: ${w.error.message}`);
   }
   return { sua: sai.length };
+}
+
+/** Sổ hàng hoàn về kho và đơn hủy đã lấy lại (90 ngày). */
+async function soHoanHuy(): Promise<{ veKho: Set<string>; layLai: Set<string> }> {
+  const since90 = new Date(Date.now() - 90 * NGAY).toISOString();
+  const [hoan, huy] = await Promise.all([
+    allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "hoan").gte("cap_nhat", since90).order("khoa")),
+    allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "huy-sau-dong").gte("cap_nhat", since90).order("khoa")),
+  ]);
+  return {
+    veKho: maTuSoHoan(Object.fromEntries(hoan.map((r) => [r.khoa, r.du_lieu ?? {}]))),
+    layLai: new Set(huy.filter((r) => (r.du_lieu ?? {}).state === "lay-lai").map((r) => r.khoa.toUpperCase())),
+  };
 }
