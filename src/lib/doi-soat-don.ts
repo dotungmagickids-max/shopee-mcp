@@ -27,7 +27,8 @@ export type ChangDon =
   | "huy_truoc_dong" // kết thúc: hủy khi hàng chưa ra khỏi kho (chỉ để tính tỉ lệ hủy)
   | "hoan_tien"; // kết thúc: sàn hoàn tiền cho khách, không trả hàng về
 
-export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong", "hoan_tien", "hoan_don_so", "huy_don_so"]);
+// anh Tùng 08/12/2026: "đơn đã về ví thì cho là hoàn thành cũng được" → "Đã thu, chưa về tài khoản" (tiền đã vào ví sàn / hãng đang giữ) cũng là kết thúc.
+export const KET_THUC: ReadonlySet<ChangDon> = new Set(["da_thu_tien", "da_thanh_toan", "hoan_ve_kho", "huy_lay_lai", "huy_truoc_dong", "hoan_tien", "hoan_don_so", "huy_don_so"]);
 
 /**
  * Dọn sổ (anh Tùng 08/12/2026: "em clear các đơn hoàn hủy trước 25/11 đi"). Kho mới quét kiện hoàn trên phần mềm từ khoảng 25/11,
@@ -71,7 +72,8 @@ export function tomTatDoiSoat(rows: Array<DongDoiSoat & { kenh?: string }>, o: {
     else t.con_do++;
     t.chang[TEN_CHANG[r.chang] ?? r.chang] = (t.chang[TEN_CHANG[r.chang] ?? r.chang] ?? 0) + 1;
   }
-  const loc = rows.filter((r) => !KET_THUC.has(r.chang) && (!o.thang || thangVn(r.tao_luc) === o.thang) && (!o.chang?.length || o.chang.includes(r.chang)) && (!o.kenh || r.kenh === o.kenh));
+  // có chọn chặng thì liệt kê đúng chặng đó (kể cả chặng đã tính kết thúc như "đã thu"); không chọn thì chỉ đơn chưa kết thúc
+  const loc = rows.filter((r) => (o.chang?.length ? o.chang.includes(r.chang) : !KET_THUC.has(r.chang)) && (!o.thang || thangVn(r.tao_luc) === o.thang) && (!o.kenh || r.kenh === o.kenh));
   loc.sort((a, b) => (a.tao_luc ?? 0) - (b.tao_luc ?? 0));
   return {
     theo_thang_dat: theoThang,
@@ -532,6 +534,7 @@ export function changTiktok(
   veKho: Set<string>,
   layLai: Set<string>,
   now = Date.now(),
+  hoanTruoc = mocHoanTiktok(),
 ): DongDoiSoat | null {
   const st = d.status;
   if (st === "UNPAID") return null;
@@ -545,6 +548,9 @@ export function changTiktok(
     chang = ttLuc ? "da_thanh_toan" : "da_thu_tien";
   } else if (co(veKho)) chang = huy ? "huy_lay_lai" : "hoan_ve_kho";
   else if (huy) chang = co(layLai) ? "huy_lay_lai" : "huy_chua_lay";
+  // Đã giao nhưng tiền đối soát <= 0: khách trả hàng, đã hoàn tiền (chỉ còn phí). Anh Tùng 08/12/2026: hàng hoàn TikTok
+  // tới nay gửi nhầm địa chỉ (không về kho) → "em loại nhé": đơn đặt trước mốc tính là kết thúc; từ mốc trở đi phải quét về kho.
+  else if ((st === "DELIVERED" || st === "COMPLETED") && thu && thu.tien <= 0) chang = d.tao != null && d.tao < hoanTruoc ? "hoan_tien" : "dang_hoan";
   else if (st === "DELIVERED" || st === "COMPLETED") chang = "da_giao_chua_thu";
   else if (st === "IN_TRANSIT" || d.lay) chang = "dang_giao";
   else if (dongLuc == null) chang = "chua_dong";
@@ -568,6 +574,12 @@ export function changTiktok(
     ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? d.tao ?? now)) / NGAY)),
     ngay_tu_lay: d.lay ? Math.max(0, Math.floor((now - d.lay) / NGAY)) : null,
   };
+}
+
+/** Mốc đơn TikTok mà hàng hoàn đã về đúng kho (đơn đặt trước mốc: hàng hoàn gửi nhầm địa chỉ, loại khỏi đối soát). Đổi bằng KHO_TIKTOK_HOAN_DUNG_TU=YYYY-MM-DD. */
+export function mocHoanTiktok(env = process.env.KHO_TIKTOK_HOAN_DUNG_TU): number {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(env ?? "").trim()) ? String(env).trim() : "2026-12-09";
+  return Date.parse(`${d}T00:00:00+07:00`);
 }
 
 const tkNum = (x: unknown) => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
