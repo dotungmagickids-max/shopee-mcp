@@ -10,6 +10,7 @@ import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
 import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
+import { doiSoatShopee, doiSoatTiktok, doiSoatViettel, luuVtpVanDon } from "@/lib/doi-soat-don";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
 
 export const runtime = "nodejs";
@@ -35,6 +36,7 @@ export function OPTIONS() {
  *   GET /api/kho/don?xuat=1                              → { at, orders[], errors[] } đơn cần đóng: Shopee (API), TikTok + Facebook (Pancake)
  *   GET /api/kho/don?hoan=1                              → { at, returns[], errors[], stale } kiện hoàn đang chờ về kho
  *   GET /api/kho/don?ngay=YYYY-MM-DD                     → { codes[], notes{}, resetAt, updatedAt } danh sách đơn cần đóng / soát đơn của ngày (lưu trên Supabase)
+ *   GET /api/kho/don?doisoat=1&tu=YYYY-MM-DD               → { at, tu, rows[], khongCoSo } đối soát đơn Shopee đã đóng tới điểm kết thúc
  *   GET /api/kho/don?video=<số ngày>                     → { rows[] } sổ video (không có nội dung video)
  *   GET /api/kho/don?hoanmarks=1                         → { marks{} } tình trạng kiện hoàn
  *   Thêm &moi=1 vào ?danhmuc=1 hoặc ?hoan=1 để bỏ qua bản đã lưu (danh mục lưu 6 giờ, hàng hoàn 10 phút).
@@ -82,6 +84,15 @@ export async function GET(request: Request) {
     if (sp.get("pancakechup")) return json({ chups: await dsChup() });
     if (sp.get("veds")) return json(await dsPhieuVe());
     if (sp.get("hoanpk")) return json(await hoanChuaLenPancake());
+    // Đối soát đơn tới điểm kết thúc (anh Tùng 08/12/2026), đợt 1 Shopee: ?doisoat=1&tu=YYYY-MM-DD
+    if (sp.get("doisoat")) {
+      const tu = sp.get("tu") || "2026-12-01";
+      if (!validDay(tu)) return json({ error: "tu phải có dạng YYYY-MM-DD" }, 400);
+      return json(await cached(`doisoat:${tu}`, 5 * 60_000, async () => {
+        const [sp, vt, tk] = await Promise.all([doiSoatShopee(tu), doiSoatViettel(tu), doiSoatTiktok(tu).catch((e) => ({ rows: [], loi: ["TikTok: " + (e instanceof Error ? e.message : String(e))] }))]);
+        return { ...sp, loi: [...sp.loi, ...tk.loi], rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" })), ...tk.rows.map((x) => ({ ...x, kenh: "TikTok" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
+      }, () => true, moi));
+    }
     const nq = sp.get("nhapquet");
     if (nq != null) return validDay(nq) ? json(await dsNhapQuet(nq)) : json({ error: "nhapquet phải có dạng YYYY-MM-DD" }, 400);
     const vx = Number(sp.get("vexem"));
@@ -215,6 +226,12 @@ export async function POST(request: Request) {
       if (!validDay(body?.ngay)) return json({ error: "ngay phải có dạng YYYY-MM-DD" }, 400);
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
       return json(await vtpMailPush(body.ngay, body.rows, body.action === "giaovtp" ? "giao" : "hoan"));
+    }
+    // File danh sách vận đơn Viettel Post (trang kho đọc file, chỉ gửi cột số và trạng thái): { rows: [{ ma, tao, tt, ly_do, cod, cuoc, dsoat, luc }] }
+    if (body?.action === "vtpvd") {
+      if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
+      const kq = await luuVtpVanDon(body.rows);
+      return json(kq); // trang tải lại đối soát bằng &moi=1
     }
     if (body?.action === "kiemvtp") {
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
