@@ -51,7 +51,7 @@ export interface KhoItem {
 
 export interface KhoOrder {
   found: true;
-  order: { id: string; system_id: number | null; source: string; status_name: string; cancelled: boolean; tracking: string };
+  order: { id: string; system_id: number | null; source: string; status_name: string; cancelled: boolean; tracking: string; carrier: string };
   items: KhoItem[];
 }
 
@@ -104,6 +104,7 @@ export function shapeOrder(orders: any[], code: string): KhoOrder | { found: fal
       status_name: STATUS_VI[st] ?? st,
       cancelled: st === "canceled" || st === "removed" || Number(o.status) === 6 || Number(o.status) === 7,
       tracking: String(o.partner?.extend_code ?? ""),
+      carrier: o.partner?.partner_name ? carrierGroup(o.partner.partner_name) : "",   // để trang kho tách hàng Hỏa tốc
     },
     items: [...merged.values()],
   };
@@ -281,6 +282,8 @@ export function carrierGroup(name: string | null | undefined): string {
   const raw = String(name ?? "").trim();
   const s = raw.toLowerCase();
   if (/instant|hỏa tốc|hoả tốc|hoa toc|siêu tốc|ahamove|grab|be ?delivery|trong ngày|4 giờ|2 giờ/.test(s)) return "Hỏa tốc";
+  // Tủ nhận hàng / điểm nhận hàng của Shopee: tem riêng, xếp trước Viettel ("Tủ nhận hàng - Viettel Smartbox" không phải đơn Viettel Post)
+  if (/tủ nhận|điểm nhận|smartbox|locker|pickup point/.test(s)) return "Tủ, điểm nhận hàng";
   if (/spx|shopee xpress|shopee express/.test(s)) return "SPX";
   if (/ghn|giao hàng nhanh/.test(s)) return "GHN";
   if (/viettel|vtp/.test(s)) return "Viettel Post";
@@ -679,6 +682,38 @@ function findShop(name: string) {
 /** Chạy fn cho từng phần tử, tối đa n việc cùng lúc. */
 async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>): Promise<void> {
   for (const part of chunk(items, n)) await Promise.all(part.map(fn));
+}
+
+/**
+ * File in đơn Pancake theo mẫu in của shop (anh Tùng 08/12/2026: in danh sách đơn Viettel ngay trên trang kho, giống in trên Pancake).
+ * Mỗi đơn một lần gọi GET /shops/{shop}/orders/{id}/print, Pancake trả PDF. Mẫu in: KHO_PANCAKE_LABEL_ID nếu có, không thì Pancake tự chọn.
+ * Chỉ đọc Pancake, không đổi trạng thái đơn. File có tên, địa chỉ khách: chỉ trả cho trang kho để in, máy chủ không lưu.
+ */
+export async function pancakePrint(ids: string[]): Promise<{ files: Array<{ id: string; pdf: string }>; failed: Failed[] }> {
+  const { key, shopId } = pancake();
+  const label = process.env.KHO_PANCAKE_LABEL_ID?.trim();
+  const got = new Map<string, string>();
+  const failed: Failed[] = [];
+  await pool(ids, 4, async (id) => {
+    const qs = new URLSearchParams({ api_key: key });
+    if (label) qs.set("label_id", label);
+    const url = `${BASE}/shops/${shopId}/orders/${encodeURIComponent(id)}/print?${qs}`;
+    try {
+      let res = await fetch(url);
+      for (let i = 0; i < RETRY_MS.length && (res.status === 429 || res.status >= 500); i++) {
+        await sleep(RETRY_MS[i]);
+        res = await fetch(url);
+      }
+      // Không đưa URL (có api_key) vào thông báo lỗi.
+      if (!res.ok) throw new Error(`Pancake POS HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.subarray(0, 4).toString("latin1") !== "%PDF") throw new Error("Pancake không trả file PDF");
+      got.set(id, buf.toString("base64"));
+    } catch (err) {
+      failed.push({ id, reason: `Chưa lấy được file in: ${errText(err)}` });
+    }
+  });
+  return { files: ids.filter((id) => got.has(id)).map((id) => ({ id, pdf: got.get(id)! })), failed };
 }
 
 /** Gom đơn theo (loại tem, hãng vận chuyển): Shopee chỉ cho tải chung một file khi cùng hãng. */
