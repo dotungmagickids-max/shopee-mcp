@@ -77,7 +77,7 @@ test("Viettel: đọc ngày giờ VN, chỉ giữ cột số và trạng thái (
   assert.equal(ngayVn("08/12/2026 07:38:55"), Date.parse("2026-12-08T07:38:55+07:00"));
   const r = cleanVtpVanDon([{ ma: "pke1593352995", tao: "08/12/2026 07:38:55", tt: "Đã tiếp nhận", cod: "259,000", cuoc: 16500, dsoat: "Chưa đối soát COD", luc: "08/12/2026 07:39:00", nguoi_nhan: "X", sdt: "0900000000", dia_chi: "Y" }, { ma: "xx" }]);
   assert.equal(r.length, 1);
-  assert.deepEqual(Object.keys(r[0]).sort(), ["cod", "cuoc", "dsoat", "luc", "ly_do", "ma", "tao", "tt"]);
+  assert.deepEqual(Object.keys(r[0]).sort(), ["cod", "cuoc", "cuoc_hoan", "dsoat", "luc", "ly_do", "ma", "tao", "tt"]);
   assert.equal(r[0].ma, "PKE1593352995");
   assert.equal(r[0].cod, 259000);
 });
@@ -196,4 +196,23 @@ test("Viettel: nhập lại file có đơn đã nhận COD từ trước thì kh
   assert.equal(lan1.nhan_luc, null);
   const lan2 = gopVtp(lan1, v, NOW + 3600_000);
   assert.equal(lan2.nhan_luc, null);
+});
+
+test("phí hoàn: Viettel lấy cột phí hoàn nếu có, không thì tổng phí; danh sách và tổng tháng có phí hoàn", async () => {
+  const { changViettel, cleanVtpVanDon, tomTatDoiSoat } = await import("../src/lib/doi-soat-don");
+  const NOW = Date.parse("2026-12-08T05:00:00Z");
+  const [co, khong] = cleanVtpVanDon([
+    { ma: "PKE1000001", tao: "01/12/2026 08:00:00", tt: "Đã trả", cod: 300000, cuoc: 40000, cuoc_hoan: "18,000", dsoat: "Chưa đối soát COD" },
+    { ma: "PKE1000002", tao: "01/12/2026 08:00:00", tt: "Đã trả", cod: 300000, cuoc: 40000, cuoc_hoan: "", dsoat: "Chưa đối soát COD" },
+  ]);
+  assert.equal(co.cuoc_hoan, 18000);
+  assert.equal(khong.cuoc_hoan, null);
+  const a = changViettel("PKE1000001", co, NOW - 5 * 86400_000, new Set(), new Set(), [], NOW);
+  const b = changViettel("PKE1000002", khong, NOW - 5 * 86400_000, new Set(), new Set(), [], NOW);
+  assert.equal(a.chang, "dang_hoan");
+  assert.equal(a.phi_hoan, 18000);
+  assert.equal(b.phi_hoan, 40000);
+  const tt = tomTatDoiSoat([{ ...a, kenh: "Facebook" }, { ...b, kenh: "Facebook" }], { chang: ["dang_hoan"], toiDa: 10 });
+  assert.deepEqual(tt.theo_thang_dat["2026-12"].phi_hoan, { Facebook: { don: 2, tien: 58000 } });
+  assert.deepEqual(tt.don_chua_ket_thuc.ds.map((x: any) => x.phi_hoan), [18000, 40000]);
 });
