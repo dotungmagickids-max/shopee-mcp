@@ -63,6 +63,8 @@ export interface DongDoiSoat {
   hoan_tien: number | null; // tiền đã hoàn cho khách (hoàn một phần)
   ngay_tu_dong: number; // số ngày từ lúc đóng (chưa đóng: từ lúc đặt)
   ngay_tu_lay: number | null;
+  kenh?: string; // Shopee / Facebook (Viettel)
+  ly_do?: string; // lý do hãng ghi
 }
 
 const NGAY = 86400_000;
@@ -236,4 +238,167 @@ export async function doiSoatShopee(tu: string): Promise<{ at: number; tu: strin
   }
   const rows = tinhDoiSoat(shopee, don, tien, veKho, layLai, Date.now(), tuMs, vi);
   return { at: Date.now(), tu, rows, khongCoSo: rows.filter((r) => r.chang === "chua_co_so").length, loi: viLoi };
+}
+
+// ---------------------------------------------------------------------------
+// Viettel Post (đơn Facebook/Pancake đi Viettel). Anh Tùng 08/12/2026: KHÔNG nối API Viettel;
+// kho/phòng tải file "danh sách vận đơn" trên viettelpost.vn rồi nhập vào phần mềm.
+// Trang kho đọc file ngay trên trình duyệt, CHỈ gửi các cột dưới đây (không tên, SĐT, địa chỉ khách).
+// ---------------------------------------------------------------------------
+
+export interface VtpVanDon {
+  ma: string; // mã vận đơn PKE…
+  tao: number | null; // ms, ngày tạo
+  tt: string; // trạng thái Viettel (Giao thành công, Đang giao hàng, Đã trả, Shop hủy lấy…)
+  ly_do: string;
+  cod: number; // tiền thu hộ
+  cuoc: number; // tổng phí
+  dsoat: string; // Trạng thái đối soát COD: Chưa đối soát COD / Đã nhận COD / Không có COD
+  luc: number | null; // ms, ngày chuyển trạng thái
+}
+export interface VtpLuu extends VtpVanDon {
+  giao_luc?: number | null; // lần đầu thấy Giao thành công (ngày chuyển trạng thái)
+  nhan_luc?: number | null; // lần đầu thấy Đã nhận COD (lúc nhập file)
+  nhap_luc?: number;
+}
+
+/** "08/12/2026 07:38:55" (giờ VN) → ms. */
+export function ngayVn(s: unknown): number | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(s ?? "").trim());
+  if (!m) return null;
+  return Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] ?? 0) - 7, +(m[5] ?? 0), +(m[6] ?? 0));
+}
+
+const so = (x: unknown) => {
+  const n = Number(String(x ?? "").replace(/[,\s]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+};
+
+export function cleanVtpVanDon(rowsIn: unknown, max = 5000): VtpVanDon[] {
+  const out = new Map<string, VtpVanDon>();
+  for (const r of (Array.isArray(rowsIn) ? rowsIn : []).slice(0, max) as any[]) {
+    const ma = String(r?.ma ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{2,5}\d{6,20}[A-Z0-9]{0,4}$/.test(ma)) continue;
+    const s = (x: unknown, n: number) => String(x ?? "").trim().slice(0, n);
+    out.set(ma, {
+      ma,
+      tao: typeof r?.tao === "number" ? r.tao : ngayVn(r?.tao),
+      tt: s(r?.tt, 40),
+      ly_do: s(r?.ly_do, 120),
+      cod: so(r?.cod),
+      cuoc: so(r?.cuoc),
+      dsoat: s(r?.dsoat, 40),
+      luc: typeof r?.luc === "number" ? r.luc : ngayVn(r?.luc),
+    });
+  }
+  return [...out.values()];
+}
+
+/** Gộp bản mới vào bản đã lưu: giữ mốc lần đầu giao thành công / lần đầu nhận COD. */
+export function gopVtp(cu: VtpLuu | undefined, moi: VtpVanDon, now: number): VtpLuu {
+  const giao = moi.tt === "Giao thành công";
+  return {
+    ...moi,
+    giao_luc: cu?.giao_luc ?? (giao ? (moi.luc ?? now) : null),
+    nhan_luc: cu?.nhan_luc ?? (moi.dsoat === "Đã nhận COD" ? (cu ? now : null) : null), // lần nhập đầu tiên: chưa biết ngày Viettel trả
+    nhap_luc: now,
+  };
+}
+
+export async function luuVtpVanDon(rowsIn: unknown, now = Date.now()): Promise<{ saved: number; boQua: number }> {
+  const rows = cleanVtpVanDon(rowsIn);
+  const n = Array.isArray(rowsIn) ? rowsIn.length : 0;
+  for (const b of chunk(rows, 400)) {
+    const cur = await db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "vtp-vd").in("khoa", b.map((r) => r.ma));
+    if (cur.error) throw new Error(`kho_ghi_chu: ${cur.error.message}`);
+    const old = new Map((cur.data ?? []).map((r: any) => [r.khoa, r.du_lieu as VtpLuu]));
+    const iso = new Date(now).toISOString();
+    const up = b.map((r) => ({ pham_vi: "vtp-vd", khoa: r.ma, du_lieu: gopVtp(old.get(r.ma), r, now), cap_nhat: iso }));
+    const w = await db().from("kho_ghi_chu").upsert(up);
+    if (w.error) throw new Error(`kho_ghi_chu: ${w.error.message}`);
+  }
+  return { saved: rows.length, boQua: n - rows.length };
+}
+
+const VTP_GIAO = new Set(["Đã lấy hàng", "Đang vận chuyển", "Đang giao hàng", "Chờ phát lại", "Phát tiếp", "Chờ xử lý", "Đã nhận tại bưu cục"]);
+const VTP_HOAN = new Set(["Đang chuyển hoàn", "Đã duyệt hoàn", "Duyệt hoàn"]);
+
+/** Xếp chặng đơn Viettel. ma = mã vận đơn; maKhac: các mã khác của đơn (số đơn Pancake) để dò sổ hoàn. */
+export function changViettel(
+  ma: string,
+  v: VtpLuu | null,
+  dongLuc: number | null,
+  veKho: Set<string>,
+  layLai: Set<string>,
+  maKhac: string[] = [],
+  now = Date.now(),
+): DongDoiSoat {
+  const co = (s: Set<string>) => s.has(ma) || maKhac.some((m) => s.has(m.toUpperCase()));
+  const tt = v?.tt ?? "";
+  let chang: ChangDon;
+  let thuLuc: number | null = null;
+  let ttLuc: number | null = null;
+  let tienVe: number | null = null;
+  if (!v) chang = dongLuc == null ? "chua_dong" : "chua_co_so";
+  else if (tt === "Giao thành công") {
+    thuLuc = v.giao_luc ?? v.luc;
+    if (v.dsoat === "Không có COD") { chang = "da_thanh_toan"; ttLuc = thuLuc; tienVe = 0; } // khách chuyển khoản trước
+    else if (v.dsoat === "Đã nhận COD") { chang = "da_thanh_toan"; ttLuc = v.nhan_luc ?? null; tienVe = v.cod - v.cuoc; }
+    else { chang = "da_thu_tien"; tienVe = v.cod - v.cuoc; } // Viettel đang giữ tiền thu hộ
+  } else if (co(veKho)) chang = tt === "Shop hủy lấy" ? "huy_lay_lai" : "hoan_ve_kho";
+  else if (tt === "Shop hủy lấy") chang = dongLuc == null || co(layLai) ? "huy_lay_lai" : "huy_chua_lay";
+  else if (VTP_HOAN.has(tt) || tt === "Đã trả") chang = "dang_hoan"; // Đã trả = Viettel đã trả hàng về shop, kho chưa quét
+  else if (tt === "Đã tiếp nhận") chang = dongLuc == null ? "chua_dong" : "cho_lay";
+  else chang = "dang_giao";
+  const lay = v && tt !== "Đã tiếp nhận" && tt !== "Shop hủy lấy" ? (v.tao ?? null) : null;
+  return {
+    ma_don: ma,
+    shop_id: null,
+    trang_thai: tt || null,
+    chang,
+    dong_luc: dongLuc,
+    tao_luc: v?.tao ?? null,
+    khong_video: dongLuc == null && chang !== "chua_dong" && chang !== "huy_lay_lai",
+    lay_luc: lay,
+    gia_tri: v ? v.cod : null,
+    tien_ve: tienVe,
+    thu_luc: thuLuc,
+    tt_luc: ttLuc,
+    hoan_tien: null,
+    ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? v?.tao ?? now)) / NGAY)),
+    ngay_tu_lay: lay ? Math.max(0, Math.floor((now - lay) / NGAY)) : null,
+    ly_do: v?.ly_do || undefined,
+  };
+}
+
+/** Đơn Viettel: video đóng kênh Facebook từ ngày `tu` + mọi vận đơn trong file Viettel tạo từ ngày đó. */
+export async function doiSoatViettel(tu: string): Promise<{ rows: DongDoiSoat[]; nhapLuc: number | null; soVd: number }> {
+  const since = new Date(`${tu}T00:00:00+07:00`).toISOString();
+  const tuMs = Date.parse(since);
+  const [vids, luu, hoan, huy] = await Promise.all([
+    allRows<{ ma: string; ma_don: string | null; bat_dau: string; kenh: string | null }>(() =>
+      db().from("kho_video").select("ma, ma_don, bat_dau, kenh").eq("da_xoa", false).eq("che_do", "DH").gte("bat_dau", since).order("bat_dau").order("file"),
+    ),
+    allRows<{ khoa: string; du_lieu: VtpLuu }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "vtp-vd").order("khoa")),
+    allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "hoan").gte("cap_nhat", new Date(Date.now() - 90 * NGAY).toISOString()).order("khoa")),
+    allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "huy-sau-dong").gte("cap_nhat", new Date(Date.now() - 90 * NGAY).toISOString()).order("khoa")),
+  ]);
+  const veKho = maTuSoHoan(Object.fromEntries(hoan.map((r) => [r.khoa, r.du_lieu ?? {}])));
+  const layLai = new Set(huy.filter((r) => (r.du_lieu ?? {}).state === "lay-lai").map((r) => r.khoa.toUpperCase()));
+  const vtp = new Map(luu.map((r) => [r.khoa.toUpperCase(), r.du_lieu]));
+  const dong = new Map<string, { luc: number; khac: string[] }>();
+  for (const v of vids) {
+    const ma = String(v.ma || "").toUpperCase();
+    if (!/^PKE/.test(ma) && !/facebook/i.test(v.kenh ?? "")) continue;
+    if (!/^[A-Z]{2,5}\d{6,}/.test(ma)) continue;
+    const t = Date.parse(v.bat_dau);
+    const o = dong.get(ma);
+    if (!o || t < o.luc) dong.set(ma, { luc: t, khac: v.ma_don ? [String(v.ma_don)] : [] });
+  }
+  const keys = new Set(dong.keys());
+  for (const [ma, v] of vtp) if ((v.tao ?? 0) >= tuMs && v.tt !== "Shop hủy lấy") keys.add(ma);
+  const now = Date.now();
+  const rows = [...keys].map((ma) => changViettel(ma, vtp.get(ma) ?? null, dong.get(ma)?.luc ?? null, veKho, layLai, dong.get(ma)?.khac ?? [], now));
+  const nhapLuc = luu.reduce((m, r) => Math.max(m, r.du_lieu?.nhap_luc ?? 0), 0) || null;
+  return { rows, nhapLuc, soVd: luu.length };
 }

@@ -71,3 +71,38 @@ test("đọc ví: chỉ lấy giao dịch hoàn tất, không giữ tên ngườ
   assert.deepEqual(v.rut, [200000]);
   assert.equal(calls.filter((p) => p.page_no === 0).length, 4); // 2 khoảng × 2 loại
 });
+
+test("Viettel: đọc ngày giờ VN, chỉ giữ cột số và trạng thái (bỏ tên, SĐT, địa chỉ)", async () => {
+  const { ngayVn, cleanVtpVanDon } = await import("../src/lib/doi-soat-don");
+  assert.equal(ngayVn("08/12/2026 07:38:55"), Date.parse("2026-12-08T07:38:55+07:00"));
+  const r = cleanVtpVanDon([{ ma: "pke1593352995", tao: "08/12/2026 07:38:55", tt: "Đã tiếp nhận", cod: "259,000", cuoc: 16500, dsoat: "Chưa đối soát COD", luc: "08/12/2026 07:39:00", nguoi_nhan: "X", sdt: "0900000000", dia_chi: "Y" }, { ma: "xx" }]);
+  assert.equal(r.length, 1);
+  assert.deepEqual(Object.keys(r[0]).sort(), ["cod", "cuoc", "dsoat", "luc", "ly_do", "ma", "tao", "tt"]);
+  assert.equal(r[0].ma, "PKE1593352995");
+  assert.equal(r[0].cod, 259000);
+});
+
+test("Viettel: chặng theo trạng thái và đối soát COD; giữ mốc lần đầu giao / nhận COD", async () => {
+  const { changViettel, gopVtp } = await import("../src/lib/doi-soat-don");
+  const v = (tt: string, dsoat = "Chưa đối soát COD") => ({ ma: "PKE1", tao: NOW - 5 * 86400_000, tt, ly_do: "", cod: 200000, cuoc: 16000, dsoat, luc: NOW - 2 * 86400_000 });
+  const c = (x: any, dong: number | null = NOW - 5 * 86400_000, ve = new Set<string>(), ll = new Set<string>()) => changViettel("PKE1", x, dong, ve, ll, [], NOW).chang;
+  assert.equal(c(v("Đã tiếp nhận")), "cho_lay");
+  assert.equal(c(v("Đã tiếp nhận"), null), "chua_dong");
+  assert.equal(c(v("Đang giao hàng")), "dang_giao");
+  assert.equal(c(gopVtp(undefined, v("Giao thành công"), NOW)), "da_thu_tien");
+  assert.equal(c(v("Giao thành công", "Đã nhận COD")), "da_thanh_toan");
+  assert.equal(c(v("Giao thành công", "Không có COD")), "da_thanh_toan");
+  assert.equal(c(v("Đã trả")), "dang_hoan");
+  assert.equal(c(v("Đã trả"), NOW, new Set(["PKE1"])), "hoan_ve_kho");
+  assert.equal(c(v("Shop hủy lấy")), "huy_chua_lay");
+  assert.equal(c(null), "chua_co_so");
+  const a = gopVtp(undefined, v("Giao thành công"), NOW);
+  assert.equal(a.giao_luc, NOW - 2 * 86400_000);
+  assert.equal(a.nhan_luc, null);
+  const b = gopVtp(a, v("Giao thành công", "Đã nhận COD"), NOW + 86400_000);
+  assert.equal(b.giao_luc, a.giao_luc);
+  assert.equal(b.nhan_luc, NOW + 86400_000);
+  const r = changViettel("PKE1", b, NOW - 5 * 86400_000, new Set(), new Set(), [], NOW + 86400_000);
+  assert.equal(r.tien_ve, 184000);
+  assert.equal(r.tt_luc, NOW + 86400_000);
+});

@@ -10,7 +10,7 @@ import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
 import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
-import { doiSoatShopee } from "@/lib/doi-soat-don";
+import { doiSoatShopee, doiSoatViettel, luuVtpVanDon } from "@/lib/doi-soat-don";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
 
 export const runtime = "nodejs";
@@ -88,7 +88,10 @@ export async function GET(request: Request) {
     if (sp.get("doisoat")) {
       const tu = sp.get("tu") || "2026-12-01";
       if (!validDay(tu)) return json({ error: "tu phải có dạng YYYY-MM-DD" }, 400);
-      return json(await cached(`doisoat:${tu}`, 5 * 60_000, () => doiSoatShopee(tu), () => true, moi));
+      return json(await cached(`doisoat:${tu}`, 5 * 60_000, async () => {
+        const [sp, vt] = await Promise.all([doiSoatShopee(tu), doiSoatViettel(tu)]);
+        return { ...sp, rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
+      }, () => true, moi));
     }
     const nq = sp.get("nhapquet");
     if (nq != null) return validDay(nq) ? json(await dsNhapQuet(nq)) : json({ error: "nhapquet phải có dạng YYYY-MM-DD" }, 400);
@@ -223,6 +226,12 @@ export async function POST(request: Request) {
       if (!validDay(body?.ngay)) return json({ error: "ngay phải có dạng YYYY-MM-DD" }, 400);
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
       return json(await vtpMailPush(body.ngay, body.rows, body.action === "giaovtp" ? "giao" : "hoan"));
+    }
+    // File danh sách vận đơn Viettel Post (trang kho đọc file, chỉ gửi cột số và trạng thái): { rows: [{ ma, tao, tt, ly_do, cod, cuoc, dsoat, luc }] }
+    if (body?.action === "vtpvd") {
+      if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
+      const kq = await luuVtpVanDon(body.rows);
+      return json(kq); // trang tải lại đối soát bằng &moi=1
     }
     if (body?.action === "kiemvtp") {
       if (!Array.isArray(body?.rows)) return json({ error: "thiếu rows" }, 400);
