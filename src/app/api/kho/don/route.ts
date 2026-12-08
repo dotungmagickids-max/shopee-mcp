@@ -10,7 +10,7 @@ import { docAnhPhieuKho, docAnhVao } from "@/lib/xuong-doc-anh";
 import { createHash } from "node:crypto";
 import { homNayVN } from "@/lib/san-xuat";
 import { docSoSanXuat } from "@/lib/san-xuat-data";
-import { doiSoatShopee, doiSoatViettel, luuVtpVanDon } from "@/lib/doi-soat-don";
+import { doiSoatShopee, doiSoatTiktok, doiSoatViettel, luuVtpVanDon } from "@/lib/doi-soat-don";
 import { cached, dayGet, dayWrite, giaoMarkSet, huyMarkSet, kiemAdd, kiemList, lechAdd, lechList, markSet, marksGet, nhapAdd, nhapList, validDay, validKey, veAdd, videoList, videoUpsert } from "@/lib/kho-store";
 
 export const runtime = "nodejs";
@@ -89,8 +89,8 @@ export async function GET(request: Request) {
       const tu = sp.get("tu") || "2026-12-01";
       if (!validDay(tu)) return json({ error: "tu phải có dạng YYYY-MM-DD" }, 400);
       return json(await cached(`doisoat:${tu}`, 5 * 60_000, async () => {
-        const [sp, vt] = await Promise.all([doiSoatShopee(tu), doiSoatViettel(tu)]);
-        return { ...sp, rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
+        const [sp, vt, tk] = await Promise.all([doiSoatShopee(tu), doiSoatViettel(tu), doiSoatTiktok(tu).catch((e) => ({ rows: [], loi: ["TikTok: " + (e instanceof Error ? e.message : String(e))] }))]);
+        return { ...sp, loi: [...sp.loi, ...tk.loi], rows: [...sp.rows.map((x) => ({ ...x, kenh: "Shopee" })), ...vt.rows.map((x) => ({ ...x, kenh: "Facebook" })), ...tk.rows.map((x) => ({ ...x, kenh: "TikTok" }))], vtp: { nhapLuc: vt.nhapLuc, soVd: vt.soVd } };
       }, () => true, moi));
     }
     const nq = sp.get("nhapquet");

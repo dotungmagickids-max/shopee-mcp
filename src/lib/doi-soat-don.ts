@@ -402,3 +402,166 @@ export async function doiSoatViettel(tu: string): Promise<{ rows: DongDoiSoat[];
   const nhapLuc = luu.reduce((m, r) => Math.max(m, r.du_lieu?.nhap_luc ?? 0), 0) || null;
   return { rows, nhapLuc, soVd: luu.length };
 }
+
+// ---------------------------------------------------------------------------
+// TikTok Shop (anh Tùng 08/12/2026 "làm luôn"). Chỉ đọc: đơn (order search), bảng đối soát hằng ngày
+// (finance statements + statement_transactions: tiền từng đơn vào số dư TikTok = đã thu tiền),
+// các lần TikTok chuyển về ngân hàng (finance payments PAID = đã về tài khoản).
+// ---------------------------------------------------------------------------
+
+export interface DonTiktok {
+  id: string;
+  status: string;
+  tao: number | null; // ms
+  lay: number | null; // ms, hãng lấy (collection_time)
+  tong: number | null;
+  vd: string | null; // mã vận đơn
+}
+
+/** Xếp chặng đơn TikTok. thu: order_id → tiền vào số dư TikTok; rut: các lần chuyển về ngân hàng (ms). */
+export function changTiktok(
+  d: DonTiktok,
+  dongLuc: number | null,
+  thu: { luc: number; tien: number } | null,
+  rut: number[],
+  veKho: Set<string>,
+  layLai: Set<string>,
+  now = Date.now(),
+): DongDoiSoat | null {
+  const st = d.status;
+  if (st === "UNPAID") return null;
+  const co = (s: Set<string>) => s.has(d.id) || (!!d.vd && s.has(d.vd.toUpperCase()));
+  const huy = st === "CANCELLED";
+  if (huy && dongLuc == null && !co(veKho)) return null; // hủy khi chưa đóng: hàng chưa ra khỏi kho
+  let chang: ChangDon;
+  let ttLuc: number | null = null;
+  if (thu && thu.tien > 0) {
+    ttLuc = rut.find((x) => x >= thu.luc) ?? null;
+    chang = ttLuc ? "da_thanh_toan" : "da_thu_tien";
+  } else if (co(veKho)) chang = huy ? "huy_lay_lai" : "hoan_ve_kho";
+  else if (huy) chang = co(layLai) ? "huy_lay_lai" : "huy_chua_lay";
+  else if (st === "DELIVERED" || st === "COMPLETED") chang = "da_giao_chua_thu";
+  else if (st === "IN_TRANSIT" || d.lay) chang = "dang_giao";
+  else if (dongLuc == null) chang = "chua_dong";
+  else chang = "cho_lay";
+  return {
+    ma_don: d.id,
+    shop_id: null,
+    trang_thai: st,
+    chang,
+    dong_luc: dongLuc,
+    tao_luc: d.tao,
+    khong_video: dongLuc == null && !["chua_dong", "huy_lay_lai"].includes(chang),
+    lay_luc: d.lay,
+    gia_tri: d.tong,
+    tien_ve: thu && thu.tien > 0 ? thu.tien : null,
+    thu_luc: thu && thu.tien > 0 ? thu.luc : null,
+    tt_luc: ttLuc,
+    hoan_tien: null,
+    ngay_tu_dong: Math.max(0, Math.floor((now - (dongLuc ?? d.tao ?? now)) / NGAY)),
+    ngay_tu_lay: d.lay ? Math.max(0, Math.floor((now - d.lay) / NGAY)) : null,
+  };
+}
+
+const tkNum = (x: unknown) => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
+
+export function donTiktokTu(o: any): DonTiktok {
+  return {
+    id: String(o?.id ?? ""),
+    status: String(o?.status ?? ""),
+    tao: tkNum(o?.create_time) != null ? Number(o.create_time) * 1000 : null,
+    lay: tkNum(o?.collection_time) ? Number(o.collection_time) * 1000 : null,
+    tong: tkNum(o?.payment?.total_amount),
+    vd: o?.tracking_number ? String(o.tracking_number) : null,
+  };
+}
+
+/** Đơn TikTok đặt từ ngày `tu` + đơn có video đóng từ ngày đó; tiền về theo bảng đối soát và lần chuyển ngân hàng. */
+export async function doiSoatTiktok(tu: string): Promise<{ rows: DongDoiSoat[]; loi: string[] }> {
+  const { tiktokCall, tiktokConfigured } = await import("./tiktok/client");
+  if (!tiktokConfigured()) return { rows: [], loi: ["TikTok chưa cấu hình trên máy chủ"] };
+  const since = new Date(`${tu}T00:00:00+07:00`).toISOString();
+  const tuS = Math.floor(Date.parse(since) / 1000), nowS = Math.floor(Date.now() / 1000);
+  const goi = async (path: string, method: "GET" | "POST", query: Record<string, unknown>, body?: unknown) => {
+    const r = await tiktokCall({ path, method, query: query as any, body });
+    const x = r.result as any;
+    if (x?.code !== 0) throw new Error(`${path}: ${x?.message ?? "lỗi"}`);
+    return x.data ?? {};
+  };
+  const loi: string[] = [];
+  // 1. đơn đặt từ ngày tu
+  const don = new Map<string, DonTiktok>();
+  let tok = "";
+  for (let p = 0; p < 50; p++) {
+    const d = await goi("/order/202309/orders/search", "POST", { page_size: 100, ...(tok ? { page_token: tok } : {}) }, { create_time_ge: tuS, create_time_lt: nowS + 60 });
+    for (const o of d.orders ?? []) { const x = donTiktokTu(o); if (x.id) don.set(x.id, x); }
+    tok = d.next_page_token ?? "";
+    if (!tok || !(d.orders ?? []).length) break;
+  }
+  // 2. video đóng kênh TikTok từ ngày tu (ma_don = mã đơn TikTok); đơn đặt trước ngày tu thì tra thêm
+  const vids = await allRows<{ ma_don: string | null; bat_dau: string; kenh: string | null }>(() =>
+    db().from("kho_video").select("ma_don, bat_dau, kenh").eq("da_xoa", false).eq("che_do", "DH").gte("bat_dau", since).order("bat_dau").order("file"),
+  );
+  const dong = new Map<string, number>();
+  for (const v of vids) {
+    if (!v.ma_don || !/tiktok/i.test(v.kenh ?? "")) continue;
+    const t = Date.parse(v.bat_dau);
+    if (!dong.has(v.ma_don) || t < dong.get(v.ma_don)!) dong.set(v.ma_don, t);
+  }
+  const thieu = [...dong.keys()].filter((id) => !don.has(id));
+  for (const b of chunk(thieu, 50)) {
+    try {
+      const d = await goi("/order/202309/orders", "GET", { ids: b.join(",") });
+      for (const o of d.orders ?? []) { const x = donTiktokTu(o); if (x.id) don.set(x.id, x); }
+    } catch (e) { loi.push(e instanceof Error ? e.message : String(e)); }
+  }
+  // 3. bảng đối soát hằng ngày → tiền từng đơn vào số dư TikTok
+  const thu = new Map<string, { luc: number; tien: number }>();
+  try {
+    let st = "";
+    const ds: any[] = [];
+    for (let p = 0; p < 20; p++) {
+      const d = await goi("/finance/202309/statements", "GET", { statement_time_ge: tuS, statement_time_lt: nowS + 86400, sort_field: "statement_time", page_size: 100, ...(st ? { page_token: st } : {}) });
+      ds.push(...(d.statements ?? []));
+      st = d.next_page_token ?? "";
+      if (!st) break;
+    }
+    for (const s of ds) {
+      const luc = (Number(s.payment_time) || Number(s.statement_time)) * 1000;
+      let pt = "";
+      for (let p = 0; p < 30; p++) {
+        const d = await goi(`/finance/202309/statements/${s.id}/statement_transactions`, "GET", { sort_field: "order_create_time", page_size: 100, ...(pt ? { page_token: pt } : {}) });
+        for (const t of d.statement_transactions ?? []) {
+          if (!t.order_id) continue;
+          const id = String(t.order_id), o = thu.get(id);
+          thu.set(id, { luc: o ? Math.min(o.luc, luc) : luc, tien: (o?.tien ?? 0) + (Number(t.settlement_amount) || 0) });
+        }
+        pt = d.next_page_token ?? "";
+        if (!pt) break;
+      }
+    }
+  } catch (e) { loi.push("đối soát TikTok: " + (e instanceof Error ? e.message : String(e))); }
+  // 4. các lần TikTok chuyển tiền về ngân hàng
+  const rut: number[] = [];
+  try {
+    const d = await goi("/finance/202309/payments", "GET", { create_time_ge: tuS, create_time_lt: nowS + 60, sort_field: "create_time", page_size: 100 });
+    for (const p of d.payments ?? []) if (p.status === "PAID" && p.paid_time) rut.push(Number(p.paid_time) * 1000);
+    rut.sort((a, b) => a - b);
+  } catch (e) { loi.push("chuyển tiền TikTok: " + (e instanceof Error ? e.message : String(e))); }
+  // 5. sổ hoàn, sổ hủy
+  const since90 = new Date(Date.now() - 90 * NGAY).toISOString();
+  const [hoan, huy] = await Promise.all([
+    allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "hoan").gte("cap_nhat", since90).order("khoa")),
+    allRows<{ khoa: string; du_lieu: Record<string, unknown> }>(() => db().from("kho_ghi_chu").select("khoa, du_lieu").eq("pham_vi", "huy-sau-dong").gte("cap_nhat", since90).order("khoa")),
+  ]);
+  const veKho = maTuSoHoan(Object.fromEntries(hoan.map((r) => [r.khoa, r.du_lieu ?? {}])));
+  const layLai = new Set(huy.filter((r) => (r.du_lieu ?? {}).state === "lay-lai").map((r) => r.khoa.toUpperCase()));
+  const now = Date.now();
+  const rows: DongDoiSoat[] = [];
+  for (const d of don.values()) {
+    const x = changTiktok(d, dong.get(d.id) ?? null, thu.get(d.id) ?? null, rut, veKho, layLai, now);
+    if (x) rows.push(x);
+  }
+  for (const [id, luc] of dong) if (!don.has(id)) rows.push({ ma_don: id, shop_id: null, trang_thai: null, chang: "chua_co_so", dong_luc: luc, tao_luc: null, khong_video: false, lay_luc: null, gia_tri: null, tien_ve: null, thu_luc: null, tt_luc: null, hoan_tien: null, ngay_tu_dong: Math.floor((now - luc) / NGAY), ngay_tu_lay: null });
+  return { rows, loi };
+}

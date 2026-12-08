@@ -106,3 +106,25 @@ test("Viettel: chặng theo trạng thái và đối soát COD; giữ mốc lầ
   assert.equal(r.tien_ve, 184000);
   assert.equal(r.tt_luc, NOW + 86400_000);
 });
+
+test("TikTok: chặng theo trạng thái, bảng đối soát và lần chuyển ngân hàng; bỏ đơn chưa trả tiền và hủy khi chưa đóng", async () => {
+  const { changTiktok, donTiktokTu } = await import("../src/lib/doi-soat-don");
+  const o = (status: string, x: any = {}) => donTiktokTu({ id: "587" + status.length, status, create_time: Math.floor((NOW - 5 * 86400_000) / 1000), payment: { total_amount: "179999" }, tracking_number: "8628", ...x });
+  const dong = NOW - 4 * 86400_000;
+  const c = (d: any, thu: any = null, rut: number[] = [], dl: number | null = dong) => changTiktok(d, dl, thu, rut, new Set(), new Set(), NOW)?.chang ?? null;
+  assert.equal(c(o("UNPAID")), null);
+  assert.equal(c(o("CANCELLED"), null, [], null), null);
+  assert.equal(c(o("CANCELLED")), "huy_chua_lay");
+  assert.equal(c(o("AWAITING_SHIPMENT"), null, [], null), "chua_dong");
+  assert.equal(c(o("AWAITING_COLLECTION")), "cho_lay");
+  assert.equal(c(o("IN_TRANSIT")), "dang_giao");
+  assert.equal(c(o("DELIVERED")), "da_giao_chua_thu");
+  const thu = { luc: NOW - 2 * 86400_000, tien: 106922 };
+  assert.equal(c(o("COMPLETED"), thu), "da_thu_tien");
+  assert.equal(c(o("COMPLETED"), thu, [NOW - 86400_000]), "da_thanh_toan");
+  assert.equal(c(o("COMPLETED"), thu, [NOW - 3 * 86400_000]), "da_thu_tien"); // lần chuyển trước lúc thu
+  assert.equal(c(o("COMPLETED"), { luc: thu.luc, tien: -1620 }), "da_giao_chua_thu"); // hoàn tiền: không tính đã thu
+  const r = changTiktok(o("IN_TRANSIT", { collection_time: Math.floor((NOW - 3 * 86400_000) / 1000) }), dong, null, [], new Set(), new Set(), NOW)!;
+  assert.equal(r.ngay_tu_lay, 3);
+  assert.equal(r.gia_tri, 179999);
+});
