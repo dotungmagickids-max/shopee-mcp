@@ -830,6 +830,15 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
       for (let h = 0; h < 24; h++) tables.ads_shop_hourly.push({ shop_id: 111, date: d, hour: h, expense: 100, broad_gmv: h >= 20 ? 600 : 1200 });
       for (let h = 0; h < 24; h++) tables.ads_campaign_hourly.push({ shop_id: 111, campaign_id: 1, date: d, hour: h, expense: 1000, broad_gmv: h >= 20 ? 3000 : 12000 });
     }
+    // Khung cố định 17h–24h (mặc định): áp khung anh đặt, khung máy tính chỉ là đề xuất.
+    const f = await weakMod.computeWeak(s, asOf);
+    assert.deepEqual(f.types.thuong!.hours, [17, 18, 19, 20, 21, 22, 23]);
+    assert.deepEqual([f.types.thuong!.source, f.types.thuong!.de_xuat], ["co_dinh", [20, 21, 22, 23]]);
+    assert.deepEqual([f.types.sau_sale!.source, f.types.sau_sale!.de_xuat, f.types.sau_sale!.hours.length], ["co_dinh", null, 7]);
+    assert.deepEqual(weakMod.fixedHours({ weak_fixed_from: 17, weak_fixed_to: 24 }), [17, 18, 19, 20, 21, 22, 23]);
+    assert.equal(weakMod.fixedHours({ weak_fixed_from: -1, weak_fixed_to: 24 }), null);
+    // Tắt khung cố định: máy tự tính.
+    s.params = { ...s.params, weak_fixed_from: -1 };
     const w = await weakMod.computeWeak(s, asOf);
     assert.deepEqual(w.types.thuong!.hours, [20, 21, 22, 23]);
     assert.equal(w.types.thuong!.source, "so_lieu");
@@ -837,7 +846,7 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.deepEqual(w.types.sau_sale!.hours, [20, 21, 22, 23]);
     const c = w.camps.thuong!["1"];
     assert.ok(c.e > 0 && Math.abs(c.g / c.e - 3) < 1e-9, "ROAS giờ yếu của chiến dịch = 3");
-    assert.equal(w.v, 2);
+    assert.equal(w.v, 3);
   });
 
   const G = (nhom: string, over: Row = {}) => ({ nhom, tho: nhom, duoi: 0, e: 500_000, g: 2_000_000, o: 20, roas: 4, san: 5, muc_tieu: 8, ly_do: "", ...over });
@@ -847,13 +856,14 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     const today = time.vnDate();
     tables.autopilot_settings[0].pre_sale_days = 0;
     tables.autopilot_settings[0].holiday_dates = ["2000-01-01"];
-    tables.autopilot_settings[0].rule_params = { auto_scale_up: 0, weak_hours_enabled: 1, use_profit_roas: 1, ...over };
+    // Khung cố định cả ngày (0h–24h) để test chạy được ở mọi giờ.
+    tables.autopilot_settings[0].rule_params = { auto_scale_up: 0, weak_hours_enabled: 1, use_profit_roas: 1, weak_fixed_from: 0, weak_fixed_to: 24, ...over };
     const all = Array.from({ length: 24 }, (_, h) => h);
     const type = weakMod.dayType(S({ pre_sale_days: 0, holiday_dates: ["2000-01-01"] }), today);
     tables.autopilot_weak_hours = [{
       shop_id: 111,
       week_start: weakMod.mondayOf(today),
-      data: { v: 2, week_start: weakMod.mondayOf(today), from: "", to: "", types: { [type]: { hours: all, days: 20, day_roas: 10, hour_roas: [], source: "so_lieu" } }, camps: {}, groups: { "1": G("lo") } },
+      data: { v: 3, week_start: weakMod.mondayOf(today), from: "", to: "", types: Object.fromEntries(weakMod.APPLY_TYPES.map((k) => [k, { hours: all, days: 20, day_roas: 10, hour_roas: [], source: "co_dinh" }])), camps: {}, groups: { "1": G("lo") } },
     }];
     return weakMod.APPLY_TYPES.includes(type);
   }

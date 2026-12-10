@@ -1,8 +1,9 @@
 /**
  * Luật giờ yếu (anh chốt 11/12/2026: "Khóa cứng camp lỗ"; luật đầy đủ ở docs Magic OS SHOPEE-LUAT-GIO-YEU.md).
  *
- * - Giờ yếu không cố định: mỗi tuần (từ thứ Hai) tính lại từ 28 ngày gần nhất, riêng từng loại ngày.
- *   Giờ có ROAS < 80% ROAS cả ngày là giờ yếu. Khởi đầu khi thiếu số: 17h–23h (tới 0h).
+ * - Khung giờ yếu CỐ ĐỊNH 17h–24h (anh chốt 11/12/2026 "Khung 17–24h cố định", cài đặt weak_fixed_from / weak_fixed_to).
+ *   Mỗi tuần (từ thứ Hai) máy vẫn tính từ 28 ngày gần nhất, riêng từng loại ngày: giờ có ROAS < 90% ROAS cả ngày,
+ *   nhưng chỉ để BÁO và ĐỀ XUẤT thêm/bớt giờ; đổi khung phải anh duyệt (sửa cài đặt).
  * - Ngày trước sale, ngày sale, ngày trước lễ: không áp luật.
  * - Trong giờ yếu: chiến dịch có ROAS giờ yếu (28 ngày) < hòa vốn thì khóa cứng (ngân sách về sát số đã tiêu,
  *   tối thiểu 100k), giữ tới 0h; chiến dịch khác chỉ được nối tối đa 20%.
@@ -123,11 +124,21 @@ export interface TypeWeak {
   days: number; // số ngày loại này trong cửa sổ
   day_roas: number | null;
   hour_roas: (number | null)[]; // 24 giờ
-  source: "so_lieu" | "theo_ngay_thuong" | "mac_dinh";
+  source: "so_lieu" | "theo_ngay_thuong" | "mac_dinh" | "co_dinh";
+  /** Khung máy tính từ số liệu (chỉ để đề xuất khi khung đang áp là cố định); null = thiếu số. */
+  de_xuat?: number[] | null;
+}
+
+/** Khung cố định theo cài đặt; null khi tắt (weak_fixed_from < 0). */
+export function fixedHours(p: { weak_fixed_from: number; weak_fixed_to: number }): number[] | null {
+  const a = Math.floor(p.weak_fixed_from);
+  const b = Math.min(24, Math.floor(p.weak_fixed_to));
+  if (!(a >= 0 && a <= 23 && b > a)) return null;
+  return Array.from({ length: b - a }, (_, i) => a + i);
 }
 
 export interface WeakData {
-  v: 2;
+  v: 3;
   week_start: string;
   from: string; // ngày đầu cửa sổ
   to: string; // ngày cuối cửa sổ
@@ -199,6 +210,14 @@ export async function computeWeak(s: ShopSettings, asOf = vnDate(), prev: Record
       ? { ...w, source: "so_lieu" }
       : { hours: types.thuong.hours, days: byType.get(k)?.dates.size ?? 0, day_roas: null, hour_roas: [], source: "theo_ngay_thuong" };
   }
+  // Khung cố định: áp khung anh đặt, giữ khung máy tính làm đề xuất.
+  const fixed = fixedHours(p);
+  if (fixed) {
+    for (const k of APPLY_TYPES) {
+      const w = types[k]!;
+      types[k] = { ...w, de_xuat: w.source === "so_lieu" ? w.hours : null, hours: fixed, source: "co_dinh" };
+    }
+  }
 
   // Chi/GMV giờ yếu của từng chiến dịch: ngày loại k (thiếu ngày loại k thì dùng ngày thường) × giờ yếu loại k.
   const campRows = await allRows(() =>
@@ -259,7 +278,7 @@ export async function computeWeak(s: ShopSettings, asOf = vnDate(), prev: Record
     );
     groups[id] = { ...raw, ...applyHysteresis(raw.tho, prev[id], p.weak_demote_weeks), e: Math.round(a.e), g: Math.round(a.g), o: a.o };
   }
-  return { v: 2, week_start: mondayOf(asOf), from, to, types, camps, groups };
+  return { v: 3, week_start: mondayOf(asOf), from, to, types, camps, groups };
 }
 
 /**
@@ -275,7 +294,11 @@ export async function weekWeak(s: ShopSettings, today = vnDate()): Promise<WeakD
     .eq("week_start", week)
     .maybeSingle();
   if (error) return null;
-  if ((data?.data as WeakData | undefined)?.v === 2) return data!.data as WeakData;
+  // Bản lưu cũ (khác phiên bản) hoặc khung cố định trong cài đặt đã đổi thì tính lại.
+  const cu = data?.data as WeakData | undefined;
+  const fixed = fixedHours(s.params);
+  const khop = !fixed || APPLY_TYPES.every((k) => cu?.types?.[k]?.source === "co_dinh" && cu.types[k]!.hours.join() === fixed.join());
+  if (cu?.v === 3 && khop && (fixed || cu.types?.thuong?.source !== "co_dinh")) return cu;
   // Tính từ 28 ngày trước thứ Hai, để cả tuần dùng chung một bộ giờ và một bảng nhóm.
   const w = await computeWeak(s, week, await prevGroups(s.shop_id, week));
   const { error: e2 } = await db().from("autopilot_weak_hours").upsert({ shop_id: s.shop_id, week_start: week, data: w });
@@ -338,16 +361,22 @@ export async function weakReport(s: ShopSettings, today = vnDate()) {
   const lines = APPLY_TYPES.map((k) => {
     const a = now?.types[k];
     const b = next.types[k]!;
-    const ha = new Set(a?.hours ?? []);
-    const hb = new Set(b.hours);
-    const them = [...hb].filter((h) => !ha.has(h));
-    const bot = [...ha].filter((h) => !hb.has(h));
+    const coDinh = b.source === "co_dinh";
+    // Khung cố định: so khung đang áp với khung máy tính từ 28 ngày tới hôm nay. Khung tự tính: so tuần này với tuần tới.
+    const ap = new Set(coDinh ? b.hours : a?.hours ?? []);
+    const may = coDinh ? b.de_xuat ?? null : b.hours;
+    const hb = new Set(may ?? []);
+    const them = may ? [...hb].filter((h) => !ap.has(h)) : [];
+    const bot = may ? [...ap].filter((h) => !hb.has(h)) : [];
     return {
       loai_ngay: DAY_TYPE_VI[k],
-      tuan_nay: a ? hoursLabel(a.hours) : "chưa tính",
-      du_bao_tuan_toi: hoursLabel(b.hours),
-      lech: them.length || bot.length ? `${them.length ? `thêm ${hoursLabel(them)}` : ""}${them.length && bot.length ? "; " : ""}${bot.length ? `bỏ ${hoursLabel(bot)}` : ""}` : "không lệch",
-      nguon: b.source === "so_lieu" ? `${b.days} ngày số liệu` : b.source === "mac_dinh" ? "mặc định 17h–24h (thiếu số)" : "theo ngày thường (thiếu số)",
+      khung_dang_ap: coDinh ? `${hoursLabel(b.hours)} (cố định, anh đặt)` : a ? hoursLabel(a.hours) : "chưa tính",
+      may_de_xuat: may ? `${hoursLabel(may)} (giờ ROAS dưới ${s.params.weak_hour_ratio_pct}% trung bình ngày, ${b.days} ngày số liệu)` : "thiếu số, chưa đề xuất",
+      nen_them: them.length ? hoursLabel(them) : "không",
+      nen_bot: bot.length ? hoursLabel(bot) : "không",
+      roas_tung_gio: b.hour_roas.length ? b.hour_roas : null,
+      roas_ca_ngay: b.day_roas,
+      ghi_chu: coDinh ? "Máy không tự đổi khung. Đổi khung phải anh duyệt (cài đặt weak_fixed_from / weak_fixed_to)." : "Khung do máy tự tính mỗi thứ Hai.",
     };
   });
   // Nhóm từng chiến dịch tuần này, và nhóm dự báo tuần tới.
