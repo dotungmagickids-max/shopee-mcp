@@ -1,4 +1,4 @@
-import { docTrang, ghiQuyetDinh } from "@/lib/cham-khach";
+import { docLuu, docTongKet, docTrang, ghiChamLai, ghiQuyetDinh } from "@/lib/cham-khach";
 import { tenTuVe } from "@/lib/tai-khoan";
 
 export const runtime = "nodejs";
@@ -28,7 +28,14 @@ const CHUA_DANG_NHAP = "Phiên đăng nhập hết hạn. Đăng nhập lại.";
 export async function GET(request: Request) {
   const ten = tenTuVe(request, "cskh");
   if (!ten) return json({ error: CHUA_DANG_NHAP }, 401);
+  const sp = new URL(request.url).searchParams;
   try {
+    // ?phan=tong_ket&days=1|7|30&mau=1 → trang Tổng kết; ?phan=luu → lịch chăm lại + hội thoại đã lưu.
+    if (sp.get("phan") === "tong_ket") {
+      const days = Math.min(90, Math.max(1, Number(sp.get("days")) || 7));
+      return json({ ten, ...(await docTongKet(days, sp.get("mau") === "1")) });
+    }
+    if (sp.get("phan") === "luu") return json({ ten, ...(await docLuu()) });
     return json({ ten, ...(await docTrang()) });
   } catch (err) {
     return traLoi("đọc", err);
@@ -45,6 +52,12 @@ export async function POST(request: Request) {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
   }
   try {
+    // action "followup": ghi kết quả cuộc chat và lịch chăm lại (chỉ đổi lịch, không gửi gì cho khách).
+    if ((body as { action?: unknown })?.action === "followup") {
+      const k = await ghiChamLai(body, ten);
+      if ("error" in k) return json({ error: k.error }, k.status);
+      return json(k);
+    }
     const kq = await ghiQuyetDinh(body, ten);
     if ("error" in kq) return json({ error: kq.error }, kq.status);
     return json(kq);

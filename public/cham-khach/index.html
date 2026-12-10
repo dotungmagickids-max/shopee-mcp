@@ -15,6 +15,10 @@ header h1{font-size:17px;margin:0;flex:1;white-space:nowrap}
 .me{font-size:13px;opacity:.9;max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .out-btn{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
 .meta{font-size:12.5px;opacity:.85;margin-top:2px}
+.nav{display:flex;gap:14px;margin-top:6px}.nav a{color:#fff;font-size:14px}
+details.fu{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fbfaf6}details.fu summary{font-size:14px;color:var(--brand);font-weight:600;min-height:28px;cursor:pointer}
+.fu .g{display:grid;gap:8px;margin-top:8px}.fu select,.fu input{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;background:#fff}
+.fu .btn{background:var(--brand);color:#fff}
 .filters{display:flex;gap:6px;overflow-x:auto;margin:8px -12px 0;padding:0 12px 2px;scrollbar-width:none}
 .filters::-webkit-scrollbar{display:none}
 .filters button{flex:none;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:18px;padding:7px 14px;font-size:14px;min-height:36px}
@@ -81,6 +85,7 @@ textarea:focus,input:focus,select:focus{outline:2px solid #9cc5b8;background:#ff
 <header>
   <div class="hrow"><h1>Bàn chăm khách</h1><span class="me" id="me"></span><button class="out-btn" id="thoat" type="button">Thoát</button></div>
   <div class="meta" id="meta">đang tải…</div>
+  <div class="nav"><a href="/cham-khach/tong-ket">📊 Tổng kết</a><a href="/cham-khach/luu">📅 Chăm lại &amp; hội thoại</a></div>
   <div class="filters" id="filters"></div>
 </header>
 <main id="list"><div class="empty">Đang tải…</div></main>
@@ -157,6 +162,11 @@ function render(){
     <div class="blk"><span class="lbl">Ảnh sẽ gửi kèm</span>${(c.images||[]).length?strip(c.images):'<span class="noimg">Chưa có ảnh kèm</span>'}</div>
     <div class="blk"><span class="lbl">Câu soạn (sửa được ngay)</span><textarea data-id="${id}" ${lk?'disabled':''}>${esc(DRAFT[c.id]??c.draft)}</textarea></div>
     <span class="tag">Thẻ sau: ${esc(c.tag_after||'—')}</span>
+    <details class="fu"><summary>📅 Kết quả &amp; hẹn chăm lại</summary><div class="g">
+      <select class="fkq"><option value="">Kết quả cuộc chat…</option><option value="can_nhac">Đang cân nhắc</option><option value="chot">Đã chốt</option><option value="het_hang">Hết size / hết hàng</option><option value="che_gia">Chê giá</option><option value="khong_tra_loi">Không trả lời</option><option value="khac">Khác</option></select>
+      <select class="fhen"><option value="">Hẹn chăm lại…</option><option value="1">Ngày mai</option><option value="3">Sau 3 ngày</option><option value="7">Sau 7 ngày</option><option value="14">Sau 14 ngày</option><option value="30">Sau 30 ngày</option></select>
+      <input class="fgc" placeholder="Ghi chú chăm lại (vd: chờ lương về, hỏi lại size 150)">
+      <button type="button" class="btn" data-fu="${id}">Lưu lịch chăm lại</button></div></details>
     ${lk?statusHtml(c):`${ch?'<span class="warn">Sản phẩm / ghi chú đã đổi — bấm "Soạn lại câu" trước khi gửi</span>':''}
     <div class="acts"><button type="button" class="btn skip" data-a="skip" data-id="${id}">⏭ Để người làm</button>
       <button type="button" class="btn send" data-a="send" data-id="${id}" ${ch?'disabled':''}>✅ Gửi</button></div>`}
@@ -166,6 +176,7 @@ const card=id=>DATA.cards.find(x=>x.id===id);
 document.addEventListener('click',e=>{
   const f=e.target.closest('#filters button');if(f){FILTER=f.dataset.c;render();window.scrollTo({top:0});return}
   const b=e.target.closest('button[data-a]');if(b){decide(b.dataset.id,b.dataset.a,b);return}
+  const fb=e.target.closest('button[data-fu]');if(fb){luuChamLai(fb);return}
   const x=e.target.closest('button.x');if(x){setProd(x.dataset.id,x.dataset.ma,false);return}
   const cb=e.target.closest('button.cb');if(cb){const c=card(cb.dataset.id),k=c&&combosOf(c).find(v=>v.id===cb.dataset.cb);if(!k)return;
     const asked=new Set(prodsOf(c).map(p=>p.ma));UPS[c.id]=[...new Set(k.items.filter(m=>!asked.has(m)))];
@@ -198,6 +209,12 @@ async function decide(id,action,btn){const c=card(id);if(!c||BUSY)return;
     else{c.decided=true;c.skipped=action==='skip'}
     delete DRAFT[id];toast(action==='redraft'?'Đã gửi yêu cầu soạn lại':action==='skip'?'Đã để người làm':'Đã duyệt, Ngọc Anh sẽ gửi');render()}
   catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{BUSY=false;btn.disabled=false}}
+async function luuChamLai(btn){const g=btn.closest('.g'),kq=g.querySelector('.fkq').value,hen=g.querySelector('.fhen').value,gc=g.querySelector('.fgc').value.trim();
+  if(!kq&&!hen&&!gc){toast('Chọn kết quả hoặc ngày hẹn trước');return}
+  const body={action:'followup',card_id:btn.dataset.fu};if(kq)body.ket_qua=kq;if(gc)body.ghi_chu=gc;
+  if(hen){const d=new Date();d.setDate(d.getDate()+ +hen);body.hen=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+  btn.disabled=true;try{const r=await api('/api/cham-khach',{method:'POST',body:JSON.stringify(body)});toast(r.ok?'Đã lưu lịch chăm lại':(r.j.error||'Chưa lưu được'));if(r.ok)btn.closest('details').open=false}
+  catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{btn.disabled=false}}
 async function load(force){if(!VE)return;
   const a=document.activeElement;if(!force&&a&&['TEXTAREA','SELECT','INPUT'].includes(a.tagName)&&a.type!=='checkbox')return;
   try{const r=await api('/api/cham-khach');if(!r.ok){$('#meta').textContent=r.j.error||'máy chủ lỗi';return}

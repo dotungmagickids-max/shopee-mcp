@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#1f4e46">
+<title>Tổng kết chăm khách — Magickids</title>
+<style>
+:root{--brand:#1f4e46;--line:#e3dfd6;--mute:#777;--green:#1f7a4d;--amber:#b7791f;--red:#c0392b;--bar:#2f7d6d}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,"Segoe UI",Arial,sans-serif;background:#f3f1ea;color:#222}
+header{background:var(--brand);color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0}header a{color:#fff;font-size:14px}
+.seg{margin-left:auto;display:flex;gap:6px}.seg button{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:16px;padding:5px 12px;cursor:pointer;font-size:14px}
+.seg button.on{background:#fff;color:var(--brand)}
+main{max-width:1100px;margin:12px auto;padding:0 10px;display:grid;gap:12px}
+.note{font-size:13px;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.kpi .l{font-size:12.5px;color:var(--mute)}.kpi .v{font-size:26px;font-weight:700;line-height:1.2}.kpi .s{font-size:12.5px;color:#555}
+.kpi.warn .v{color:var(--red)}
+.box{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);overflow-x:auto}
+.box h2{font-size:15px;margin:0 0 8px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{font-size:12px;color:var(--mute);font-weight:600}
+.barcell{min-width:120px;text-align:left}.bar{display:inline-block;height:10px;background:var(--bar);border-radius:3px;vertical-align:middle;margin-right:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.empty{color:var(--mute);padding:14px;text-align:center}
+@media (max-width:640px){.two{grid-template-columns:1fr}.kpi .v{font-size:22px}header h1{font-size:16px}.seg{margin-left:0;flex:1 1 100%}.seg button{padding:7px 14px}}
+</style></head><body>
+<header><h1>Tổng kết chăm khách</h1><a href="/cham-khach">← Bàn chăm khách</a><a href="/cham-khach/luu">📅 Chăm lại &amp; hội thoại</a><label style="font-size:13px"><input type="checkbox" id="mau"> Tính cả thẻ mẫu</label>
+<div class="seg" id="seg"></div></header>
+<main>
+  <div class="note" id="note">đang tải…</div>
+  <div class="kpis" id="now"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="box"><h2>Theo ngày</h2><div id="ngay"></div></div>
+  <div class="two">
+    <div class="box"><h2>Theo kênh</h2><div id="kenh"></div></div>
+    <div class="box"><h2>Theo người duyệt</h2><div id="nguoi"></div></div>
+  </div>
+  <div class="box"><h2>Sản phẩm khách hỏi nhiều</h2><div id="sp"></div></div>
+  <div class="note">Cách tính: mỗi khách = 1 thẻ đã có người bấm. "Gửi nguyên câu" = bấm Gửi mà không sửa chữ và không bắt soạn lại. "Chờ" = số phút từ lúc khách nhắn tới lúc người duyệt bấm Gửi. "Chốt" và "doanh thu" lấy từ đơn nháp trên thẻ, chưa đối chiếu đơn thật trên Pancake POS. Thẻ gửi theo lối "N duyệt" trong phòng chat không qua trang này nên không được đếm.</div>
+</main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const VE=localStorage.getItem('ck_ve')||'';if(!VE)location.replace('/cham-khach');
+async function api(path,opt){const r=await fetch(path,{cache:'no-store',...opt,headers:{'Content-Type':'application/json','x-mk-key':VE,...(opt&&opt.headers)}});
+  if(r.status===401){localStorage.removeItem('ck_ve');location.replace('/cham-khach');throw new Error('401')}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'lỗi máy chủ');return j}
+const url=u=>/^https:\/\//i.test(u||'')?esc(u):'';
+
+let DAYS=7,MAU=new URLSearchParams(location.search).get('mau')==='1'||localStorage.getItem('ck_mau')==='1';
+const pct=(a,b)=>b?Math.round(a*100/b)+'%':'—',k=v=>v?v.toLocaleString('vi-VN')+'K':'0',mn=v=>v==null?'—':v+'p';
+function kpi(l,v,s,warn){return `<div class="kpi ${warn?'warn':''}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s||''}</div></div>`}
+function table(rows,first){if(!rows.length)return '<div class="empty">Chưa có số.</div>';const mx=Math.max(1,...rows.map(r=>r.khach));
+  return `<table><tr><th>${first}</th><th class="barcell">Khách</th><th>Đã gửi</th><th>Nguyên câu</th><th>Người làm</th><th>Soạn lại</th><th>Chờ TB</th><th>Chốt</th><th>Doanh thu</th></tr>`+
+  rows.map(r=>`<tr><td>${esc(r.ngay?r.ngay.slice(8)+'/'+r.ngay.slice(5,7):r.ten)}</td><td class="barcell"><span class="bar" style="width:${Math.round(r.khach*80/mx)}px"></span>${r.khach}</td><td>${r.gui}</td><td>${pct(r.gui_nguyen,r.gui)}</td><td>${r.nguoi_lam}</td><td>${r.soan_lai}</td><td>${mn(r.cho_tb)}</td><td>${r.chot}</td><td>${k(r.doanh_thu)}</td></tr>`).join('')+'</table>'}
+async function load(){
+  $('#seg').innerHTML=[[1,'Hôm nay'],[7,'7 ngày'],[30,'30 ngày']].map(x=>`<button class="${x[0]===DAYS?'on':''}" data-d="${x[0]}">${x[1]}</button>`).join('');
+  document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{DAYS=+b.dataset.d;load()});
+  let d;try{d=await api(`/api/cham-khach?phan=tong_ket&days=${DAYS}&mau=${MAU?1:0}`)}catch(e){if(e.message!=='401')$('#note').textContent=e.message||'mất kết nối máy chủ';return}
+  const t=d.tong,b=d.ban;
+  $('#note').textContent=`Số tính lúc ${new Date(d.tinh_luc).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})} · từ ${d.tu.slice(8)}/${d.tu.slice(5,7)} đến ${d.den.slice(8)}/${d.den.slice(5,7)}`+(MAU?' · ĐANG TÍNH CẢ THẺ MẪU (số liệu mẫu, không phải khách thật)':'');
+  $('#now').innerHTML=kpi('Đang chờ trên bàn',b.dang_cho,'khách chưa có người duyệt')+kpi('Chờ quá 15 phút',b.cho_tren_15p,'lâu nhất '+mn(b.cho_lau_nhat),b.cho_tren_15p>0)+kpi('Đến hạn chăm lại',d.cham_lai.den_han,`${d.cham_lai.sap_toi} khách hẹn sắp tới · <a href="/cham-khach/luu">mở lịch</a>`,d.cham_lai.den_han>0);
+  $('#kpis').innerHTML=kpi('Khách đã xử lý',t.khach,`${t.gui} đã gửi · ${t.nguoi_lam} để người làm`)
+    +kpi('Gửi nguyên câu em soạn',pct(t.gui_nguyen,t.gui),`${t.gui_nguyen}/${t.gui} câu không phải sửa`)
+    +kpi('Lần bắt soạn lại',t.soan_lai,`${d.sai_sp} khách em nhận sai sản phẩm`)
+    +kpi('Chờ trung bình',mn(t.cho_tb),'trung vị '+mn(t.cho_trung_vi))
+    +kpi('Khách chốt',t.chot,'tỷ lệ '+pct(t.chot,t.khach))
+    +kpi('Doanh thu đơn nháp',k(t.doanh_thu),'chưa đối chiếu POS');
+  $('#ngay').innerHTML=table(d.ngay.slice().reverse(),'Ngày');
+  $('#kenh').innerHTML=table(d.kenh,'Kênh');$('#nguoi').innerHTML=table(d.nguoi,'Người duyệt');
+  const mx=Math.max(1,...d.san_pham.map(x=>x[1]));
+  $('#sp').innerHTML=d.san_pham.length?'<table>'+d.san_pham.map(x=>`<tr><td>${esc(x[0])}</td><td class="barcell"><span class="bar" style="width:${Math.round(x[1]*220/mx)}px"></span>${x[1]} khách</td></tr>`).join('')+'</table>':'<div class="empty">Chưa có số.</div>';
+}
+$('#mau').checked=MAU;$('#mau').onchange=e=>{MAU=e.target.checked;localStorage.setItem('ck_mau',MAU?'1':'0');load()};
+load();setInterval(()=>{if(!document.hidden)load()},60000);
+</script></body></html>

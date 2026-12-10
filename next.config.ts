@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
       { source: "/mau", destination: "/mau/index.html" },
       // Bàn chăm khách: AI soạn câu, người duyệt bấm Gửi / Soạn lại (đăng nhập tài khoản app "cskh").
       { source: "/cham-khach", destination: "/cham-khach/index.html" },
+      { source: "/cham-khach/tong-ket", destination: "/cham-khach/tong-ket.html" },
+      { source: "/cham-khach/luu", destination: "/cham-khach/luu.html" },
       { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata" },
       { source: "/.well-known/oauth-authorization-server/:path*", destination: "/api/oauth/metadata" },
       { source: "/.well-known/openid-configuration", destination: "/api/oauth/metadata" },

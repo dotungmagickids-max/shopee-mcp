@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#1f4e46">
+<title>Chăm lại & hội thoại — Magickids</title>
+<style>
+:root{--brand:#1f4e46;--line:#e3dfd6;--mute:#777;--green:#1f7a4d;--amber:#b7791f;--red:#c0392b}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,"Segoe UI",Arial,sans-serif;background:#f3f1ea;color:#222}
+header{background:var(--brand);color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0}header a{color:#fff;font-size:14px;white-space:nowrap}
+.who{margin-left:auto;font-size:13px}.who input{width:110px;padding:5px 7px;border-radius:6px;border:0}
+.tabs{display:flex;gap:6px;flex:1 1 100%}.tabs button{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:16px;padding:6px 14px;cursor:pointer;font-size:14px}
+.tabs button.on{background:#fff;color:var(--brand)}
+main{max-width:900px;margin:12px auto;padding:0 10px;display:grid;gap:10px}
+#q{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:#fff}
+.grp{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin-top:6px}
+.c{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);border-left:5px solid var(--green);display:grid;gap:6px}
+.c.due{border-left-color:var(--red)}.c.soon{border-left-color:var(--amber)}.c.done{opacity:.55;border-left-color:#bbb}
+.r1{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.nm{font-weight:700;font-size:16px}.chan{font-size:12px;background:#eef2f0;border-radius:9px;padding:1px 8px}
+.when{margin-left:auto;font-size:13px;font-weight:700}.due .when{color:var(--red)}.soon .when{color:var(--amber)}
+.kq{font-size:12px;border-radius:9px;padding:1px 8px;background:#efe6fb;color:#5b3a94}.kq.chot{background:#dff3e6;color:var(--green)}
+.sm{font-size:13.5px;color:#444}.gc{font-size:14px;background:#fff8e1;border-radius:8px;padding:5px 9px}
+.th{display:none;gap:5px;background:#eee9e1;border-radius:10px;padding:8px}.c.open .th{display:grid}
+.bb{max-width:82%;background:#fff;border-radius:12px;padding:6px 10px;font-size:14px;justify-self:start;white-space:pre-line}.bb.me{justify-self:end;background:#d9f2c8}
+.bb img{width:76px;height:76px;object-fit:cover;border-radius:8px;margin:0 4px 4px 0;vertical-align:top}
+.acts{display:flex;gap:6px;flex-wrap:wrap}.btn{border:0;border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer;background:#e7e3da}
+.btn.ok{background:var(--green);color:#fff}.empty{color:var(--mute);padding:24px;text-align:center}
+.note{font-size:13px;color:var(--mute)}
+.loai{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}.loai button{flex:none;border:1px solid var(--line);background:#fff;border-radius:16px;padding:7px 12px;font-size:14px;min-height:36px;cursor:pointer}.loai button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.kq.lo{background:#e3eef8;color:#1d5fa8}
+@media (max-width:640px){.btn{min-height:44px;flex:1}.who{margin-left:0}.who input{font-size:16px}.tabs button{padding:8px 14px}}
+</style></head><body>
+<header><h1>Chăm lại &amp; hội thoại</h1><a href="/cham-khach">← Bàn chăm khách</a><a href="/cham-khach/tong-ket">📊 Tổng kết</a>
+<span class="who" id="me"></span>
+<div class="tabs" id="tabs"></div></header>
+<main><input id="q" type="search" placeholder="🔍 Tìm khách, mã hàng, nội dung, ghi chú…" autocomplete="off"><div id="out"><div class="empty">Đang tải…</div></div>
+<div class="note">Lịch chăm lại là các tin nhắc lại theo quy trình anh đặt: khi khách nhận hàng, khi khách lâu không phản hồi, và các loại chăm thêm sau. Đánh dấu "Đã chăm xong" hay dời lịch ở đây chỉ đổi lịch, không gửi gì cho khách.</div></main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const VE=localStorage.getItem('ck_ve')||'';if(!VE)location.replace('/cham-khach');
+async function api(path,opt){const r=await fetch(path,{cache:'no-store',...opt,headers:{'Content-Type':'application/json','x-mk-key':VE,...(opt&&opt.headers)}});
+  if(r.status===401){localStorage.removeItem('ck_ve');location.replace('/cham-khach');throw new Error('401')}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'lỗi máy chủ');return j}
+const url=u=>/^https:\/\//i.test(u||'')?esc(u):'';
+
+const KQ={can_nhac:'Đang cân nhắc',chot:'Đã chốt',het_hang:'Hết size / hết hàng',che_gia:'Chê giá',khong_tra_loi:'Không trả lời',khac:'Khác'};
+const ACT={send:'Gửi nguyên câu',edit_send:'Sửa rồi gửi',skip:'Để người làm'};
+let TAB=location.hash==='#hoi-thoai'?'hist':'fu',FU=[],HIST=[],Q='',OPEN={},LOAI='',TEN_LOAI={};
+$('#me').textContent=localStorage.getItem('ck_ten')||'';
+const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d');
+const dm=d=>d?d.slice(8,10)+'/'+d.slice(5,7):'';
+const gio=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
+const match=t=>{const q=norm(Q).trim();return !q||q.split(/\s+/).every(w=>norm(t).includes(w))};
+function thread(k){return `<div class="th">${(k.thread||[]).map(t=>`<div class="bb ${t.who==='shop'?'me':''}">${(t.imgs||[]).map(u=>url(u)?`<img src="${url(u)}" loading="lazy" alt="">`:'').join('')}${esc(t.text||'')}</div>`).join('')||'<span class="sm">Thẻ này không kèm hội thoại.</span>'}</div>`}
+function render(){
+  const nDue=FU.filter(f=>f.trang_thai!=='xong'&&f.con_ngay!==null&&f.con_ngay<=0).length;
+  $('#tabs').innerHTML=`<button class="${TAB==='fu'?'on':''}" data-t="fu">📅 Lịch chăm lại${nDue?' ('+nDue+' đến hạn)':''}</button><button class="${TAB==='hist'?'on':''}" data-t="hist">💬 Hội thoại đã lưu (${HIST.length})</button>`;
+  document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{TAB=b.dataset.t;render()});
+  let h='';
+  if(TAB==='fu'){
+    const ds=[...new Set(FU.map(f=>f.loai||'hen_tay'))];if(LOAI&&!ds.includes(LOAI))LOAI='';
+    h+=`<div class="loai"><button class="${LOAI===''?'on':''}" data-l="">Tất cả (${FU.length})</button>${ds.map(l=>`<button class="${LOAI===l?'on':''}" data-l="${esc(l)}">${esc(TEN_LOAI[l]||l)} (${FU.filter(f=>(f.loai||'hen_tay')===l).length})</button>`).join('')}</div>`;
+    const rows=FU.filter(f=>(!LOAI||(f.loai||'hen_tay')===LOAI)&&match([f.khach?.customer,f.khach?.channel,(f.khach?.products||[]).join(' '),f.ghi_chu,KQ[f.ket_qua],f.loai_ten].join(' ')));
+    const g=[['Đến hạn / quá hạn',f=>f.trang_thai!=='xong'&&f.con_ngay!==null&&f.con_ngay<=0,'due'],['Sắp tới',f=>f.trang_thai!=='xong'&&f.con_ngay>0,'soon'],['Chưa hẹn ngày',f=>f.trang_thai!=='xong'&&f.con_ngay===null,''],['Đã chăm xong',f=>f.trang_thai==='xong','done']];
+    for(const [ten,fn,cls] of g){const rs=rows.filter(fn);if(!rs.length)continue;h+=`<div class="grp">${ten} (${rs.length})</div>`+rs.map(f=>{const k=f.khach||{};return `<div class="c ${cls} ${OPEN[f.card_id+'|'+f.loai]?'open':''}">
+      <div class="r1"><span class="nm">${esc(k.customer||f.card_id)}</span><span class="chan">${esc(k.channel||'')}</span><span class="kq lo">${esc(f.loai_ten||f.loai||'')}</span>${f.ket_qua?`<span class="kq ${f.ket_qua}">${esc(KQ[f.ket_qua])}</span>`:''}
+        <span class="when">${f.con_ngay===null?'':f.con_ngay<0?'quá '+(-f.con_ngay)+' ngày':f.con_ngay===0?'hôm nay':'còn '+f.con_ngay+' ngày'}${f.hen?' · '+dm(f.hen):''}</span></div>
+      <div class="sm">${esc((k.products||[]).join(', '))}${k.profile?' · '+esc(k.profile):''}</div>
+      ${f.ghi_chu?`<div class="gc">📝 ${esc(f.ghi_chu)}</div>`:''}
+      <div class="sm">Ghi bởi ${esc(f.by||'—')} · ${esc(gio(f.at))}</div>${thread(k)}
+      <div class="acts"><button class="btn" data-o="${esc(f.card_id+'|'+f.loai)}">${OPEN[f.card_id+'|'+f.loai]?'Ẩn hội thoại':'Xem hội thoại'}</button>
+      ${f.trang_thai==='xong'?`<button class="btn" data-id="${esc(f.card_id)}" data-l="${esc(f.loai||'hen_tay')}" data-a="mo">Mở lại</button>`:`<button class="btn" data-id="${esc(f.card_id)}" data-l="${esc(f.loai||'hen_tay')}" data-a="3">Dời 3 ngày</button><button class="btn" data-id="${esc(f.card_id)}" data-l="${esc(f.loai||'hen_tay')}" data-a="7">Dời 7 ngày</button><button class="btn ok" data-id="${esc(f.card_id)}" data-l="${esc(f.loai||'hen_tay')}" data-a="xong">✓ Đã chăm xong</button>`}</div></div>`}).join('')}
+    if(!rows.length)h+=`<div class="empty">${Q||LOAI?'Không tìm thấy.':'Chưa có lịch chăm lại nào. Lịch do quy trình chăm khách ghi vào (khách nhận hàng, khách lâu không phản hồi…) hoặc người trực hẹn ở ô "Kết quả & hẹn chăm lại" trên thẻ khách.'}</div>`;
+  }else{
+    const rows=HIST.filter(r=>match([r.khach?.customer,r.khach?.channel,(r.khach?.products||[]).join(' '),r.khach?.ask,r.da_gui,(r.khach?.thread||[]).map(t=>t.text).join(' '),r.by].join(' ')));
+    h=rows.map((r,i)=>{const k=r.khach||{},key='h'+r.card_id+r.at;return `<div class="c ${OPEN[key]?'open':''}">
+      <div class="r1"><span class="nm">${esc(k.customer||r.card_id)}</span><span class="chan">${esc(k.channel||'')}</span><span class="kq">${esc(ACT[r.action]||r.action)}</span>${r.followup?.ket_qua?`<span class="kq ${r.followup.ket_qua}">${esc(KQ[r.followup.ket_qua])}</span>`:''}${k.order?`<span class="kq chot">🧾 ${esc(k.order.tong)}K</span>`:''}<span class="when">${esc(gio(r.at))}</span></div>
+      <div class="sm"><b>Khách hỏi:</b> ${esc(k.ask||'')} · ${esc((k.products||[]).join(', '))}</div>
+      ${r.da_gui?`<div class="sm"><b>Đã duyệt gửi (${esc(r.by||'—')}):</b> ${esc(r.da_gui)}</div>`:''}
+      ${r.action==='edit_send'&&r.cau_goc?`<div class="sm" style="color:#999"><b>Câu gốc em soạn:</b> ${esc(r.cau_goc)}</div>`:''}${thread(k)}
+      <div class="acts"><button class="btn" data-o="${esc(key)}">${OPEN[key]?'Ẩn hội thoại':'Xem hội thoại'}</button></div></div>`}).join('')
+      ||`<div class="empty">${Q?'Không tìm thấy.':'Chưa có hội thoại nào được lưu. Thẻ được lưu khi có người bấm Gửi hoặc Để người làm.'}</div>`;
+  }
+  $('#out').innerHTML=h;
+  document.querySelectorAll('.loai button').forEach(b=>b.onclick=()=>{LOAI=b.dataset.l;render()});
+  document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{OPEN[b.dataset.o]=!OPEN[b.dataset.o];render()});
+  document.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{
+    const a=b.dataset.a,body={action:'followup',card_id:b.dataset.id,loai:b.dataset.l};
+    if(a==='xong')body.trang_thai='xong';else if(a==='mo')body.trang_thai='cho';else{const d=new Date();d.setDate(d.getDate()+ +a);body.hen=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+    b.disabled=true;try{await api('/api/cham-khach',{method:'POST',body:JSON.stringify(body)})}catch(e){if(e.message!=='401')alert(e.message||'Lỗi lưu, thử lại');b.disabled=false;return}load()});
+}
+async function load(){try{const d=await api('/api/cham-khach?phan=luu');FU=d.lich||[];HIST=d.hoi_thoai||[];TEN_LOAI=d.loai_cham||{}}catch(e){if(e.message!=='401')$('#out').innerHTML='<div class="empty">'+esc(e.message||'mất kết nối máy chủ')+'</div>';return}render()}
+$('#q').oninput=e=>{Q=e.target.value;render()};load();setInterval(()=>{if(document.activeElement.tagName!=='INPUT'&&!document.hidden)load()},60000);
+</script></body></html>
