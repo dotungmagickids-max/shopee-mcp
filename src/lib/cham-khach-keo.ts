@@ -17,7 +17,7 @@ const TOI_DA_MOI_PAGE = 12;
 export const GIAN_CACH_MS = 12_000;
 const SO_TIN = 12;
 /** Tăng số này khi đổi cách đọc tin (vd thêm thẻ quảng cáo): máy chủ đọc lại một lượt các hội thoại đang có thẻ. */
-export const PHIEN_BAN_DOC = 2;
+export const PHIEN_BAN_DOC = 3;
 
 async function lay(duong: string, thamSo: Record<string, string>, nhan: string): Promise<any> {
   const res = await fetch(`${BASE}${duong}?${new URLSearchParams(thamSo)}`, { method: "GET", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
@@ -259,6 +259,15 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
   return out;
 }
 
+/**
+ * Mã sản phẩm của một quảng cáo. Ưu tiên mã ở đầu TÊN quảng cáo (quy ước đặt tên QD26036-P01-A01): đó là mẫu quảng cáo đang chạy.
+ * Cột product_code của fb_ad_daily là mã BÁN NHIỀU NHẤT qua quảng cáo (khách bấm quảng cáo quần nhưng mua áo thì ra mã áo),
+ * nên chỉ dùng khi tên quảng cáo không có mã.
+ */
+export function maCuaQuangCao(ten: string, maBanNhieu: string): string {
+  return /^[A-Z]{2,4}\d{5}(?![0-9])/.exec(ten.trim().toUpperCase())?.[0] ?? maBanNhieu;
+}
+
 /** Tên quảng cáo và mã sản phẩm theo mã quảng cáo, từ bảng số quảng cáo Facebook (fb_ad_daily). Lỗi thì trả rỗng. */
 async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
   const out = new Map<string, TenQc>();
@@ -268,12 +277,10 @@ async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
   if (error) return out;
   for (const r of data ?? []) {
     const cu = out.get(r.ad_id);
-    // Dòng mới nhất cho tên; mã sản phẩm lấy dòng mới nhất CÓ mã (ngày chưa có đơn thì cột mã trống).
     if (!cu) out.set(r.ad_id, { ten: String(r.ad_name ?? ""), ma: String(r.product_code ?? "") });
     else if (!cu.ma && r.product_code) cu.ma = String(r.product_code);
   }
-  // Tên quảng cáo dạng QD26036-P01-A01: mã sản phẩm là phần đầu, dùng khi bảng chưa có mã.
-  for (const v of out.values()) if (!v.ma) v.ma = /^[A-Z]{2,4}\d{5}/.exec(v.ten.toUpperCase())?.[0] ?? "";
+  for (const v of out.values()) v.ma = maCuaQuangCao(v.ten, v.ma);
   return out;
 }
 
