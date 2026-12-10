@@ -9,7 +9,7 @@
  *   tối thiểu 100k), giữ tới 0h; chiến dịch khác chỉ được nối tối đa 20%.
  */
 import { allRows, db } from "../supabase";
-import { isSaleDay, saleTier, type ShopSettings } from "./settings";
+import { isSaleDay, saleTier, weakTestCampaigns, type ShopSettings } from "./settings";
 import { ruleTarget, type Econ } from "./profit";
 import { addDays, vnDate, weekdayOfDate } from "./time";
 
@@ -421,7 +421,7 @@ export async function weakReport(s: ShopSettings, today = vnDate()) {
     so_chien_dich_theo_nhom: dem,
     thieu_so_kinh_te: chien_dich.filter((c) => (c.ly_do ?? "").startsWith("thiếu hòa vốn")).map((c) => c.campaign_id),
     chien_dich,
-    thu_mot_chien_dich: s.params.weak_lock_campaign || null,
+    chien_dich_chay_thu: [...weakTestCampaigns(s.params)],
     hom_nay: DAY_TYPE_VI[dayType(s, today)],
     ap_luat_hom_nay: APPLY_TYPES.includes(dayType(s, today)),
     gio_yeu: lines,

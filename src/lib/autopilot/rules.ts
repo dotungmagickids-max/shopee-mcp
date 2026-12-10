@@ -4,7 +4,7 @@ import { ruleTarget, type Econ } from "./profit";
 import { floorBlock, mixBoost, scaleStyle, scaleTargetFor, type ProductClass } from "./classes";
 import { esc, sendAlertOnce } from "./telegram";
 import { shopName } from "./config";
-import { automationBlocked, editsLimit, isPeakDay, loadSettings, SALE_TIER_VI, saleTier, type ShopSettings } from "./settings";
+import { automationBlocked, editsLimit, isPeakDay, loadSettings, SALE_TIER_VI, saleTier, weakTestCampaigns, type ShopSettings } from "./settings";
 import { vnd } from "./telegram";
 import { addDays, vnDate, vnDayStartUnix, vnHour } from "./time";
 import { DAY_TYPE_VI, GROUP_VI, hoursLabel, weakNow } from "./weak-hours";
@@ -277,6 +277,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
 
   // Luật giờ yếu (anh chốt 11/12/2026): null khi tắt, ngày trước sale / sale / trước lễ, hoặc chưa có bảng.
   const weak = await weakNow(s, today, hour);
+  const weakTest = weakTestCampaigns(p);
   // Chiến dịch đã khóa cứng hôm nay: giữ tới 0h, không nới ở giờ tốt xen giữa các giờ yếu.
   const weakLocked = new Set<number>();
   // Số lần đã nối trong giờ yếu hôm nay của từng chiến dịch (tối đa weak_scale_max_times, anh chốt "Tối đa 2 lần").
@@ -315,7 +316,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
     const startBudget = startBudgetFor(s, normalDaily);
 
     // Giờ yếu với chiến dịch này (đang thử trên 1 chiến dịch thì chỉ chiến dịch đó).
-    const weakHere = !!weak?.weak && (!p.weak_lock_campaign || p.weak_lock_campaign === c.campaign_id);
+    const weakHere = !!weak?.weak && (!weakTest.size || weakTest.has(c.campaign_id));
 
     // Đang bị siết: chỉ xét nới lại khi sang khung giờ tốt kế tiếp (mỗi ngày nới 1 lần). Không nới trong giờ yếu.
     if (c.throttled_at) {

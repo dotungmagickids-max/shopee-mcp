@@ -975,6 +975,19 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.equal(tables.autopilot_actions.filter((a) => a.source === "rule:weak_lock").length, 0);
   });
 
+  it("chạy thử nhiều chiến dịch: chiến dịch trong danh sách áp luật, ngoài danh sách chạy như cũ", async (t) => {
+    process.env.AUTOPILOT_DRY_RUN = "false";
+    if (!weakSetup({ weak_lock_campaign: 999, weak_lock_campaign_3: 2 })) return t.skip("hôm nay là ngày sale");
+    assert.deepEqual([...settingsMod.weakTestCampaigns({ ...settingsMod.DEFAULT_RULE_PARAMS, weak_lock_campaign: 999, weak_lock_campaign_3: 2 })], [999, 2]);
+    tables.autopilot_weak_hours[0].data.groups = { "1": G("lo"), "2": G("lo") };
+    seedCampaign({ campaign_budget: 400_000, econ: { breakeven: 5, target: 8 } });
+    seedCampaign({ campaign_id: 2, campaign_budget: 400_000, econ: { breakeven: 5, target: 8 } });
+    seedHour(0, { clicks: 20, expense: 150_000, broad_gmv: 900_000 });
+    tables.ads_campaign_hourly.push({ shop_id: 111, campaign_id: 2, date: time.vnDate(), hour: 0, impression: 100, clicks: 20, expense: 150_000, broad_gmv: 900_000 });
+    await rules.evaluateIntraday(111);
+    assert.deepEqual(tables.autopilot_actions.filter((a) => a.source === "rule:weak_lock").map((a) => Number(a.campaign_id)), [2]);
+  });
+
   it("chạy thử 1 chiến dịch: chiến dịch khác không bị khóa", async (t) => {
     if (!weakSetup({ weak_lock_campaign: 999 })) return t.skip("hôm nay là ngày sale");
     seedCampaign({ campaign_budget: 400_000, econ: { breakeven: 5, target: 8 } });
