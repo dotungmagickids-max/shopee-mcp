@@ -236,7 +236,10 @@ export function increaseLimit(s: ShopSettings, date = vnDate(), fast = false): n
 
 /** Việc tăng ngân sách được tự chạy không chờ duyệt (tăng theo luật, nới lại sau siết). */
 export function autoRunnable(s: ShopSettings, source: string, action: string, before: any, after: any): boolean {
-  if (!s.params.auto_scale_up || action !== "change_budget") return false;
+  if (action !== "change_budget") return false;
+  // Hạ về trần anh chốt cho từng chiến dịch: anh duyệt cho tự chạy (05/12/2026), chỉ chiều giảm.
+  if (source === "rule:tran_camp") return Number(after?.budget ?? 0) > 0 && Number(after?.budget ?? 0) < Number(before?.budget ?? 0);
+  if (!s.params.auto_scale_up) return false;
   if (source !== "rule:scale_up" && source !== "rule:restore") return false;
   const b = Number(before?.budget ?? 0);
   return b > 0 && Number(after?.budget ?? 0) > b;

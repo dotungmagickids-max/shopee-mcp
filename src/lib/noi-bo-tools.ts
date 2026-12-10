@@ -197,6 +197,38 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
       return d.collectCoverage(48);
     })
   );
+
+  // Trần ngân sách riêng từng chiến dịch Shopee (anh duyệt 05/12/2026): phòng AI ghi mức anh chốt.
+  // Chỉ ghi phần mềm mình; việc hạ ngân sách trên Shopee do Autopilot tự làm ở lần quét sau (anh đã cho tự chạy).
+  if (_ctx.access === "read_write") {
+    server.registerTool(
+      "mk_shopee_tran_camp",
+      {
+        title: "Magickids: đặt trần ngân sách cho một chiến dịch Shopee (Autopilot)",
+        description:
+          "Ghi trần ngân sách/ngày ANH ĐÃ CHỐT cho một chiến dịch quảng cáo Shopee. Autopilot không tăng quá trần; " +
+          "lần quét sau (≤ 1 giờ) thấy ngân sách trên Shopee vượt trần (Shopee 'Đẩy nhanh' tự tăng, người sửa tay…) thì tự hạ về trần và ghi nhật ký. " +
+          "tran = null để bỏ trần. Chỉ gọi khi anh đã chốt mức (ghi_chu nêu nguồn: 'anh chốt 12:08 05/12 trong phòng X'). " +
+          "Xem trần hiện tại: mk_shopee_autopilot phan=chien_dich (trường budgetMax).",
+        inputSchema: {
+          shop_id: z.coerce.number().int().describe("Shop Shopee, vd Magickids 92907330"),
+          campaign_id: z.coerce.number().int().describe("Mã chiến dịch quảng cáo"),
+          tran: z.coerce.number().int().min(10_000).max(100_000_000).nullable().describe("Trần đồng/ngày; null = bỏ trần"),
+          ghi_chu: z.string().trim().min(3).max(200).describe("Nguồn quyết định của anh"),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      safe(async ({ shop_id, campaign_id, tran, ghi_chu }: { shop_id: number; campaign_id: number; tran: number | null; ghi_chu: string }) => {
+        const { datTran } = await import("./autopilot/tran-camp");
+        const r = await datTran(shop_id, campaign_id, tran, ghi_chu, _ctx.label || "may-ai");
+        return {
+          ...r,
+          se_ha_ve_tran: r.tran_moi != null && r.ngan_sach_hien_tai > r.tran_moi,
+          luu_y: "ngan_sach_hien_tai là bản sao lần quét gần nhất (≤ 1 giờ); hạ trên Shopee do Autopilot làm ở lần quét sau.",
+        };
+      })
+    );
+  }
 }
 
 /** Magic Kids, Magickids.Official, Magickids Store. */

@@ -31,6 +31,12 @@ function Edit({ shopId, r }: { shopId: number; r: CampaignRow }) {
           <input name="value" inputMode="numeric" placeholder="Ngân sách đ" style={input} required />{" "}
           <button type="submit" style={small}>Đặt NS</button>
         </form>
+        <form method="post" action="/api/admin/actions" title="Autopilot không tăng quá trần; Shopee/người khác đẩy vượt thì tự hạ về trần. Để trống = bỏ trần.">
+          {hidden("tran")}
+          <input type="hidden" name="ghi_chu" value="anh đặt trên dashboard" />
+          <input name="value" inputMode="numeric" placeholder={r.budgetMax ? `Trần (${vnd(r.budgetMax)})` : "Trần đ"} style={input} />{" "}
+          <button type="submit" style={small}>{r.budgetMax ? "Sửa trần" : "Đặt trần"}</button>
+        </form>
         {r.bidding_method === "auto" ? (
           <form method="post" action="/api/admin/actions">
             {hidden("edit")}
@@ -232,6 +238,7 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
                         <td className="l">
                           <span className={`tag ${TAG[r.verdict] ?? ""}`}>{r.verdict}</span> <span className="muted">{r.reason}</span>
                           {r.excluded ? <> <span className="tag">không tự động</span></> : null}
+                          {r.budgetMax ? <> <span className="tag">trần {vnd(r.budgetMax)}</span></> : null}
                           {r.toolPaused ? <> <span className="tag">tool dừng tới 0h</span></> : null}
                           {r.throttled ? <> <span className="tag giam">đang siết ngân sách</span></> : null}
                           {r.scaleBlock ? (

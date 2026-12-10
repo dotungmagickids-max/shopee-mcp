@@ -7,6 +7,8 @@ import { CLASSES, CLASS_VI, type ProductClass } from "@/lib/autopilot/classes";
 import { setProductClass } from "@/lib/autopilot/profit";
 import { computeLifecycle } from "@/lib/autopilot/lifecycle";
 import { db } from "@/lib/supabase";
+import { datTran } from "@/lib/autopilot/tran-camp";
+import { vnd } from "@/lib/autopilot/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +20,7 @@ export const maxDuration = 300;
  *   op=edit    shop_id, campaign_id, kind, value   sửa chiến dịch (change_budget | change_roas_target | pause | resume)
  *   op=exclude shop_id, campaign_id, excluded=1|0  loại / đưa lại chiến dịch vào tự động
  *   op=class   shop_id, campaign_id, class=chu_luc|thuong|xa_kho|moi|auto   chọn nhóm hàng
+ *   op=tran    shop_id, campaign_id, value (để trống = bỏ trần), ghi_chu   trần ngân sách riêng của chiến dịch
  */
 export async function POST(request: Request) {
   if (!adminFromRequest(request)) return new Response("unauthorized", { status: 401 });
@@ -85,6 +88,12 @@ export async function POST(request: Request) {
       const cls = (CLASSES as string[]).includes(v) ? (v as ProductClass) : null;
       const n = await setProductClass(shopId, campaignId, cls);
       msg = cls ? `Đã đặt nhóm ${CLASS_VI[cls]} cho sản phẩm của #${campaignId} (${n} chiến dịch)` : `#${campaignId}: trả về nhóm tự động`;
+    } else if (op === "tran") {
+      const raw = String(form.get("value") ?? "").replace(/[^\d]/g, "");
+      const r = await datTran(shopId, campaignId, raw ? Number(raw) : null, String(form.get("ghi_chu") ?? "anh đặt trên dashboard"), "dashboard");
+      msg = r.tran_moi
+        ? `#${campaignId}: trần ${vnd(r.tran_moi)}${r.ngan_sach_hien_tai > r.tran_moi ? ` (đang ${vnd(r.ngan_sach_hien_tai)}: lần quét tới tự hạ về trần)` : ""}`
+        : `#${campaignId}: đã bỏ trần riêng`;
     } else if (op === "exclude") {
       const excluded = form.get("excluded") === "1";
       await db().from("ads_campaigns").update({ autopilot_excluded: excluded }).eq("shop_id", shopId).eq("campaign_id", campaignId);

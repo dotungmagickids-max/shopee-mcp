@@ -111,6 +111,7 @@ export interface CampaignRow {
   toolPaused: boolean;
   throttled: boolean;
   scaleBlock: string | null; // chạm ngân sách mà tool không tăng: lý do
+  budgetMax: number | null; // trần riêng anh chốt (null = không có)
   today: { expense: number; gmv: number; orders: number; clicks: number };
   week: { expense: number; gmv: number; orders: number; clicks: number; roas: number };
   verdict: "tăng" | "giữ" | "giảm" | "tắt" | "chờ số liệu";
@@ -204,6 +205,7 @@ export async function campaignsWithRanking(shopId: number, noOrderClicks = 40): 
       toolPaused: !!c.tool_paused_at,
       throttled: !!c.throttled_at,
       scaleBlock: c.scale_block ?? null,
+      budgetMax: Number(c.budget_max ?? 0) > 0 ? Number(c.budget_max) : null,
       today: a.today,
       week: a.week,
       verdict,
