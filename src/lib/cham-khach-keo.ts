@@ -16,6 +16,8 @@ const TOI_DA_MOI_PAGE = 12;
 /** Hai lượt kéo cách nhau ít nhất ngần này mili giây (nhiều người mở trang cùng lúc vẫn chỉ kéo một lần). */
 export const GIAN_CACH_MS = 12_000;
 const SO_TIN = 12;
+/** Tăng số này khi đổi cách đọc tin (vd thêm thẻ quảng cáo): máy chủ đọc lại một lượt các hội thoại đang có thẻ. */
+export const PHIEN_BAN_DOC = 2;
 
 async function lay(duong: string, thamSo: Record<string, string>, nhan: string): Promise<any> {
   const res = await fetch(`${BASE}${duong}?${new URLSearchParams(thamSo)}`, { method: "GET", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
@@ -166,7 +168,7 @@ export function xuLyHoiThoai(
   const tinCuoiLuc = new Date(cuoi.luc).toISOString();
   const old = (cu?.du_lieu ?? {}) as Record<string, unknown>;
   const moLai = !!cu && cu.trang_thai !== "cho" && cu.trang_thai !== "soan_lai";
-  if (cu && !moLai && old.pk_tin_cuoi === tinCuoiLuc) return { viec: "bo_qua" };
+  if (cu && !moLai && old.pk_tin_cuoi === tinCuoiLuc && old.pk_v === PHIEN_BAN_DOC) return { viec: "bo_qua" };
   // Thẻ AI tự ghi trước đó (chưa qua máy chủ kéo) mà đã có câu soạn, ghi SAU tin khách cuối: coi như đã soạn cho tin này.
   const aiDaSoan = !moLai && !!cu && old.nguon_tin !== "pancake" && typeof old.draft === "string" && old.draft.trim() !== "" && Date.parse(cu.cap_nhat ?? "") >= cuoi.luc;
   const choSoan = !aiDaSoan && old.soan_cho !== tinCuoiLuc;
@@ -180,6 +182,7 @@ export function xuLyHoiThoai(
     nguon_tin: "pancake",
     customer_at,
     pk_tin_cuoi: tinCuoiLuc,
+    pk_v: PHIEN_BAN_DOC,
     ask: duoi.map((t) => t.text || "[ảnh]").join(" · ").slice(0, 600),
     customer_images: duoi.flatMap((t) => t.imgs).slice(0, 6),
     thread: ds.slice(-SO_TIN).map((t) => ({ who: t.who, text: t.text, imgs: t.imgs, luc: new Date(t.luc).toISOString(), ...(t.qc ? { qc: t.qc } : {}) })),
@@ -201,7 +204,7 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
   const { data: tt } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "trang_thai").maybeSingle();
   const trangThai = ((tt?.du_lieu ?? {}) as Record<string, any>) || {};
   if (now - Number(trangThai.keo_luc ?? 0) < GIAN_CACH_MS) return { bo_qua: "vừa kéo" };
-  const daXem: Record<string, number> = { ...(trangThai.da_xem ?? {}) };
+  const daXem: Record<string, number> = trangThai.da_xem_v === PHIEN_BAN_DOC ? { ...(trangThai.da_xem ?? {}) } : {};
   await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now }, cap_nhat: new Date(now).toISOString() });
 
   const tu = now - CUA_SO_GIO * 3600_000;
@@ -252,7 +255,7 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
   // Giữ sổ "đã xem" gọn: chỉ hội thoại còn trong cửa sổ.
   for (const k of Object.keys(daXem)) if (daXem[k] < tu) delete daXem[k];
   const luc = new Date().toISOString();
-  await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now, da_xem: daXem, updated: luc, keo_loi: out.loi.length ? out.loi : undefined }, cap_nhat: luc });
+  await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now, da_xem: daXem, da_xem_v: PHIEN_BAN_DOC, updated: luc, keo_loi: out.loi.length ? out.loi : undefined }, cap_nhat: luc });
   return out;
 }
 
