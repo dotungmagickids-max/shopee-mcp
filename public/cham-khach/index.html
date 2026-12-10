@@ -112,7 +112,7 @@ main#list{max-width:1320px;display:grid;grid-template-columns:330px 1fr;gap:12px
 .fur{display:flex;gap:6px;flex-wrap:wrap}.fur select,.fur input{padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#fff}
 .fur input{flex:1;min-width:180px}.fur .btn{background:#44566c;color:#fff}
 @media (max-width:640px){.fur{display:grid;grid-template-columns:1fr 1fr}.fur select,.fur input{font-size:16px;min-height:44px}.fur input,.fur .btn{grid-column:1/-1}.fur .btn{min-height:44px}}
-.me{font-size:13px;opacity:.9;white-space:nowrap}.out-btn{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer}
+.toi{font-size:13px;opacity:.9;white-space:nowrap}.tk{display:flex;gap:8px;align-items:center}.out-btn{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer}
 header a{color:#fff;font-size:13px;white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;display:none;z-index:10;max-width:92vw;text-align:center}
 #login{max-width:380px;margin:12vh auto 0;padding:0 16px;display:grid;gap:12px}
@@ -122,13 +122,25 @@ header a{color:#fff;font-size:13px;white-space:nowrap}
 .hide{display:none!important}
 .it .st{font-size:12px;color:var(--mute)}
 .soan{font-size:13.5px;color:#5b3a94;background:#f3ecfc;border-radius:8px;padding:6px 10px}
+  .bi{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px}.bb.anh .bi{margin-bottom:0}
 /* Tin dài hoặc có link không được đẩy trang rộng ra: cột chi tiết co theo màn hình, chữ tự xuống dòng. */
 #detail,.card,.th,.blk,.prods{min-width:0}
-.card{overflow:hidden}
+.card{overflow-x:clip}
 .bb{min-width:0;overflow-wrap:anywhere;word-break:break-word}
 .ask,.pf,.post,.info,.warn,.od{overflow-wrap:anywhere}
 .th{max-height:420px;overflow-y:auto;grid-template-columns:minmax(0,1fr)}
-@media (max-width:640px){header{padding-top:calc(8px + env(safe-area-inset-top))}.me{margin-left:auto}main#list{padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
+@media (max-width:640px){
+  header{padding-top:calc(8px + env(safe-area-inset-top))}.tk{margin-left:auto}.toi{max-width:26vw;overflow:hidden;text-overflow:ellipsis}.out-btn{padding:4px 8px}
+  main#list{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+  /* Hội thoại: khung thấp hơn để còn thấy câu soạn; ảnh trong tin to, dễ bấm xem */
+  .th{max-height:44vh;padding:8px 6px}
+  .bb{max-width:86%;padding:7px 10px}.bb img{width:104px;height:104px;margin:0 4px 4px 0}
+  .bb.anh{background:transparent;padding:0}
+  .bi{display:flex;gap:4px;flex-wrap:wrap}.bi img{margin:0}
+  /* Nút hành động dính đáy màn hình khi xem chi tiết một khách */
+  main#list.open .acts{position:sticky;bottom:0;background:#fff;margin:0 -10px -10px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -2px 8px rgba(0,0,0,.08);z-index:3}
+  .fu{margin-top:10px}
+}
 </style></head><body>
 <form id="login" class="hide" autocomplete="on">
   <h1>Bàn chăm khách</h1>
@@ -144,7 +156,7 @@ header a{color:#fff;font-size:13px;white-space:nowrap}
   <h1>Bàn chăm khách</h1><a href="/cham-khach/tong-ket">📊 Tổng kết</a><a href="/cham-khach/luu">📅 Chăm lại</a>
   <span class="meta" id="meta">đang tải…</span>
   <div class="filters" id="filters"></div>
-  <span class="me" id="me"></span><button class="out-btn" id="thoat" type="button">Thoát</button>
+  <span class="tk"><span class="toi" id="me"></span><button class="out-btn" id="thoat" type="button">Thoát</button></span>
 </header>
 <div id="zoom"><img alt=""></div><div id="toast"></div>
 <main id="list"><aside id="sidewrap"><div id="tools"><input id="q" type="search" placeholder="🔍 Tìm khách, mã hàng, nội dung…" autocomplete="off"><div id="tags"></div></div><div id="side"></div></aside><section id="detail"><div class="empty">Đang tải…</div></section></main>
@@ -224,7 +236,7 @@ function render(){
     <div class="top"><span class="name">${esc(c.customer)}</span><span class="chan">${esc(c.channel)}</span>
       <span class="wait">${m===null?'':m<60?'chờ '+m+' phút':'chờ '+Math.floor(m/60)+' giờ '+m%60+' phút'}</span></div>
     ${c.profile?`<div class="pf">👤 ${esc(c.profile)}</div>`:''}
-    ${(c.thread||[]).length?`<div class="th"><span class="lbl">Hội thoại gần nhất</span>${c.thread.map(t=>`<div class="bb ${t.who==='shop'?'me':''}">${(t.imgs||[]).map(u=>img(u)).join('')}${esc(t.text||'')}</div>`).join('')}</div>`:''}
+    ${(c.thread||[]).length?`<div class="th"><span class="lbl">Hội thoại gần nhất</span>${c.thread.map(t=>`<div class="bb ${t.who==='shop'?'me':''} ${(t.imgs||[]).length&&!t.text?'anh':''}">${(t.imgs||[]).length?`<div class="bi">${t.imgs.map(u=>img(u)).join('')}</div>`:''}${esc(t.text||'')}</div>`).join('')}</div>`:''}
     <div class="ask"><b>Khách hỏi:</b> ${esc(c.ask)}</div>
     ${(c.customer_images||[]).length?`<div class="blk"><span class="lbl">Ảnh khách gửi</span><div class="cimgs imgs">${c.customer_images.map(u=>img(u)).join('')}</div></div>`:''}
     ${c.post?`<div class="post">📌 <b>Bài viết / quảng cáo khách hỏi:</b> ${esc(c.post.title||'')} ${url(c.post.url)?`· <a href="${url(c.post.url)}" target="_blank" rel="noopener noreferrer">mở bài</a>`:''}</div>`:''}
