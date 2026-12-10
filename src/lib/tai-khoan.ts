@@ -8,12 +8,17 @@ import { createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqua
  *
  * Mật khẩu chỉ lưu dạng băm scrypt (bảng tai_khoan_app, migration 0047). Đăng nhập đúng thì máy chủ trả "vé" v2 có tên người:
  *   v2.<app>.<base64url(tên)>.<hạn ms>.<chữ ký hex>
- * Chữ ký HMAC bằng mã API của chính app đó (KHO_API_KEY / XUONG_API_KEY) + "|v2": vé kho không mở được xưởng và ngược lại.
+ * Chữ ký HMAC bằng mã API của chính app đó (KHO_API_KEY / XUONG_API_KEY / MAU_QUAN_LY_KEY) + "|v2": vé app này không mở được app khác.
+ * Vé app "mau" (anh chốt 10/12/2026: /mau đăng nhập bằng tài khoản thay mã truy cập) ghi "<vai>:<tên>" ở phần tên.
  */
 
-export type App = "kho" | "xuong";
-export const APPS: readonly App[] = ["kho", "xuong"];
-export const laApp = (x: unknown): x is App => x === "kho" || x === "xuong";
+export type App = "kho" | "xuong" | "mau";
+export const APPS: readonly App[] = ["kho", "xuong", "mau"];
+export const laApp = (x: unknown): x is App => x === "kho" || x === "xuong" || x === "mau";
+
+/** Vai trên trang Mẫu và media (/mau). Tài khoản app "mau" phải có vai; vé mau mang vai cùng tên người. */
+export type VaiMau = "quan_ly" | "lam" | "xem";
+export const laVaiMau = (x: unknown): x is VaiMau => x === "quan_ly" || x === "lam" || x === "xem";
 
 /** Mật khẩu riêng tối thiểu 6 ký tự (anh chốt 30/11/2026: tạm thời như thế để nhận biết nhân viên). */
 export const MK_TOI_THIEU = 6;
@@ -59,6 +64,8 @@ export interface TaiKhoanRow {
   mk_hash: string;
   bat?: boolean | null;
   doi_mk_luc?: string | null;
+  /** Chỉ app "mau": quan_ly | lam | xem. */
+  vai?: string | null;
 }
 
 /** Mật khẩu mới khi tự đổi: tối thiểu 8 ký tự (mật khẩu tạm do Magickids đặt chỉ cần 6). */
@@ -83,7 +90,8 @@ export async function kiemMatKhauTaiKhoan(matKhau: string, row: TaiKhoanRow | nu
 
 // ---------- vé v2 ----------
 
-const maApp = (app: App) => (app === "kho" ? process.env.KHO_API_KEY : process.env.XUONG_API_KEY)?.trim() ?? "";
+const BIEN_MA: Record<App, string> = { kho: "KHO_API_KEY", xuong: "XUONG_API_KEY", mau: "MAU_QUAN_LY_KEY" };
+const maApp = (app: App) => process.env[BIEN_MA[app]]?.trim() ?? "";
 const kyV2 = (app: App, tenB64: string, han: number) =>
   createHmac("sha256", `${maApp(app)}|v2`).update(`${app}|v2|${tenB64}|${han}`).digest("hex");
 
@@ -103,7 +111,7 @@ export function taoVeV2(app: App, ten: string, now: number = Date.now()): { ve: 
 
 /** Vé v2 còn hạn, đúng chữ ký và đúng app → tên người; sai bất cứ điều gì → null. */
 export function veV2HopLe(ve: string, app: App, now: number = Date.now()): string | null {
-  const m = /^v2\.(kho|xuong)\.([A-Za-z0-9_-]{1,120})\.(\d{13})\.([0-9a-f]{64})$/.exec(String(ve ?? ""));
+  const m = /^v2\.(kho|xuong|mau)\.([A-Za-z0-9_-]{1,120})\.(\d{13})\.([0-9a-f]{64})$/.exec(String(ve ?? ""));
   if (!m || m[1] !== app || !maApp(app)) return null;
   const han = Number(m[3]);
   if (han <= now || han > now + HAN_VE_V2_MS) return null;
@@ -117,8 +125,16 @@ export function tenTuVe(request: Request, app: App, now: number = Date.now()): s
   return veV2HopLe(request.headers.get("x-mk-key") ?? "", app, now);
 }
 
-/** TAT_MA_CHUNG_KHO=1 / TAT_MA_CHUNG_XUONG=1: tắt mã truy cập chung cũ, chỉ còn mật khẩu riêng. */
-export const tatMaChung = (app: App) => process.env[app === "kho" ? "TAT_MA_CHUNG_KHO" : "TAT_MA_CHUNG_XUONG"]?.trim() === "1";
+/** TAT_MA_CHUNG_KHO=1 / TAT_MA_CHUNG_XUONG=1 / TAT_MA_CHUNG_MAU=1: tắt mã truy cập chung cũ, chỉ còn mật khẩu riêng. */
+export const tatMaChung = (app: App) => process.env[`TAT_MA_CHUNG_${app.toUpperCase()}`]?.trim() === "1";
+
+/** Phần tên của vé app "mau": "<vai>:<tên>". */
+export const tenVeMau = (vai: VaiMau, ten: string) => `${vai}:${ten.trim()}`;
+/** Đọc lại vai và tên từ phần tên của vé mau; sai dạng → null. */
+export function docTenVeMau(x: string | null): { vai: VaiMau; ten: string } | null {
+  const m = /^(quan_ly|lam|xem):(.+)$/s.exec(x ?? "");
+  return m && laVaiMau(m[1]) && m[2].trim() ? { vai: m[1], ten: m[2].trim() } : null;
+}
 
 // ---------- chặn dò mật khẩu: 5 lần sai mỗi IP mỗi app → khóa 15 phút ----------
 

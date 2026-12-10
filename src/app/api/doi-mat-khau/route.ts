@@ -18,7 +18,7 @@ export function OPTIONS() {
 }
 
 /**
- * Người dùng tự đổi mật khẩu. Thân JSON: { app: "kho" | "xuong", ten_dang_nhap, mat_khau_cu, mat_khau_moi }.
+ * Người dùng tự đổi mật khẩu. Thân JSON: { app: "kho" | "xuong" | "mau", ten_dang_nhap, mat_khau_cu, mat_khau_moi }.
  * Mật khẩu mới tối thiểu 8 ký tự và khác mật khẩu cũ. Đúng → { ok: true, ve, ten, han, can_doi_mk: false } (vé mới).
  * Vé cấp trước khi đổi vẫn dùng tới hết hạn. Sai mật khẩu cũ → 401 và tính vào lần sai như khi đăng nhập.
  */
@@ -29,8 +29,8 @@ export async function POST(request: Request) {
   } catch {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
   }
-  if (!laApp(body?.app)) return json({ error: "app phải là kho hoặc xuong" }, 400);
+  if (!laApp(body?.app)) return json({ error: "app phải là kho, xuong hoặc mau" }, 400);
   const kq = await xuLyDoiMatKhau(request, body.app, body);
   if (kq.status !== 200) return json({ error: kq.error }, kq.status);
-  return json({ ok: true, ve: kq.ve, ten: kq.ten, han: kq.han, can_doi_mk: false });
+  return json({ ok: true, ve: kq.ve, ten: kq.ten, han: kq.han, can_doi_mk: false, vai: kq.vai ?? null });
 }

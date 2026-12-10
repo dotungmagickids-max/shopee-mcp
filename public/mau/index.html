@@ -135,17 +135,28 @@ details.nhom>div{padding:0 12px 12px}
 <header>
   <h1>Magickids · Mẫu và media</h1>
   <button id="btnReload" type="button">Tải lại</button>
-  <button id="btnKey" type="button">Đổi mã</button>
+  <button id="btnDoiMk" type="button" hidden>Đổi mật khẩu</button>
+  <button id="btnKey" type="button">Đăng xuất</button>
 </header>
 <div class="thu" id="thuBar" hidden>Bản chạy thử: dữ liệu giả, lưu thử chỉ nằm trong trang này, không gửi lên máy chủ.</div>
 
 <div id="gate" hidden>
-  <h2>Nhập mã truy cập</h2>
-  <div class="m">Mã do Magickids cấp. Máy sẽ nhớ mã cho lần sau.</div>
-  <label for="keyIn">Mã truy cập</label>
-  <input id="keyIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <h2 id="gateTit">Đăng nhập</h2>
+  <div class="m" id="gateM">Tên đăng nhập và mật khẩu do Magickids cấp. Máy nhớ đăng nhập 60 ngày.</div>
+  <label for="tdnIn">Tên đăng nhập</label>
+  <input id="tdnIn" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <label for="keyIn" id="mkLbl">Mật khẩu</label>
+  <input id="keyIn" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false">
+  <div id="mkMoiHop" hidden>
+    <label for="mkMoiIn">Mật khẩu mới (ít nhất 8 ký tự)</label>
+    <input id="mkMoiIn" type="password" autocomplete="new-password">
+    <label for="mkMoi2In">Nhập lại mật khẩu mới</label>
+    <input id="mkMoi2In" type="password" autocomplete="new-password">
+  </div>
   <div class="msg err" id="gateMsg"></div>
-  <button class="primary" id="keyOk" type="button">Vào xem</button>
+  <button class="primary" id="keyOk" type="button">Đăng nhập</button>
+  <button id="gateHuy" type="button" hidden>Quay lại</button>
+  <div class="m" style="margin-top:10px">Chưa có tài khoản: bỏ trống tên đăng nhập, gõ mã truy cập cũ vào ô mật khẩu (dùng tạm đến khi Magickids tắt mã cũ).</div>
 </div>
 
 <main id="app" hidden>
@@ -167,7 +178,7 @@ const store={
   get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},
   set(k,v){try{if(v)localStorage.setItem(k,v);else localStorage.removeItem(k);}catch(e){}}
 };
-const S={key:store.get('mk_mau_key'),ten:store.get('mk_mau_ten'),vai:'',ds:[],at:0,busy:false,err:'',
+const S={key:store.get('mk_mau_key'),tk:store.get('mk_mau_tk'),ten:store.get('mk_mau_ten'),vai:'',ds:[],at:0,busy:false,err:'',
   loc:'tat',gioi:'',loai:'',tim:'',mo:null,them:false,nk:null,anh:new Map(),chiaSe:'',tab:'mau',lich:{dau:'',mo:null},ban:{data:null,busy:false,err:'',gioi:'',loai:'',namMa:'',mua:'',nhom:'',xep:'ban',tim:'',caAn:false}};
 
 const TT={dang_xem:'Đang xem',chon_lam:'Chọn làm',co_media:'Đã có media',bo:'Bỏ'};
@@ -307,9 +318,44 @@ function thuNho(file){
   });
 }
 
-function hoiMa(msg){
-  $('app').hidden=true;$('gate').hidden=false;$('gateMsg').textContent=msg||'';$('keyIn').value='';
-  try{$('keyIn').focus();}catch(e){}
+/* Đăng nhập bằng tài khoản (anh chốt 10/12/2026), dùng chung /api/dang-nhap với kho, xưởng (app "mau").
+   Vé trả về gửi trong header x-mk-key như mã cũ; tên người ghi lấy theo tài khoản, không gõ tay. */
+let G='dn';
+function hoiMa(msg,che){
+  G=che||'dn';const doi=G==='doi';
+  $('app').hidden=true;$('gate').hidden=false;$('gateMsg').textContent=msg||'';$('keyIn').value='';$('mkMoiIn').value='';$('mkMoi2In').value='';
+  $('gateTit').textContent=doi?'Đổi mật khẩu':'Đăng nhập';$('mkLbl').textContent=doi?'Mật khẩu hiện tại':'Mật khẩu';
+  $('mkMoiHop').hidden=!doi;$('gateHuy').hidden=!doi;$('keyOk').textContent=doi?'Đổi mật khẩu':'Đăng nhập';
+  $('tdnIn').value=store.get('mk_mau_tdn');
+  try{($('tdnIn').value?$('keyIn'):$('tdnIn')).focus();}catch(e){}
+}
+function luuVe(b,tdn){
+  S.key=b.ve;store.set('mk_mau_key',b.ve);
+  S.tk=b.ten||'';store.set('mk_mau_tk',S.tk);if(S.tk){S.ten=S.tk;store.set('mk_mau_ten',S.tk);}
+  store.set('mk_mau_tdn',b.ten?tdn:'');
+  $('btnDoiMk').hidden=!S.tk;
+}
+async function guiGate(){
+  const tdn=$('tdnIn').value.trim().toLowerCase(),mk=$('keyIn').value;
+  if(!mk){$('gateMsg').textContent=G==='doi'?'Nhập mật khẩu hiện tại.':'Nhập mật khẩu.';return;}
+  let url='/api/dang-nhap',body={app:'mau',ten_dang_nhap:tdn,mat_khau:mk};
+  if(G==='doi'){
+    const m1=$('mkMoiIn').value,m2=$('mkMoi2In').value;
+    if(!tdn){$('gateMsg').textContent='Nhập tên đăng nhập.';return;}
+    if(m1.length<8){$('gateMsg').textContent='Mật khẩu mới phải có ít nhất 8 ký tự.';return;}
+    if(m1!==m2){$('gateMsg').textContent='Hai lần nhập mật khẩu mới không giống nhau.';return;}
+    url='/api/doi-mat-khau';body={app:'mau',ten_dang_nhap:tdn,mat_khau_cu:mk,mat_khau_moi:m1};
+  }
+  $('keyOk').disabled=true;$('gateMsg').textContent='Đang kiểm tra…';
+  try{
+    const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    const b=await r.json().catch(()=>({}));
+    if(!r.ok||!b.ve){$('gateMsg').textContent=b.error||('Máy chủ trả lỗi '+r.status);return;}
+    luuVe(b,tdn);
+    if(b.can_doi_mk){hoiMa('Bạn đang dùng mật khẩu tạm. Đặt mật khẩu mới để tiếp tục.','doi');$('tdnIn').value=tdn;$('keyIn').value=mk;try{$('mkMoiIn').focus();}catch(e){}return;}
+    S.at=0;S.ds=[];tai();
+  }catch(e){$('gateMsg').textContent='Không kết nối được máy chủ ('+loiMang(e)+').';}
+  finally{$('keyOk').disabled=false;}
 }
 async function tai(){
   if(S.busy)return;
@@ -318,9 +364,10 @@ async function tai(){
   S.busy=true;S.err='';ve();
   try{
     const r=await goi('GET');
-    if(r.status===401){S.key='';store.set('mk_mau_key','');S.busy=false;hoiMa('Mã truy cập không đúng. Nhập lại mã Magickids đã cấp.');return;}
+    if(r.status===401){S.key='';store.set('mk_mau_key','');S.tk='';store.set('mk_mau_tk','');S.busy=false;hoiMa('Phiên đăng nhập hết hạn hoặc mã cũ không còn dùng được. Đăng nhập lại.');return;}
     if(r.status!==200||!r.body||!Array.isArray(r.body.ds))throw new Error(r.body&&r.body.error||'máy chủ không trả danh sách');
     S.ds=r.body.ds;S.vai=r.body.vai;S.at=Date.now();
+    if(r.body.ten){S.tk=r.body.ten;S.ten=r.body.ten;store.set('mk_mau_tk',S.tk);store.set('mk_mau_ten',S.tk);}
   }catch(e){S.err='Chưa đọc được danh sách ('+(e.message&&e.name!=='AbortError'&&e.name!=='TypeError'?e.message:loiMang(e))+'). Bấm "Tải lại".';}
   S.busy=false;ve();
 }
@@ -585,6 +632,7 @@ function veHoSo(h){
 
 function oTen(){
   const wrap=mk('div');const l=mk('label',null,'Người ghi (tên của bạn)');const i=mk('input');i.value=S.ten;i.maxLength=40;i.dataset.ten='1';
+  if(S.tk){i.value=S.tk;i.readOnly=true;i.title='Theo tài khoản đăng nhập';}
   i.addEventListener('input',()=>{S.ten=i.value.trim();store.set('mk_mau_ten',S.ten);document.querySelectorAll('input[data-ten]').forEach(o=>{if(o!==i)o.value=i.value;});});
   wrap.append(l,i);return wrap;
 }
@@ -900,10 +948,13 @@ function veNhatKy(h){
 /* ---------- khởi động ---------- */
 $('thuBar').hidden=!THU;
 $('btnReload').addEventListener('click',tai);
-$('btnKey').addEventListener('click',()=>{if(THU)return;S.key='';store.set('mk_mau_key','');S.at=0;S.ds=[];hoiMa('');});
-$('keyOk').addEventListener('click',()=>{const v=$('keyIn').value.trim();if(!v){$('gateMsg').textContent='Nhập mã truy cập.';return;}S.key=v;store.set('mk_mau_key',v);tai();});
-$('keyIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('keyOk').click();});
+$('btnKey').addEventListener('click',()=>{if(THU)return;S.key='';store.set('mk_mau_key','');S.tk='';store.set('mk_mau_tk','');S.at=0;S.ds=[];hoiMa('');});
+$('btnDoiMk').addEventListener('click',()=>{if(!THU)hoiMa('','doi');});
+$('gateHuy').addEventListener('click',()=>{if(S.key){$('gate').hidden=true;$('app').hidden=false;}else hoiMa('');});
+$('keyOk').addEventListener('click',guiGate);
+['tdnIn','keyIn','mkMoi2In'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')guiGate();}));
 if(THU)$('btnKey').hidden=true;
+else if(S.tk)$('btnDoiMk').hidden=false;
 /* Mở từ nút Chia sẻ của điện thoại (trang đã cài lên màn hình chính): nhận đoạn chia sẻ, vào thẳng màn Thêm nhanh. */
 (()=>{
   const cs=[Q.get('title'),Q.get('text'),Q.get('url')].filter(Boolean).join(' ').trim();
