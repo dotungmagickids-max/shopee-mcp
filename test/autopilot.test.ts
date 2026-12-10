@@ -837,7 +837,10 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.deepEqual(w.types.sau_sale!.hours, [20, 21, 22, 23]);
     const c = w.camps.thuong!["1"];
     assert.ok(c.e > 0 && Math.abs(c.g / c.e - 3) < 1e-9, "ROAS giờ yếu của chiến dịch = 3");
+    assert.equal(w.v, 2);
   });
+
+  const G = (nhom: string, over: Row = {}) => ({ nhom, tho: nhom, duoi: 0, e: 500_000, g: 2_000_000, o: 20, roas: 4, san: 5, muc_tieu: 8, ly_do: "", ...over });
 
   function weakSetup(over: Row = {}) {
     // Hôm nay là ngày thường (bỏ ngày trước sale và lễ trong cài đặt), mọi giờ là giờ yếu → khóa được ngay.
@@ -850,7 +853,7 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     tables.autopilot_weak_hours = [{
       shop_id: 111,
       week_start: weakMod.mondayOf(today),
-      data: { week_start: weakMod.mondayOf(today), from: "", to: "", types: { [type]: { hours: all, days: 20, day_roas: 10, hour_roas: [], source: "so_lieu" } }, camps: { [type]: { "1": { e: 500_000, g: 2_000_000 } } } },
+      data: { v: 2, week_start: weakMod.mondayOf(today), from: "", to: "", types: { [type]: { hours: all, days: 20, day_roas: 10, hour_roas: [], source: "so_lieu" } }, camps: {}, groups: { "1": G("lo") } },
     }];
     return weakMod.APPLY_TYPES.includes(type);
   }
@@ -863,7 +866,7 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.equal((await rules.evaluateIntraday(111)).proposals, 1);
     const a = tables.autopilot_actions[0];
     assert.deepEqual([a.source, a.status, a.decided_by, a.after.budget, a.after.throttle], ["rule:weak_lock", "executed", "auto", 152_000, true]);
-    assert.match(a.reason, /ROAS giờ yếu 28 ngày của chiến dịch 4\.0 < hòa vốn 5\.0/);
+    assert.match(a.reason, /nhóm Lỗ, ROAS giờ yếu 28 ngày 4\.0 < sàn 5\.0/);
     assert.equal(editBodies[0].budget, 152_000);
     assert.ok(tables.ads_campaigns[0].throttled_at, "đánh dấu đã siết để 0h nới lại");
   });
@@ -878,7 +881,7 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
 
   it("chiến dịch trên hòa vốn trong giờ yếu: không tiêu nhanh, chỉ nối tối đa 20%", async (t) => {
     if (!weakSetup()) return t.skip("hôm nay là ngày sale");
-    tables.autopilot_weak_hours[0].data.camps = {};
+    tables.autopilot_weak_hours[0].data.groups = { "1": G("lai") };
     seedCampaign({ campaign_budget: 100_000 });
     seedHour(0, { clicks: 20, expense: 99_000, broad_gmv: 1_400_000 });
     assert.equal((await rules.evaluateIntraday(111)).proposals, 1);
@@ -891,7 +894,7 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
 
   it("giờ yếu: mỗi chiến dịch chỉ nối tối đa 2 lần mỗi ngày", async (t) => {
     if (!weakSetup({ cooldown_minutes: 0, fast_cooldown_minutes: 0 })) return t.skip("hôm nay là ngày sale");
-    tables.autopilot_weak_hours[0].data.camps = {};
+    tables.autopilot_weak_hours[0].data.groups = { "1": G("lai") };
     seedCampaign({ campaign_budget: 100_000 });
     seedHour(0, { clicks: 20, expense: 99_000, broad_gmv: 1_400_000 });
     // Lệnh nối cũ vừa chạy; cooldown đặt 0 để chỉ kiểm giới hạn số lần.
@@ -905,17 +908,53 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.equal(res.proposals, 0, "đã nối 2 lần: thôi");
     assert.equal(res.stuck, 1);
     assert.match(tables.ads_campaigns[0].scale_block ?? "đã nối đủ 2 lần", /đã nối đủ 2 lần/);
-    // Bỏ trần camp ngon: ROAS giờ yếu 28 ngày 12 ≥ mục tiêu 10 → vẫn nối lần 3, vẫn chỉ +20%, không fast.
-    const type = Object.keys(tables.autopilot_weak_hours[0].data.types)[0];
-    tables.autopilot_weak_hours[0].data.camps = { [type]: { "1": { e: 500_000, g: 6_000_000 } } };
+    // Nhóm Ngon: không trần → vẫn nối lần 3, vẫn chỉ +20%, không fast.
+    tables.autopilot_weak_hours[0].data.groups = { "1": G("ngon") };
     assert.equal((await rules.evaluateIntraday(111)).proposals, 1, "camp ngon: không trần");
     const a = tables.autopilot_actions.at(-1)!;
     assert.deepEqual([a.after.budget, a.after.fast, a.after.weak], [120_000, undefined, true]);
-    assert.match(a.reason, /lần 3, không trần/);
-    // ROAS giờ yếu 9 < mục tiêu 10 (vẫn trên hòa vốn): giữ trần 2 lần.
+    assert.match(a.reason, /nhóm Ngon, lần 3, không trần/);
+    // Nhóm Đang xây: giữ trần 2 lần, không khóa.
     tables.autopilot_actions = [done(901), done(902)];
-    tables.autopilot_weak_hours[0].data.camps = { [type]: { "1": { e: 500_000, g: 4_500_000 } } };
-    assert.equal((await rules.evaluateIntraday(111)).proposals, 0, "dưới mục tiêu: giữ trần");
+    tables.autopilot_weak_hours[0].data.groups = { "1": G("xay") };
+    assert.equal((await rules.evaluateIntraday(111)).proposals, 0, "đang xây: giữ trần");
+  });
+
+  it("nhóm Đang xây dù ROAS giờ yếu thấp cũng không bị khóa cứng", async (t) => {
+    if (!weakSetup()) return t.skip("hôm nay là ngày sale");
+    tables.autopilot_weak_hours[0].data.groups = { "1": G("xay", { roas: 2 }) };
+    seedCampaign({ campaign_budget: 400_000, econ: { breakeven: 5, target: 8 } });
+    seedHour(0, { clicks: 20, expense: 150_000, broad_gmv: 900_000 });
+    await rules.evaluateIntraday(111);
+    assert.equal(tables.autopilot_actions.filter((x) => x.source === "rule:weak_lock").length, 0);
+  });
+
+  it("xếp 4 nhóm: đang xây, lỗ, lãi, ngon; xả kho so mức lỗ cho phép", () => {
+    const p = settingsMod.DEFAULT_RULE_PARAMS;
+    const old = Math.floor(Date.parse("2026-10-01T00:00:00+07:00") / 1000);
+    const c = (econ: Row | null, start = old) => ({ roas_target: 10, econ: econ as any, start_time: start });
+    const E = { breakeven: 5, target: 8 };
+    const g = (a: Row, cc = c(E)) => weakMod.rawGroup(a as any, cc, p, "2026-12-14").tho;
+    assert.equal(g({ e: 500_000, g: 2_000_000, o: 7 }), "xay", "chưa đủ 8 đơn");
+    assert.equal(g({ e: 299_000, g: 2_000_000, o: 20 }), "xay", "chưa đủ 300k");
+    assert.equal(g({ e: 500_000, g: 2_000_000, o: 20 }, c(E, Math.floor(Date.parse("2026-12-01T00:00:00+07:00") / 1000))), "xay", "chạy dưới 21 ngày");
+    assert.equal(g({ e: 500_000, g: 2_000_000, o: 20 }, c({ breakeven: null, target: null })), "xay", "thiếu hòa vốn");
+    assert.equal(g({ e: 500_000, g: 2_000_000, o: 20 }), "lo", "ROAS 4 < hòa vốn 5");
+    assert.equal(g({ e: 500_000, g: 3_000_000, o: 20 }), "lai", "ROAS 6: giữa 5 và 8");
+    assert.equal(g({ e: 500_000, g: 4_000_000, o: 20 }), "ngon", "ROAS 8 ≥ mục tiêu 8");
+    const xa = c({ class: "xa_kho", breakeven: 7, target: 4 });
+    assert.equal(g({ e: 500_000, g: 2_500_000, o: 20 }, xa), "ngon", "xả kho ROAS 5: trên mức lỗ cho phép 4 dù dưới hòa vốn 7");
+    assert.equal(g({ e: 500_000, g: 1_500_000, o: 20 }, xa), "lo", "xả kho ROAS 3 < 4");
+  });
+
+  it("lên nhóm ngay, xuống nhóm chỉ khi 2 tuần liền dưới ngưỡng", () => {
+    const h = weakMod.applyHysteresis;
+    assert.deepEqual(h("ngon", { nhom: "lo", duoi: 0 }, 2), { nhom: "ngon", duoi: 0 }, "lên ngay");
+    assert.deepEqual(h("lai", { nhom: "ngon", duoi: 0 }, 2), { nhom: "ngon", duoi: 1 }, "tuần đầu dưới ngưỡng: giữ");
+    assert.deepEqual(h("lai", { nhom: "ngon", duoi: 1 }, 2), { nhom: "lai", duoi: 0 }, "tuần thứ 2: xuống");
+    assert.deepEqual(h("lo", { nhom: "lai", duoi: 0 }, 2), { nhom: "lai", duoi: 1 }, "Lãi → Lỗ cũng chờ 2 tuần mới khóa");
+    assert.deepEqual(h("xay", { nhom: "ngon", duoi: 0 }, 2), { nhom: "xay", duoi: 0 });
+    assert.deepEqual(h("lo", undefined, 2), { nhom: "lo", duoi: 0 }, "tuần đầu tiên: theo số");
   });
 
   it("luật tắt (mặc định) thì không khóa", async () => {

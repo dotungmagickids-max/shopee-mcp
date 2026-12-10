@@ -7,7 +7,7 @@ import { shopName } from "./config";
 import { automationBlocked, editsLimit, isPeakDay, loadSettings, SALE_TIER_VI, saleTier, type ShopSettings } from "./settings";
 import { vnd } from "./telegram";
 import { addDays, vnDate, vnDayStartUnix, vnHour } from "./time";
-import { DAY_TYPE_VI, hoursLabel, weakNow } from "./weak-hours";
+import { DAY_TYPE_VI, GROUP_VI, hoursLabel, weakNow } from "./weak-hours";
 
 const n = (v: unknown) => Number(v ?? 0) || 0;
 const MAX_PROPOSALS_PER_RUN = 15;
@@ -338,13 +338,12 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
       continue;
     }
 
-    // Khóa cứng giờ yếu: ROAS giờ yếu 28 ngày của chiến dịch < hòa vốn
+    // Nhóm giờ yếu của chiến dịch (xếp lại mỗi thứ Hai): Đang xây, Lỗ, Lãi, Ngon. Chưa xếp = Đang xây.
+    const wg = weakHere ? weak!.groups[String(c.campaign_id)] : undefined;
+    // Khóa cứng giờ yếu: chỉ nhóm Lỗ (đủ số, ROAS giờ yếu 28 ngày dưới sàn)
     // → ngân sách về sát số đã tiêu (tối thiểu weak_lock_min_budget), dừng tới 0h; reset 0h nới lại như cũ.
     if (weakHere) {
-      const a = weak!.camps[String(c.campaign_id)];
-      const be = c.econ?.breakeven ?? null;
-      const wRoas = a && a.e > 0 ? a.g / a.e : null;
-      if (a && be && wRoas != null && a.e >= p.weak_camp_min_expense && wRoas < be) {
+      if (wg?.nhom === "lo") {
         const lockTo = Math.max(p.weak_lock_min_budget, Math.ceil((exp + p.weak_lock_buffer) / 1000) * 1000);
         if (c.campaign_budget === 0 || lockTo < c.campaign_budget) {
           candidates.push({
@@ -354,7 +353,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
             action: "change_budget",
             before: { budget: c.campaign_budget },
             after: { budget: lockTo, throttle: true, weak_lock: true, restore_budget: c.campaign_budget > 0 ? c.campaign_budget : s.start_budget },
-            reason: `Khóa cứng giờ yếu (${DAY_TYPE_VI[weak!.type]}, giờ yếu ${hoursLabel([...weak!.hours])}): ROAS giờ yếu 28 ngày của chiến dịch ${wRoas.toFixed(1)} < hòa vốn ${be.toFixed(1)} (chi ${vnd(a.e)}). Hôm nay đã tiêu ${vnd(exp)}, ROAS ${roas.toFixed(1)}. Ngân sách về ${vnd(lockTo)}, dừng tới 0h.`,
+            reason: `Khóa cứng giờ yếu (${DAY_TYPE_VI[weak!.type]}, giờ yếu ${hoursLabel([...weak!.hours])}): nhóm Lỗ, ROAS giờ yếu 28 ngày ${wg.roas?.toFixed(1) ?? "-"} < sàn ${wg.san?.toFixed(1) ?? "-"} (chi ${vnd(wg.e)}, ${wg.o} đơn). Hôm nay đã tiêu ${vnd(exp)}, ROAS ${roas.toFixed(1)}. Ngân sách về ${vnd(lockTo)}, dừng tới 0h.`,
             source: "rule:weak_lock",
           });
         }
@@ -403,8 +402,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
       const weakTimes = weakScaled.get(c.campaign_id) ?? 0;
       // Chiến dịch ngon (anh chốt 11/12/2026 "Bỏ trần camp ngon"): ROAS giờ yếu 28 ngày ≥ ROAS mục tiêu của chính nó
       // (đủ chi để kết luận) thì không áp trần số lần nối; vẫn +20%/lần, cooldown, không tiêu nhanh.
-      const wk = weakHere ? weak!.camps[String(c.campaign_id)] : undefined;
-      const weakGood = !!wk && target != null && wk.e >= p.weak_camp_min_expense && wk.g / wk.e >= target;
+      const weakGood = wg?.nhom === "ngon";
       const weakFull = weakHere && !weakGood && weakTimes >= p.weak_scale_max_times;
       const weakOk = !weakHere || (!weakFull && (exp >= 0.9 * c.campaign_budget || burning) && !early && !decayed && roas >= tgt);
       if ((nearFull || burning) && roasOk && !blocked && weakOk) {
@@ -428,7 +426,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
           action: "change_budget",
           before: { budget: c.campaign_budget },
           after: { budget: wanted, ...(fast ? { fast: true } : {}), ...(weakHere ? { weak: true } : {}) },
-          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost && !weakHere ? `; ${boost}` : ""}${weakHere ? `; giờ yếu: chỉ nối tối đa ${p.weak_scale_max_pct}% (${weakGood ? `lần ${weakTimes + 1}, không trần: ROAS giờ yếu 28 ngày ${(wk!.g / wk!.e).toFixed(1)} ≥ mục tiêu ${target}` : `lần ${weakTimes + 1}/${p.weak_scale_max_times}`})` : ""}`,
+          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost && !weakHere ? `; ${boost}` : ""}${weakHere ? `; giờ yếu: chỉ nối tối đa ${p.weak_scale_max_pct}% (${weakGood ? `nhóm Ngon, lần ${weakTimes + 1}, không trần` : `nhóm ${GROUP_VI[wg?.nhom ?? "xay"]}, lần ${weakTimes + 1}/${p.weak_scale_max_times}`})` : ""}`,
           source: "rule:scale_up",
         });
         continue;

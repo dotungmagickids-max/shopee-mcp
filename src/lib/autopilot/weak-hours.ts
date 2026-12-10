@@ -9,6 +9,7 @@
  */
 import { allRows, db } from "../supabase";
 import { isSaleDay, saleTier, type ShopSettings } from "./settings";
+import { ruleTarget, type Econ } from "./profit";
 import { addDays, vnDate, weekdayOfDate } from "./time";
 
 export type DayType = "thuong" | "sau_sale" | "le" | "truoc_sale" | "sale" | "truoc_le";
@@ -67,6 +68,54 @@ export function mondayOf(date: string): string {
 interface Agg {
   e: number;
   g: number;
+  o?: number; // số đơn
+}
+
+/** 4 nhóm chiến dịch trong giờ yếu (anh chốt 11/12/2026 "Theo 4 nhóm này"). */
+export type WeakGroup = "xay" | "lo" | "lai" | "ngon";
+export const GROUP_VI: Record<WeakGroup, string> = { xay: "Đang xây", lo: "Lỗ", lai: "Lãi", ngon: "Ngon" };
+const RANK: Record<WeakGroup, number> = { xay: 0, lo: 1, lai: 2, ngon: 3 };
+
+export interface CampGroup {
+  nhom: WeakGroup; // nhóm áp dụng tuần này (đã tính quy tắc xuống nhóm chậm)
+  tho: WeakGroup; // nhóm theo số tuần này
+  duoi: number; // số tuần liền nhóm theo số thấp hơn nhóm đang áp dụng
+  e: number; // chi giờ yếu 28 ngày (ngày áp luật)
+  g: number;
+  o: number;
+  roas: number | null;
+  san: number | null; // sàn: hòa vốn (xả kho: mức lỗ cho phép)
+  muc_tieu: number | null;
+  ly_do: string;
+}
+
+/** Xếp nhóm theo số tuần này (chưa tính quy tắc xuống nhóm chậm). */
+export function rawGroup(
+  a: { e: number; g: number; o: number },
+  c: { roas_target: number | null; econ: Econ | null; start_time: number | null },
+  p: ShopSettings["params"],
+  asOf: string
+): Pick<CampGroup, "tho" | "roas" | "san" | "muc_tieu" | "ly_do"> {
+  const roas = a.e > 0 ? Math.round((a.g / a.e) * 100) / 100 : null;
+  const muc_tieu = ruleTarget(c, !!p.use_profit_roas);
+  // Xả kho: giá vốn coi như đã chi, sàn là mức lỗ cho phép (mục tiêu nhóm xả), không so hòa vốn.
+  const san = c.econ?.class === "xa_kho" ? muc_tieu : c.econ?.breakeven ?? null;
+  const base = { roas, san, muc_tieu };
+  const age = c.start_time ? (Date.parse(`${asOf}T00:00:00+07:00`) / 1000 - c.start_time) / 86400 : null;
+  if (age != null && age < p.weak_camp_min_age_days) return { ...base, tho: "xay", ly_do: `mới chạy ${Math.max(0, Math.floor(age))} ngày (< ${p.weak_camp_min_age_days})` };
+  if (a.o < p.weak_camp_min_orders) return { ...base, tho: "xay", ly_do: `giờ yếu mới ${a.o} đơn (< ${p.weak_camp_min_orders})` };
+  if (a.e < p.weak_camp_min_expense) return { ...base, tho: "xay", ly_do: `giờ yếu mới chi ${Math.round(a.e / 1000)}k (< ${Math.round(p.weak_camp_min_expense / 1000)}k)` };
+  if (!san || !muc_tieu || roas == null) return { ...base, tho: "xay", ly_do: "thiếu hòa vốn / mục tiêu (chưa có số kinh tế)" };
+  if (roas < san) return { ...base, tho: "lo", ly_do: `ROAS giờ yếu ${roas.toFixed(1)} < sàn ${san.toFixed(1)}` };
+  if (roas < muc_tieu) return { ...base, tho: "lai", ly_do: `ROAS giờ yếu ${roas.toFixed(1)}: trên sàn ${san.toFixed(1)}, dưới mục tiêu ${muc_tieu.toFixed(1)}` };
+  return { ...base, tho: "ngon", ly_do: `ROAS giờ yếu ${roas.toFixed(1)} ≥ mục tiêu ${muc_tieu.toFixed(1)}` };
+}
+
+/** Lên nhóm ngay; xuống nhóm (Ngon → Lãi → Lỗ) chỉ khi đủ số tuần liền dưới ngưỡng. Đang xây thì theo số tuần này. */
+export function applyHysteresis(tho: WeakGroup, prev: Pick<CampGroup, "nhom" | "duoi"> | undefined, demoteWeeks: number): { nhom: WeakGroup; duoi: number } {
+  if (!prev || tho === "xay" || prev.nhom === "xay" || RANK[tho] >= RANK[prev.nhom]) return { nhom: tho, duoi: 0 };
+  const duoi = (prev.duoi ?? 0) + 1;
+  return duoi >= demoteWeeks ? { nhom: tho, duoi: 0 } : { nhom: prev.nhom, duoi };
 }
 
 export interface TypeWeak {
@@ -78,12 +127,15 @@ export interface TypeWeak {
 }
 
 export interface WeakData {
+  v: 2;
   week_start: string;
   from: string; // ngày đầu cửa sổ
   to: string; // ngày cuối cửa sổ
   types: Partial<Record<DayType, TypeWeak>>;
   /** Chi/GMV trong giờ yếu 28 ngày theo loại ngày, từng chiến dịch: types → campaign_id → {e, g}. */
   camps: Partial<Record<DayType, Record<string, Agg>>>;
+  /** Nhóm của từng chiến dịch tuần này (gộp giờ yếu của mọi loại ngày áp luật). */
+  groups: Record<string, CampGroup>;
 }
 
 /** Giờ yếu của một loại ngày từ số theo giờ cả shop. Thiếu ngày thì trả null (dùng giờ của loại khác). */
@@ -103,8 +155,11 @@ export function weakFromHourly(rows: { hour: number; e: number; g: number }[], d
   return { hours, days, day_roas: Math.round(day * 100) / 100, hour_roas };
 }
 
-/** Tính giờ yếu (và số giờ yếu từng chiến dịch) từ 28 ngày trước `asOf` (không gồm `asOf`). */
-export async function computeWeak(s: ShopSettings, asOf = vnDate()): Promise<WeakData> {
+/**
+ * Tính giờ yếu, số giờ yếu từng chiến dịch và nhóm của nó từ 28 ngày trước `asOf` (không gồm `asOf`).
+ * `prev` = nhóm tuần trước (cho quy tắc xuống nhóm chậm).
+ */
+export async function computeWeak(s: ShopSettings, asOf = vnDate(), prev: Record<string, CampGroup> = {}): Promise<WeakData> {
   const p = s.params;
   const from = addDays(asOf, -p.weak_days);
   const to = addDays(asOf, -1);
@@ -149,7 +204,7 @@ export async function computeWeak(s: ShopSettings, asOf = vnDate()): Promise<Wea
   const campRows = await allRows(() =>
     db()
       .from("ads_campaign_hourly")
-      .select("campaign_id, date, hour, expense, broad_gmv")
+      .select("campaign_id, date, hour, expense, broad_gmv, broad_order")
       .eq("shop_id", s.shop_id)
       .gte("date", from)
       .lte("date", to)
@@ -167,13 +222,44 @@ export async function computeWeak(s: ShopSettings, asOf = vnDate()): Promise<Wea
     for (const r of campRows) {
       if (t(String(r.date)) !== dayKind || !hours.has(Number(r.hour))) continue;
       const id = String(r.campaign_id);
-      const a = (m[id] ??= { e: 0, g: 0 });
+      const a = (m[id] ??= { e: 0, g: 0, o: 0 });
       a.e += Number(r.expense ?? 0);
       a.g += Number(r.broad_gmv ?? 0);
+      a.o = (a.o ?? 0) + Number(r.broad_order ?? 0);
     }
     camps[k] = m;
   }
-  return { week_start: mondayOf(asOf), from, to, types, camps };
+
+  // Nhóm: gộp giờ yếu của mọi ngày áp luật (mỗi ngày theo giờ yếu của loại ngày đó).
+  const total = new Map<string, { e: number; g: number; o: number }>();
+  for (const r of campRows) {
+    const k = t(String(r.date));
+    if (!APPLY_TYPES.includes(k) || !types[k]!.hours.includes(Number(r.hour))) continue;
+    const id = String(r.campaign_id);
+    const a = total.get(id) ?? { e: 0, g: 0, o: 0 };
+    a.e += Number(r.expense ?? 0);
+    a.g += Number(r.broad_gmv ?? 0);
+    a.o += Number(r.broad_order ?? 0);
+    total.set(id, a);
+  }
+  const { data: campList } = await db()
+    .from("ads_campaigns")
+    .select("campaign_id, roas_target, econ, start_time")
+    .eq("shop_id", s.shop_id)
+    .eq("campaign_status", "ongoing");
+  const groups: Record<string, CampGroup> = {};
+  for (const c of campList ?? []) {
+    const id = String(c.campaign_id);
+    const a = total.get(id) ?? { e: 0, g: 0, o: 0 };
+    const raw = rawGroup(
+      a,
+      { roas_target: c.roas_target == null ? null : Number(c.roas_target), econ: (c.econ ?? null) as Econ | null, start_time: c.start_time == null ? null : Number(c.start_time) },
+      p,
+      asOf
+    );
+    groups[id] = { ...raw, ...applyHysteresis(raw.tho, prev[id], p.weak_demote_weeks), e: Math.round(a.e), g: Math.round(a.g), o: a.o };
+  }
+  return { v: 2, week_start: mondayOf(asOf), from, to, types, camps, groups };
 }
 
 /**
@@ -189,12 +275,24 @@ export async function weekWeak(s: ShopSettings, today = vnDate()): Promise<WeakD
     .eq("week_start", week)
     .maybeSingle();
   if (error) return null;
-  if (data?.data) return data.data as WeakData;
-  // Tính từ 28 ngày trước thứ Hai, để cả tuần dùng chung một bộ giờ.
-  const w = await computeWeak(s, week);
+  if ((data?.data as WeakData | undefined)?.v === 2) return data!.data as WeakData;
+  // Tính từ 28 ngày trước thứ Hai, để cả tuần dùng chung một bộ giờ và một bảng nhóm.
+  const w = await computeWeak(s, week, await prevGroups(s.shop_id, week));
   const { error: e2 } = await db().from("autopilot_weak_hours").upsert({ shop_id: s.shop_id, week_start: week, data: w });
   if (e2) return null;
   return w;
+}
+
+/** Nhóm của tuần gần nhất trước `week` (cho quy tắc xuống nhóm chậm). */
+async function prevGroups(shopId: number, week: string): Promise<Record<string, CampGroup>> {
+  const { data } = await db()
+    .from("autopilot_weak_hours")
+    .select("week_start, data")
+    .eq("shop_id", shopId)
+    .lt("week_start", week)
+    .order("week_start", { ascending: false })
+    .limit(1);
+  return ((data?.[0]?.data as WeakData | undefined)?.groups ?? {}) as Record<string, CampGroup>;
 }
 
 export interface WeakNow {
@@ -202,7 +300,7 @@ export interface WeakNow {
   hours: Set<number>;
   /** Giờ hiện tại là giờ yếu. */
   weak: boolean;
-  camps: Record<string, Agg>;
+  groups: Record<string, CampGroup>;
 }
 
 /** Trạng thái giờ yếu lúc này; null khi luật tắt, ngày không áp luật, hoặc chưa có bảng. */
@@ -214,7 +312,7 @@ export async function weakNow(s: ShopSettings, today: string, hour: number): Pro
   const tw = w?.types[type];
   if (!w || !tw) return null;
   const hours = new Set(tw.hours);
-  return { type, hours, weak: hours.has(hour), camps: w.camps[type] ?? {} };
+  return { type, hours, weak: hours.has(hour), groups: w.groups ?? {} };
 }
 
 /** "17,18,19,21" → "17h–19h, 21h" */
@@ -236,7 +334,7 @@ export function hoursLabel(hours: number[]): string {
  */
 export async function weakReport(s: ShopSettings, today = vnDate()) {
   const now = await weekWeak(s, today);
-  const next = await computeWeak(s, addDays(today, 1));
+  const next = await computeWeak(s, addDays(today, 1), now?.groups ?? {});
   const lines = APPLY_TYPES.map((k) => {
     const a = now?.types[k];
     const b = next.types[k]!;
@@ -252,23 +350,35 @@ export async function weakReport(s: ShopSettings, today = vnDate()) {
       nguon: b.source === "so_lieu" ? `${b.days} ngày số liệu` : b.source === "mac_dinh" ? "mặc định 17h–24h (thiếu số)" : "theo ngày thường (thiếu số)",
     };
   });
-  // Chiến dịch đang chạy có ROAS giờ yếu (ngày thường, 28 ngày) dưới hòa vốn: sẽ bị khóa khi luật bật.
+  // Nhóm từng chiến dịch tuần này, và nhóm dự báo tuần tới.
   const { data: campRows } = await db()
     .from("ads_campaigns")
-    .select("campaign_id, ad_name, econ")
+    .select("campaign_id, ad_name")
     .eq("shop_id", s.shop_id)
     .eq("campaign_status", "ongoing")
     .eq("autopilot_excluded", false);
-  const thuong = now?.camps.thuong ?? {};
-  const duoi_hoa_von = (campRows ?? [])
+  const cur = now?.groups ?? {};
+  const chien_dich = (campRows ?? [])
     .map((c) => {
-      const a = thuong[String(c.campaign_id)];
-      const be = (c.econ as { breakeven?: number } | null)?.breakeven ?? null;
-      const roas = a && a.e > 0 ? a.g / a.e : null;
-      return { campaign_id: Number(c.campaign_id), ten: c.ad_name, roas_gio_yeu: roas == null ? null : Math.round(roas * 10) / 10, hoa_von: be, chi_gio_yeu_28_ngay: a ? Math.round(a.e) : 0 };
+      const g = cur[String(c.campaign_id)];
+      const n = next.groups[String(c.campaign_id)];
+      return {
+        campaign_id: Number(c.campaign_id),
+        ten: c.ad_name,
+        nhom: g ? GROUP_VI[g.nhom] : "chưa xếp",
+        ly_do: g?.ly_do ?? null,
+        cho_xuong_nhom: g && g.duoi > 0 ? `số tuần này là ${GROUP_VI[g.tho]}, giữ ${GROUP_VI[g.nhom]} thêm 1 tuần` : null,
+        roas_gio_yeu: g?.roas ?? null,
+        san: g?.san ?? null,
+        muc_tieu: g?.muc_tieu ?? null,
+        chi_gio_yeu_28_ngay: g?.e ?? 0,
+        don_gio_yeu_28_ngay: g?.o ?? 0,
+        du_bao_tuan_toi: n ? GROUP_VI[n.tho] : null,
+      };
     })
-    .filter((c) => c.roas_gio_yeu != null && c.hoa_von && c.chi_gio_yeu_28_ngay >= s.params.weak_camp_min_expense && c.roas_gio_yeu < c.hoa_von)
     .sort((a, b) => b.chi_gio_yeu_28_ngay - a.chi_gio_yeu_28_ngay);
+  const dem = { "Đang xây": 0, "Lỗ": 0, "Lãi": 0, Ngon: 0 } as Record<string, number>;
+  for (const c of chien_dich) if (c.nhom in dem) dem[c.nhom]++;
   const { data: locks } = await db()
     .from("autopilot_actions")
     .select("campaign_id, status, after, error, created_at")
@@ -279,7 +389,9 @@ export async function weakReport(s: ShopSettings, today = vnDate()) {
   return {
     bat: !!s.params.weak_hours_enabled,
     khoa_hom_nay: (locks ?? []).map((l) => ({ campaign_id: l.campaign_id, trang_thai: l.status, ngan_sach: l.after?.budget ?? null, loi: l.error, luc: l.created_at })),
-    duoi_hoa_von_gio_yeu: duoi_hoa_von,
+    so_chien_dich_theo_nhom: dem,
+    thieu_so_kinh_te: chien_dich.filter((c) => (c.ly_do ?? "").startsWith("thiếu hòa vốn")).map((c) => c.campaign_id),
+    chien_dich,
     thu_mot_chien_dich: s.params.weak_lock_campaign || null,
     hom_nay: DAY_TYPE_VI[dayType(s, today)],
     ap_luat_hom_nay: APPLY_TYPES.includes(dayType(s, today)),

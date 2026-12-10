@@ -117,11 +117,15 @@ export const DEFAULT_RULE_PARAMS = {
   weak_days: 28, // tính giờ yếu từ N ngày gần nhất (mỗi thứ Hai tính lại)
   weak_min_days: 3, // loại ngày có ít hơn N ngày số liệu thì dùng giờ của ngày thường (hoặc mặc định 17h–24h)
   weak_hour_ratio_pct: 80, // giờ có ROAS < N% ROAS cả ngày là giờ yếu
-  weak_camp_min_expense: 100_000, // chiến dịch chi giờ yếu 28 ngày dưới N thì chưa đủ số để khóa
+  // 4 nhóm chiến dịch (anh chốt 11/12/2026 "Theo 4 nhóm này"): thiếu một trong ba ngưỡng dưới thì là "Đang xây".
+  weak_camp_min_expense: 300_000, // chi giờ yếu 28 ngày ≥ N
+  weak_camp_min_orders: 8, // đơn giờ yếu 28 ngày ≥ N
+  weak_camp_min_age_days: 21, // chiến dịch đã chạy ≥ N ngày
+  weak_demote_weeks: 2, // xuống nhóm chỉ khi N tuần liền dưới ngưỡng (lên nhóm thì ngay)
   weak_lock_min_budget: 100_000, // khóa cứng: ngân sách thấp nhất
   weak_lock_buffer: 2_000, // khóa cứng: ngân sách = đã tiêu hôm nay + khoản này (làm tròn lên 1.000)
   weak_scale_max_pct: 20, // trong giờ yếu chỉ nối tối đa N% mỗi lần
-  weak_scale_max_times: 2, // …và mỗi chiến dịch tối đa N lần nối trong giờ yếu mỗi ngày (anh chốt 11/12/2026 "Tối đa 2 lần"); chiến dịch có ROAS giờ yếu 28 ngày ≥ mục tiêu của nó thì không áp ("Bỏ trần camp ngon")
+  weak_scale_max_times: 2, // …và mỗi chiến dịch tối đa N lần nối trong giờ yếu mỗi ngày (anh chốt 11/12/2026 "Tối đa 2 lần"); nhóm Ngon không áp ("Bỏ trần camp ngon")
   weak_lock_auto: 1, // 1 = khóa cứng tự chạy không chờ duyệt (anh không thức duyệt buổi tối)
 };
 
