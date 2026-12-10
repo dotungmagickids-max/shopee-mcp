@@ -401,7 +401,11 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
       // Giờ yếu: không tăng mạnh, không tiêu nhanh; chỉ nối khi sắp hết tiền (đã tiêu ≥ 90% hoặc sắp hết theo tốc độ)
       // và ROAS hôm nay đạt mục tiêu (không dùng ROAS 3 ngày đầu ngày), mỗi lần tối đa weak_scale_max_pct.
       const weakTimes = weakScaled.get(c.campaign_id) ?? 0;
-      const weakFull = weakHere && weakTimes >= p.weak_scale_max_times;
+      // Chiến dịch ngon (anh chốt 11/12/2026 "Bỏ trần camp ngon"): ROAS giờ yếu 28 ngày ≥ ROAS mục tiêu của chính nó
+      // (đủ chi để kết luận) thì không áp trần số lần nối; vẫn +20%/lần, cooldown, không tiêu nhanh.
+      const wk = weakHere ? weak!.camps[String(c.campaign_id)] : undefined;
+      const weakGood = !!wk && target != null && wk.e >= p.weak_camp_min_expense && wk.g / wk.e >= target;
+      const weakFull = weakHere && !weakGood && weakTimes >= p.weak_scale_max_times;
       const weakOk = !weakHere || (!weakFull && (exp >= 0.9 * c.campaign_budget || burning) && !early && !decayed && roas >= tgt);
       if ((nearFull || burning) && roasOk && !blocked && weakOk) {
         const fast = !weakHere && (burning || exhausted);
@@ -424,7 +428,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
           action: "change_budget",
           before: { budget: c.campaign_budget },
           after: { budget: wanted, ...(fast ? { fast: true } : {}), ...(weakHere ? { weak: true } : {}) },
-          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost && !weakHere ? `; ${boost}` : ""}${weakHere ? `; giờ yếu: chỉ nối tối đa ${p.weak_scale_max_pct}% (lần ${weakTimes + 1}/${p.weak_scale_max_times})` : ""}`,
+          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost && !weakHere ? `; ${boost}` : ""}${weakHere ? `; giờ yếu: chỉ nối tối đa ${p.weak_scale_max_pct}% (${weakGood ? `lần ${weakTimes + 1}, không trần: ROAS giờ yếu 28 ngày ${(wk!.g / wk!.e).toFixed(1)} ≥ mục tiêu ${target}` : `lần ${weakTimes + 1}/${p.weak_scale_max_times}`})` : ""}`,
           source: "rule:scale_up",
         });
         continue;
