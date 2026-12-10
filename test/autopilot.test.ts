@@ -256,6 +256,8 @@ const jobsRoute = await import("../src/app/api/jobs/[job]/route");
 const time = await import("../src/lib/autopilot/time");
 const actions = await import("../src/lib/autopilot/actions");
 const rules = await import("../src/lib/autopilot/rules");
+const weakMod = await import("../src/lib/autopilot/weak-hours");
+const settingsMod = await import("../src/lib/autopilot/settings");
 const webhook = await import("../src/app/api/telegram/webhook/route");
 const refresh = await import("../src/lib/autopilot/refresh");
 
@@ -777,6 +779,130 @@ describe("rules and actions", () => {
     await call(42);
     assert.equal(a.status, "dry_run");
     assert.ok(telegramCalls.some((t) => t.method === "answerCallbackQuery"));
+  });
+});
+
+describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
+  beforeEach(() => {
+    reset();
+    delete process.env.AUTOPILOT_DRY_RUN;
+  });
+
+  const S = (over: Row = {}) => ({
+    shop_id: 111, shop_name: null, mode: "suggest" as const, emergency_stop: false, halt_reason: null,
+    daily_cap_normal: null, daily_cap_sale: null, campaign_cap: null, max_increase_pct: 30, max_edits_per_day: 6,
+    start_budget: 100000, reset_unlimited: false, sale_dates: [], mini_sale_days: [1, 15, 20, 25], pre_sale_days: 2,
+    good_hours: [], holiday_dates: [], params: { ...settingsMod.DEFAULT_RULE_PARAMS }, ...over,
+  });
+
+  it("phân loại ngày: trước sale, sale, sau sale, trước lễ, lễ, thường", () => {
+    const s = S();
+    assert.equal(weakMod.dayType(s, "2026-12-10"), "truoc_sale");
+    assert.equal(weakMod.dayType(s, "2026-12-11"), "truoc_sale");
+    assert.equal(weakMod.dayType(s, "2026-12-12"), "sale");
+    assert.equal(weakMod.dayType(s, "2026-12-13"), "sau_sale");
+    assert.equal(weakMod.dayType(s, "2026-12-16"), "thuong");
+    assert.equal(weakMod.dayType(s, "2026-12-24"), "thuong", "Noel không nghỉ làm: không tính là lễ");
+    assert.equal(weakMod.dayType(s, "2027-04-29"), "truoc_le");
+    assert.equal(weakMod.dayType(s, "2027-04-30"), "le");
+    assert.equal(weakMod.dayType(S({ holiday_dates: ["2026-12-24"] }), "2026-12-23"), "truoc_le", "anh thêm ngày riêng được");
+    assert.equal(weakMod.dayType(s, "2027-01-01"), "sale", "trùng ngày sale lớn thì tính là sale");
+    assert.equal(weakMod.mondayOf("2026-12-11"), "2026-12-07");
+    assert.equal(weakMod.mondayOf("2026-12-14"), "2026-12-14");
+    assert.equal(weakMod.mondayOf("2026-12-13"), "2026-12-07", "Chủ nhật thuộc tuần bắt đầu thứ Hai trước đó");
+  });
+
+  it("giờ yếu = giờ ROAS dưới 80% ROAS cả ngày; thiếu ngày thì không kết luận", () => {
+    const rows = Array.from({ length: 24 }, (_, h) => ({ hour: h, e: 100, g: h >= 17 ? 700 : 1200 }));
+    const w = weakMod.weakFromHourly(rows, 5, 80, 3)!;
+    // ROAS ngày = (17×1200 + 7×700)/2400 ≈ 10,5; 80% ≈ 8,4 → 17h–23h (ROAS 7) yếu
+    assert.deepEqual(w.hours, [17, 18, 19, 20, 21, 22, 23]);
+    assert.equal(weakMod.weakFromHourly(rows, 2, 80, 3), null);
+    assert.equal(weakMod.hoursLabel(w.hours), "17h–24h");
+    assert.equal(weakMod.hoursLabel([9, 17, 18]), "9h, 17h–18h");
+  });
+
+  it("tính tuần: dùng số 28 ngày, ngày sau sale thiếu số thì theo ngày thường", async () => {
+    const s = S();
+    const asOf = "2026-12-14";
+    for (let k = 1; k <= 28; k++) {
+      const d = time.addDays(asOf, -k);
+      for (let h = 0; h < 24; h++) tables.ads_shop_hourly.push({ shop_id: 111, date: d, hour: h, expense: 100, broad_gmv: h >= 20 ? 600 : 1200 });
+      for (let h = 0; h < 24; h++) tables.ads_campaign_hourly.push({ shop_id: 111, campaign_id: 1, date: d, hour: h, expense: 1000, broad_gmv: h >= 20 ? 3000 : 12000 });
+    }
+    const w = await weakMod.computeWeak(s, asOf);
+    assert.deepEqual(w.types.thuong!.hours, [20, 21, 22, 23]);
+    assert.equal(w.types.thuong!.source, "so_lieu");
+    assert.equal(w.types.sau_sale!.source, "theo_ngay_thuong", "chỉ có 1–2 ngày sau sale trong 28 ngày");
+    assert.deepEqual(w.types.sau_sale!.hours, [20, 21, 22, 23]);
+    const c = w.camps.thuong!["1"];
+    assert.ok(c.e > 0 && Math.abs(c.g / c.e - 3) < 1e-9, "ROAS giờ yếu của chiến dịch = 3");
+  });
+
+  function weakSetup(over: Row = {}) {
+    // Hôm nay là ngày thường (bỏ ngày trước sale và lễ trong cài đặt), mọi giờ là giờ yếu → khóa được ngay.
+    const today = time.vnDate();
+    tables.autopilot_settings[0].pre_sale_days = 0;
+    tables.autopilot_settings[0].holiday_dates = ["2000-01-01"];
+    tables.autopilot_settings[0].rule_params = { auto_scale_up: 0, weak_hours_enabled: 1, use_profit_roas: 1, ...over };
+    const all = Array.from({ length: 24 }, (_, h) => h);
+    const type = weakMod.dayType(S({ pre_sale_days: 0, holiday_dates: ["2000-01-01"] }), today);
+    tables.autopilot_weak_hours = [{
+      shop_id: 111,
+      week_start: weakMod.mondayOf(today),
+      data: { week_start: weakMod.mondayOf(today), from: "", to: "", types: { [type]: { hours: all, days: 20, day_roas: 10, hour_roas: [], source: "so_lieu" } }, camps: { [type]: { "1": { e: 500_000, g: 2_000_000 } } } },
+    }];
+    return weakMod.APPLY_TYPES.includes(type);
+  }
+
+  it("khóa cứng chiến dịch dưới hòa vốn trong giờ yếu, tự chạy, ngân sách về sát số đã tiêu", async (t) => {
+    process.env.AUTOPILOT_DRY_RUN = "false";
+    if (!weakSetup()) return t.skip("hôm nay là ngày sale/sau sale lớn");
+    seedCampaign({ campaign_budget: 400_000, econ: { breakeven: 5, target: 8, margin: 0.3, cancel_rate: 0, return_rate: 0 } });
+    seedHour(0, { clicks: 20, expense: 150_000, broad_gmv: 900_000 });
+    assert.equal((await rules.evaluateIntraday(111)).proposals, 1);
+    const a = tables.autopilot_actions[0];
+    assert.deepEqual([a.source, a.status, a.decided_by, a.after.budget, a.after.throttle], ["rule:weak_lock", "executed", "auto", 152_000, true]);
+    assert.match(a.reason, /ROAS giờ yếu 28 ngày của chiến dịch 4\.0 < hòa vốn 5\.0/);
+    assert.equal(editBodies[0].budget, 152_000);
+    assert.ok(tables.ads_campaigns[0].throttled_at, "đánh dấu đã siết để 0h nới lại");
+  });
+
+  it("khóa cứng không hạ dưới 100k", async (t) => {
+    if (!weakSetup()) return t.skip("hôm nay là ngày sale");
+    seedCampaign({ campaign_budget: 300_000, econ: { breakeven: 5, target: 8 } });
+    seedHour(0, { clicks: 5, expense: 20_000, broad_gmv: 60_000 });
+    await rules.evaluateIntraday(111);
+    assert.equal(tables.autopilot_actions[0].after.budget, 100_000);
+  });
+
+  it("chiến dịch trên hòa vốn trong giờ yếu: không tiêu nhanh, chỉ nối tối đa 20%", async (t) => {
+    if (!weakSetup()) return t.skip("hôm nay là ngày sale");
+    tables.autopilot_weak_hours[0].data.camps = {};
+    seedCampaign({ campaign_budget: 100_000 });
+    seedHour(0, { clicks: 20, expense: 99_000, broad_gmv: 1_400_000 });
+    assert.equal((await rules.evaluateIntraday(111)).proposals, 1);
+    const a = tables.autopilot_actions[0];
+    assert.equal(a.source, "rule:scale_up");
+    assert.equal(a.after.budget, 120_000);
+    assert.equal(a.after.fast, undefined);
+    assert.match(a.reason, /giờ yếu: chỉ nối tối đa 20%/);
+  });
+
+  it("luật tắt (mặc định) thì không khóa", async () => {
+    weakSetup({ weak_hours_enabled: 0 });
+    seedCampaign({ campaign_budget: 400_000, econ: { breakeven: 5, target: 8 } });
+    seedHour(0, { clicks: 20, expense: 150_000, broad_gmv: 900_000 });
+    await rules.evaluateIntraday(111);
+    assert.equal(tables.autopilot_actions.filter((a) => a.source === "rule:weak_lock").length, 0);
+  });
+
+  it("chạy thử 1 chiến dịch: chiến dịch khác không bị khóa", async (t) => {
+    if (!weakSetup({ weak_lock_campaign: 999 })) return t.skip("hôm nay là ngày sale");
+    seedCampaign({ campaign_budget: 400_000, econ: { breakeven: 5, target: 8 } });
+    seedHour(0, { clicks: 20, expense: 150_000, broad_gmv: 900_000 });
+    await rules.evaluateIntraday(111);
+    assert.equal(tables.autopilot_actions.filter((a) => a.source === "rule:weak_lock").length, 0);
   });
 });
 

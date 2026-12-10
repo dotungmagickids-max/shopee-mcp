@@ -179,21 +179,27 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
       title: "Magickids: Shopee Autopilot (web quản trị)",
       description:
         "Số của Shopee Autopilot: phan=tong_quan (hôm nay từng shop: chi, doanh thu, ROAS, đề xuất), chien_dich (chiến dịch kèm xếp hạng, cần `shop_id`), " +
-        "nhat_ky (các lệnh/đề xuất gần đây), cho_duyet (đề xuất đang chờ anh duyệt), do_phu (giờ nào thiếu số trong 48 giờ). Chỉ đọc, không bấm duyệt.",
+        "nhat_ky (các lệnh/đề xuất gần đây), cho_duyet (đề xuất đang chờ anh duyệt), do_phu (giờ nào thiếu số trong 48 giờ), " +
+        "gio_yeu (luật giờ yếu: giờ yếu tuần này, dự báo tuần tới, chỗ lệch, chiến dịch dưới hòa vốn giờ yếu, lệnh khóa hôm nay — cho bảng 17h). Chỉ đọc, không bấm duyệt.",
       inputSchema: {
-        phan: z.enum(["tong_quan", "chien_dich", "nhat_ky", "cho_duyet", "do_phu"]).default("tong_quan"),
-        shop_id: z.coerce.number().int().optional().describe("chien_dich: shop_id; bỏ trống = shop đầu tiên"),
+        phan: z.enum(["tong_quan", "chien_dich", "nhat_ky", "cho_duyet", "do_phu", "gio_yeu"]).default("tong_quan"),
+        shop_id: z.coerce.number().int().optional().describe("chien_dich, gio_yeu: shop_id; bỏ trống = shop đầu tiên"),
         toi_da: z.coerce.number().int().min(1).max(200).default(50),
       },
       annotations: ro,
     },
-    safe(async ({ phan, shop_id, toi_da }: { phan: "tong_quan" | "chien_dich" | "nhat_ky" | "cho_duyet" | "do_phu"; shop_id?: number; toi_da: number }) => {
+    safe(async ({ phan, shop_id, toi_da }: { phan: "tong_quan" | "chien_dich" | "nhat_ky" | "cho_duyet" | "do_phu" | "gio_yeu"; shop_id?: number; toi_da: number }) => {
       const d = await import("./autopilot/dashboard");
       const { shops } = await import("./autopilot/config");
       if (phan === "tong_quan") return Promise.all(shops().map(async (s) => ({ shop: s.name ?? s.shopId, shop_id: s.shopId, hom_nay: await d.todayOverview(s.shopId), kinh_te: await d.econSummary(s.shopId) })));
       if (phan === "chien_dich") return (await d.campaignsWithRanking(shop_id ?? shops()[0].shopId)).slice(0, toi_da);
       if (phan === "nhat_ky") return d.recentLog(toi_da);
       if (phan === "cho_duyet") return d.pendingProposals();
+      if (phan === "gio_yeu") {
+        const { loadSettings } = await import("./autopilot/settings");
+        const { weakReport } = await import("./autopilot/weak-hours");
+        return weakReport(await loadSettings(shop_id ?? shops()[0].shopId));
+      }
       return d.collectCoverage(48);
     })
   );
