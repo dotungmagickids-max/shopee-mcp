@@ -385,7 +385,8 @@ export async function execute(row: ActionRow): Promise<{ status: string; halted?
     return { status: await finish(row, n > 0 ? "executed" : "skipped", n > 0 ? null : "Không tìm thấy sản phẩm của chiến dịch") };
   }
 
-  const maxEdits = row.after?.fast ? Math.max(editsLimit(s), s.params.fast_max_edits_per_day) : editsLimit(s);
+  // Khóa cứng giờ yếu được dùng hạn mức chỉnh của lượt tiêu nhanh: chiến dịch đã chỉnh nhiều trong ngày vẫn khóa được.
+  const maxEdits = row.after?.fast || row.source === "rule:weak_lock" ? Math.max(editsLimit(s), s.params.fast_max_edits_per_day) : editsLimit(s);
   if ((await editsToday(row.shop_id, row.campaign_id)) >= maxEdits) {
     return { status: await finish(row, "skipped", `Đã chỉnh ${maxEdits} lần hôm nay`) };
   }

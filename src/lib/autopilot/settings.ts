@@ -111,6 +111,17 @@ export const DEFAULT_RULE_PARAMS = {
   price_test_max_running: 3, // số mã thử cùng lúc (≤ 3)
   price_test_min_units30: 90, // chỉ thử mã bán ≥ N cái/30 ngày (đủ đơn để đo)
   price_test_discount_id: 0, // id chương trình giảm giá của shop dùng để đổi giá (0 = tắt)
+  // Luật giờ yếu (anh chốt 11/12/2026 "Khóa cứng camp lỗ", xem weak-hours.ts). Mặc định tắt tới khi anh duyệt bật.
+  weak_hours_enabled: 0, // 1 = bật luật giờ yếu
+  weak_lock_campaign: 0, // id chiến dịch chạy thử (chỉ áp luật cho chiến dịch này); 0 = mọi chiến dịch
+  weak_days: 28, // tính giờ yếu từ N ngày gần nhất (mỗi thứ Hai tính lại)
+  weak_min_days: 3, // loại ngày có ít hơn N ngày số liệu thì dùng giờ của ngày thường (hoặc mặc định 17h–24h)
+  weak_hour_ratio_pct: 80, // giờ có ROAS < N% ROAS cả ngày là giờ yếu
+  weak_camp_min_expense: 100_000, // chiến dịch chi giờ yếu 28 ngày dưới N thì chưa đủ số để khóa
+  weak_lock_min_budget: 100_000, // khóa cứng: ngân sách thấp nhất
+  weak_lock_buffer: 2_000, // khóa cứng: ngân sách = đã tiêu hôm nay + khoản này (làm tròn lên 1.000)
+  weak_scale_max_pct: 20, // trong giờ yếu chỉ nối tối đa N% mỗi lần
+  weak_lock_auto: 1, // 1 = khóa cứng tự chạy không chờ duyệt (anh không thức duyệt buổi tối)
 };
 
 export type RuleParams = typeof DEFAULT_RULE_PARAMS;
@@ -132,6 +143,7 @@ export interface ShopSettings {
   mini_sale_days: number[]; // ngày sale nhỏ hằng tháng
   pre_sale_days: number; // số ngày trước ngày sale lớn cũng tính là cao điểm
   good_hours: number[]; // rỗng = tự tính
+  holiday_dates: string[]; // ngày lễ riêng shop (YYYY-MM-DD); rỗng = danh sách mặc định (weak-hours.ts)
   params: RuleParams;
 }
 
@@ -184,6 +196,7 @@ export async function loadSettings(shopId: number): Promise<ShopSettings> {
     mini_sale_days: (r.mini_sale_days ?? [1, 15, 20, 25]).map(Number),
     pre_sale_days: Number(r.pre_sale_days ?? 2),
     good_hours: (r.good_hours ?? []).map(Number),
+    holiday_dates: (r.holiday_dates ?? []).map(String),
     params: { ...DEFAULT_RULE_PARAMS, ...(r.rule_params ?? {}) },
   };
 }
@@ -236,7 +249,10 @@ export function increaseLimit(s: ShopSettings, date = vnDate(), fast = false): n
 
 /** Việc tăng ngân sách được tự chạy không chờ duyệt (tăng theo luật, nới lại sau siết). */
 export function autoRunnable(s: ShopSettings, source: string, action: string, before: any, after: any): boolean {
-  if (!s.params.auto_scale_up || action !== "change_budget") return false;
+  if (action !== "change_budget") return false;
+  // Khóa cứng giờ yếu: hạ ngân sách về sát số đã tiêu, tự chạy khi anh cho (weak_lock_auto).
+  if (source === "rule:weak_lock") return !!s.params.weak_lock_auto && Number(after?.budget ?? 0) > 0;
+  if (!s.params.auto_scale_up) return false;
   if (source !== "rule:scale_up" && source !== "rule:restore") return false;
   const b = Number(before?.budget ?? 0);
   return b > 0 && Number(after?.budget ?? 0) > b;

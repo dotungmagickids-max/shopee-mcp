@@ -88,6 +88,16 @@ const PARAM_LABELS: Record<keyof typeof DEFAULT_RULE_PARAMS, string> = {
   price_test_max_running: "Thử giá: số mã thử cùng lúc (≤ 3)",
   price_test_min_units30: "Thử giá: chỉ thử mã bán ≥ N cái/30 ngày",
   price_test_discount_id: "Thử giá: id chương trình giảm giá của shop (0 = tắt)",
+  weak_hours_enabled: "Giờ yếu: bật luật (1 = bật, 0 = tắt)",
+  weak_lock_campaign: "Giờ yếu: chỉ áp cho chiến dịch id này (chạy thử; 0 = mọi chiến dịch)",
+  weak_days: "Giờ yếu: tính từ N ngày gần nhất (tính lại mỗi thứ Hai)",
+  weak_min_days: "Giờ yếu: loại ngày có ít hơn N ngày số liệu thì dùng giờ ngày thường",
+  weak_hour_ratio_pct: "Giờ yếu: giờ có ROAS < N% ROAS cả ngày",
+  weak_camp_min_expense: "Giờ yếu: chiến dịch chi giờ yếu 28 ngày ≥ N mới xét khóa",
+  weak_lock_min_budget: "Giờ yếu: khóa cứng, ngân sách thấp nhất (đ)",
+  weak_lock_buffer: "Giờ yếu: khóa cứng, ngân sách = đã tiêu + N (đ)",
+  weak_scale_max_pct: "Giờ yếu: chiến dịch trên hòa vốn chỉ nối tối đa N% mỗi lần",
+  weak_lock_auto: "Giờ yếu: khóa cứng tự chạy không chờ duyệt (1 = có)",
 };
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {

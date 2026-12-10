@@ -7,6 +7,7 @@ import { shopName } from "./config";
 import { automationBlocked, editsLimit, isPeakDay, loadSettings, SALE_TIER_VI, saleTier, type ShopSettings } from "./settings";
 import { vnd } from "./telegram";
 import { addDays, vnDate, vnDayStartUnix, vnHour } from "./time";
+import { DAY_TYPE_VI, hoursLabel, weakNow } from "./weak-hours";
 
 const n = (v: unknown) => Number(v ?? 0) || 0;
 const MAX_PROPOSALS_PER_RUN = 15;
@@ -274,6 +275,21 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
     );
   }
 
+  // Luật giờ yếu (anh chốt 11/12/2026): null khi tắt, ngày trước sale / sale / trước lễ, hoặc chưa có bảng.
+  const weak = await weakNow(s, today, hour);
+  // Chiến dịch đã khóa cứng hôm nay: giữ tới 0h, không nới ở giờ tốt xen giữa các giờ yếu.
+  const weakLocked = new Set<number>();
+  if (weak) {
+    const { data: locks } = await db()
+      .from("autopilot_actions")
+      .select("campaign_id")
+      .eq("shop_id", shopId)
+      .eq("source", "rule:weak_lock")
+      .in("status", ["executed", "dry_run"])
+      .gte("created_at", new Date(vnDayStartUnix(today) * 1000).toISOString());
+    for (const r of locks ?? []) weakLocked.add(Number(r.campaign_id));
+  }
+
   const candidates: (ProposalInput & { priority: number; fast?: boolean })[] = [];
   const stuck = new Map<number, string>(); // chiến dịch chạm ngân sách mà không tăng → lý do
   for (const c of camps) {
@@ -288,8 +304,12 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
     const normalDaily = normalDailySpend(s, days);
     const startBudget = startBudgetFor(s, normalDaily);
 
-    // Đang bị siết: chỉ xét nới lại khi sang khung giờ tốt kế tiếp (mỗi ngày nới 1 lần).
+    // Giờ yếu với chiến dịch này (đang thử trên 1 chiến dịch thì chỉ chiến dịch đó).
+    const weakHere = !!weak?.weak && (!p.weak_lock_campaign || p.weak_lock_campaign === c.campaign_id);
+
+    // Đang bị siết: chỉ xét nới lại khi sang khung giờ tốt kế tiếp (mỗi ngày nới 1 lần). Không nới trong giờ yếu.
     if (c.throttled_at) {
+      if (weakHere || weakLocked.has(c.campaign_id)) continue;
       const throttledAt = Date.parse(c.throttled_at);
       const startOfWindow = Date.parse(`${today}T${String(windowStart(good, hour)).padStart(2, "0")}:00:00+07:00`);
       if (good.has(hour) && throttledAt < startOfWindow && !restoredToday.has(c.campaign_id)) {
@@ -306,6 +326,30 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
         });
       }
       continue;
+    }
+
+    // Khóa cứng giờ yếu: ROAS giờ yếu 28 ngày của chiến dịch < hòa vốn
+    // → ngân sách về sát số đã tiêu (tối thiểu weak_lock_min_budget), dừng tới 0h; reset 0h nới lại như cũ.
+    if (weakHere) {
+      const a = weak!.camps[String(c.campaign_id)];
+      const be = c.econ?.breakeven ?? null;
+      const wRoas = a && a.e > 0 ? a.g / a.e : null;
+      if (a && be && wRoas != null && a.e >= p.weak_camp_min_expense && wRoas < be) {
+        const lockTo = Math.max(p.weak_lock_min_budget, Math.ceil((exp + p.weak_lock_buffer) / 1000) * 1000);
+        if (c.campaign_budget === 0 || lockTo < c.campaign_budget) {
+          candidates.push({
+            priority: 0,
+            shop_id: shopId,
+            campaign_id: c.campaign_id,
+            action: "change_budget",
+            before: { budget: c.campaign_budget },
+            after: { budget: lockTo, throttle: true, weak_lock: true, restore_budget: c.campaign_budget > 0 ? c.campaign_budget : s.start_budget },
+            reason: `Khóa cứng giờ yếu (${DAY_TYPE_VI[weak!.type]}, giờ yếu ${hoursLabel([...weak!.hours])}): ROAS giờ yếu 28 ngày của chiến dịch ${wRoas.toFixed(1)} < hòa vốn ${be.toFixed(1)} (chi ${vnd(a.e)}). Hôm nay đã tiêu ${vnd(exp)}, ROAS ${roas.toFixed(1)}. Ngân sách về ${vnd(lockTo)}, dừng tới 0h.`,
+            source: "rule:weak_lock",
+          });
+        }
+        continue; // chiến dịch lỗ giờ yếu: không tăng, không xét siết thêm
+      }
     }
 
     // Tăng ngân sách: sắp tiêu hết (theo tỉ lệ đã tiêu hoặc theo tốc độ tiêu) và đang hiệu quả.
@@ -344,12 +388,16 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
       const econ = c.econ?.margin ? c.econ : shopEcon;
       const ownPct = econ && gmv > 0 ? (100 * (gmv * econ.margin - exp * (1 + p.ad_fee_pct / 100))) / (gmv * (1 - econ.cancel_rate) * (1 - econ.return_rate)) : null;
       const blocked = roasOk ? floorBlock(c.econ?.class, portfolio.pct, ownPct, portfolio.share, p) : null;
-      if ((nearFull || burning) && roasOk && !blocked) {
-        const fast = burning || exhausted;
+      // Giờ yếu: không tăng mạnh, không tiêu nhanh; chỉ nối khi sắp hết tiền (đã tiêu ≥ 90% hoặc sắp hết theo tốc độ)
+      // và ROAS hôm nay đạt mục tiêu (không dùng ROAS 3 ngày đầu ngày), mỗi lần tối đa weak_scale_max_pct.
+      const weakOk = !weakHere || ((exp >= 0.9 * c.campaign_budget || burning) && !early && !decayed && roas >= tgt);
+      if ((nearFull || burning) && roasOk && !blocked && weakOk) {
+        const fast = !weakHere && (burning || exhausted);
         const step = Math.max(p.scale_min_step, (c.campaign_budget * stepPct) / 100);
         // Tiêu nhanh: thêm đủ tiêu tiếp burn_cover_hours giờ theo tốc độ hiện tại (trần mỗi lần fast_max_increase_pct).
         const cover = fast ? peakRate * p.burn_cover_hours : 0;
-        const wanted = Math.round((c.campaign_budget + Math.max(step, cover)) / 1000) * 1000;
+        const full = Math.round((c.campaign_budget + Math.max(step, cover)) / 1000) * 1000;
+        const wanted = weakHere ? Math.min(full, Math.floor((c.campaign_budget * (1 + p.weak_scale_max_pct / 100)) / 1000) * 1000) : full;
         const why = burning && rate > 0
           ? `đang tiêu ${vnd(Math.round(rate))}/giờ, còn ~${Math.max(0, Math.round(minutesLeft))} phút là hết`
           : `đã tiêu ${vnd(exp)} (${Math.round((exp / c.campaign_budget) * 100)}% ngân sách)`;
@@ -364,7 +412,7 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
           action: "change_budget",
           before: { budget: c.campaign_budget },
           after: { budget: wanted, ...(fast ? { fast: true } : {}) },
-          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost ? `; ${boost}` : ""}`,
+          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost && !weakHere ? `; ${boost}` : ""}${weakHere ? `; giờ yếu: chỉ nối tối đa ${p.weak_scale_max_pct}%` : ""}`,
           source: "rule:scale_up",
         });
         continue;
@@ -374,7 +422,9 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
         const prof = ownPct != null ? `, lãi hôm nay ~${Math.round(ownPct)}%` : "";
         stuck.set(
           c.campaign_id,
-          decayed
+          weakHere && roasOk && !blocked && !weakOk
+            ? `giờ yếu: chỉ nối khi ROAS hôm nay ${roas.toFixed(1)} ≥ ${tgtLabel}`
+            : decayed
             ? `ROAS hôm nay ${roas.toFixed(1)} tụt dưới ${p.scale_decay_pct}% ROAS 7 ngày (${roas7.toFixed(1)}): phanh, chờ ROAS hồi`
             : !roasOk
               ? early
