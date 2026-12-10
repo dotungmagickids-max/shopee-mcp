@@ -121,7 +121,7 @@ describe("bàn chăm khách: tổng kết và lịch chăm lại", () => {
 
 describe("bàn chăm khách: máy chủ kéo tin Pancake thành thẻ (không dùng AI)", () => {
   const P = { id: "111", ten: "Magic Kids" };
-  const H = { id: "111_999", capNhat: Date.parse("2026-12-11T03:00:00Z"), ten: "Khách thử" };
+  const H = { id: "111_999", capNhat: Date.parse("2026-12-11T03:00:00Z"), ten: "Khách thử", adIds: [] as string[] };
   const m = (id: string, gio: string, tu: "khach" | "shop", chu: string, anh: string[] = []) => ({
     id, inserted_at: `2026-12-11T${gio}`, message: chu,
     from: tu === "shop" ? { id: "111", admin_name: "Vân" } : { id: "999" },
@@ -185,5 +185,30 @@ describe("bàn chăm khách: máy chủ kéo tin Pancake thành thẻ (không d�
     // Khách nhắn sau khi AI ghi thẻ → chờ soạn.
     const v2 = keo.xuLyHoiThoai(H, [...t, ...tin(m("5", "03:20:00", "khach", "Có màu đen không"))], P, the) as any;
     assert.equal(v2.du_lieu.cho_soan, true);
+  });
+});
+
+describe("bàn chăm khách: thẻ quảng cáo trong đoạn chat, giữ xuống dòng", () => {
+  const P = { id: "111", ten: "Magic Kids" };
+  it("tin nhiều dòng giữ xuống dòng, bỏ thẻ HTML", () => {
+    assert.equal(keo.chuTin("Thông tin áo\r✔ Giá: 160K\r\n* Combo 3 áo   135K<br>Freeship <b>250k</b>"), "Thông tin áo\n✔ Giá: 160K\n* Combo 3 áo 135K\nFreeship 250k");
+  });
+
+  it("tin quảng cáo khách bấm: thành thẻ quảng cáo, tra tên và mã sản phẩm theo mã quảng cáo của hội thoại", () => {
+    const ad = keo.tinChoThe({ id: "ad-1", inserted_at: "2026-12-10T16:07:58", from: { id: "111" }, attachments: [{ type: "ad_click", url: "https://www.facebook.com/1619210810246172" }] }, "111")!;
+    assert.deepEqual([ad.who, ad.qc!.url, ad.qc!.ad_id, ad.text], ["shop", "https://www.facebook.com/1619210810246172", "", ""]);
+    const hoi = keo.tinChoThe({ id: "m2", inserted_at: "2026-12-10T16:08:03", from: { id: "999" }, message: "Tư vấn" }, "111")!;
+    const H = { id: "111_999", capNhat: 1, ten: "Khách thử", adIds: ["120238033", "120249682769460434"] };
+    const v = keo.xuLyHoiThoai(H, [ad, hoi], P, null, new Map([["120249682769460434", { ten: "QD26036-P01-A01", ma: "QD26036" }]])) as any;
+    assert.equal(v.viec, "ghi");
+    assert.deepEqual(v.du_lieu.quang_cao, { url: "https://www.facebook.com/1619210810246172", ad_id: "120249682769460434", ten: "QD26036-P01-A01", ma: "QD26036", anh: "" });
+    assert.deepEqual(v.du_lieu.thread[0].qc.ma, "QD26036");
+    assert.equal(v.du_lieu.ask, "Tư vấn");
+    assert.deepEqual(keo.rutHoiThoaiMoi({ id: "111_999", type: "INBOX", updated_at: "2026-12-11T02:00:00", ad_ids: ["120249682769460434"] })!.adIds, ["120249682769460434"]);
+  });
+
+  it("video, ghi âm, tệp khác có nhãn riêng", () => {
+    const t = (type: string) => keo.tinChoThe({ id: "x", inserted_at: "2026-12-10T16:07:58", from: { id: "999" }, attachments: [{ type }] }, "111")!.text;
+    assert.deepEqual([t("video"), t("audio"), t("file")], ["[video]", "[ghi âm]", "[tệp đính kèm]"]);
   });
 });

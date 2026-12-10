@@ -123,6 +123,11 @@ header a{color:#fff;font-size:13px;white-space:nowrap}
 .it .st{font-size:12px;color:var(--mute)}
 .soan{font-size:13.5px;color:#5b3a94;background:#f3ecfc;border-radius:8px;padding:6px 10px}
   .bi{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px}.bb.anh .bi{margin-bottom:0}
+.moc{justify-self:center;font-size:12px;color:var(--mute);margin:4px 0}
+.gio{display:block;font-size:10.5px;color:#8a8a8a;text-align:right;margin-top:2px}
+.bb.qcb{background:#fffbe6;border:1px solid #eadfae;padding:6px}
+.qc{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;white-space:normal}.qc img{width:72px;height:72px;margin:0;flex:none}
+.qc .qt{font-size:11.5px;color:#8a6100;text-transform:uppercase;letter-spacing:.03em}.qc a{color:#1d5fa8}
 /* Tin dài hoặc có link không được đẩy trang rộng ra: cột chi tiết co theo màn hình, chữ tự xuống dòng. */
 #detail,.card,.th,.blk,.prods{min-width:0}
 .card{overflow-x:clip}
@@ -208,6 +213,15 @@ function combosOf(c){const ask=prodsOf(c)[0];if(!ask)return[];const kd=kindOf(as
     for(const m of items){const g=CATALOG.find(x=>x.ma===m);if(!g||!g.gia_so||!inStock(m,c.size)){ok=false;break}
       tong+=(cnt[m]>=2&&PRICE2[m])?PRICE2[m]:g.gia_so;von+=g.von||0}
     return ok?{...k,items,tong,lai:tong-von,free:tong>=500}:null}).filter(Boolean).sort((a,b)=>b.lai-a.lai)}
+// Thẻ quảng cáo / bài đăng khách bấm: tên quảng cáo, mã và ảnh sản phẩm (ảnh lấy từ danh mục nếu Pancake không trả).
+function qcHtml(q){const k=q.ma?CATALOG.find(x=>x.ma===q.ma):null,anh=url(q.anh)?q.anh:(k&&k.images&&k.images[0])||'';
+  return `<div class="qc">${img(anh)}<div><div class="qt">📣 Khách bấm quảng cáo</div>${q.ten?`<div><b>${esc(q.ten)}</b></div>`:''}${q.ma?`<div>${esc(q.ma)}${k?' · '+esc(k.ten)+' · '+esc(k.gia):''}</div>`:'<div class="out">Chưa tra được mã sản phẩm của quảng cáo này</div>'}${url(q.url)?`<a href="${url(q.url)}" target="_blank" rel="noopener noreferrer">mở quảng cáo</a>`:''}</div></div>`}
+const ngayTin=t=>{const d=new Date(t);if(isNaN(d))return '';const n=new Date(),k=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);
+  return k===0?'Hôm nay':k===1?'Hôm qua':d.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:d.getFullYear()===n.getFullYear()?undefined:'numeric'})};
+function threadHtml(c){let truoc='';return c.thread.map(t=>{const ng=t.luc?ngayTin(t.luc):'',moc=ng&&ng!==truoc?`<div class="moc">${esc(ng)}</div>`:'';if(ng)truoc=ng;
+  if(t.qc)return moc+`<div class="bb me qcb">${qcHtml(t.qc)}${t.text?esc(t.text):''}</div>`;
+  const gio=t.luc?`<span class="gio">${esc(new Date(t.luc).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}))}</span>`:'';
+  return moc+`<div class="bb ${t.who==='shop'?'me':''} ${(t.imgs||[]).length&&!t.text?'anh':''}">${(t.imgs||[]).length?`<div class="bi">${t.imgs.map(u=>img(u)).join('')}</div>`:''}${esc(t.text||'')}${gio}</div>`}).join('')}
 function render(){
   const chans=['Tất cả',...new Set(DATA.cards.map(c=>c.channel).filter(Boolean))];if(!chans.includes(FILTER))FILTER='Tất cả';
   $('#filters').innerHTML=chans.map(c=>`<button class="${c===FILTER?'on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
@@ -236,9 +250,10 @@ function render(){
     <div class="top"><span class="name">${esc(c.customer)}</span><span class="chan">${esc(c.channel)}</span>
       <span class="wait">${m===null?'':m<60?'chờ '+m+' phút':'chờ '+Math.floor(m/60)+' giờ '+m%60+' phút'}</span></div>
     ${c.profile?`<div class="pf">👤 ${esc(c.profile)}</div>`:''}
-    ${(c.thread||[]).length?`<div class="th"><span class="lbl">Hội thoại gần nhất</span>${c.thread.map(t=>`<div class="bb ${t.who==='shop'?'me':''} ${(t.imgs||[]).length&&!t.text?'anh':''}">${(t.imgs||[]).length?`<div class="bi">${t.imgs.map(u=>img(u)).join('')}</div>`:''}${esc(t.text||'')}</div>`).join('')}</div>`:''}
+    ${(c.thread||[]).length?`<div class="th"><span class="lbl">Hội thoại gần nhất</span>${threadHtml(c)}</div>`:''}
     <div class="ask"><b>Khách hỏi:</b> ${esc(c.ask)}</div>
     ${(c.customer_images||[]).length?`<div class="blk"><span class="lbl">Ảnh khách gửi</span><div class="cimgs imgs">${c.customer_images.map(u=>img(u)).join('')}</div></div>`:''}
+    ${c.quang_cao&&!c.post?`<div class="post">📣 <b>Quảng cáo khách bấm:</b> ${esc(c.quang_cao.ten||'')}${c.quang_cao.ma?' → <b>'+esc(c.quang_cao.ma)+'</b>':' (chưa tra được mã)'} ${url(c.quang_cao.url)?`· <a href="${url(c.quang_cao.url)}" target="_blank" rel="noopener noreferrer">mở quảng cáo</a>`:''}</div>`:''}
     ${c.post?`<div class="post">📌 <b>Bài viết / quảng cáo khách hỏi:</b> ${esc(c.post.title||'')} ${url(c.post.url)?`· <a href="${url(c.post.url)}" target="_blank" rel="noopener noreferrer">mở bài</a>`:''}</div>`:''}
     <div class="blk"><span class="lbl">Sản phẩm khách hỏi (Ngọc Anh nhận định — sai/thiếu thì sửa ở đây) ${c.chac?`<span class="cf ${esc(c.chac)}">${({chac:'✔ CHẮC',ngo:'? NGỜ',khong:'✖ KHÔNG RÕ'})[c.chac]||''}</span>`:''} ${c.can_cu?`<span class="cc">căn cứ: ${esc(c.can_cu)}</span>`:''}</span><div class="prods">
       ${prodsOf(c).map(p=>`<div class="prod"><b>${esc(p.ma)}</b> ${esc(p.ten||'')} · ${esc(p.gia||'')}${lk?'':` <span class="x" data-id="${esc(c.id)}" data-ma="${esc(p.ma)}" title="Bỏ sản phẩm này">×</span>`}<br>${stockHtml(p.ma,c.size,p.ton)}</div>`).join('')||'<span class="noimg">Chưa rõ sản phẩm</span>'}

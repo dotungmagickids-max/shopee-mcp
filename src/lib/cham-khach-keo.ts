@@ -5,7 +5,7 @@
  * Chỉ các page có khóa trong PANCAKE_PAGE_TOKENS và hội thoại INBOX; kênh khác AI vẫn tự ghi thẻ như cũ.
  */
 import { db } from "./supabase";
-import { boThe, gioPancake, pageTokens, type PageKhoa } from "./cskh/pancake-chat";
+import { gioPancake, pageTokens, type PageKhoa } from "./cskh/pancake-chat";
 import type { TheRow, TrangThai } from "./cham-khach";
 
 const BASE = "https://pages.fm/api/public_api";
@@ -25,12 +25,41 @@ async function lay(duong: string, thamSo: Record<string, string>, nhan: string):
   return body;
 }
 
+/** Thẻ quảng cáo / bài đăng khách bấm vào (Pancake hiện thành một khung có ảnh và tên quảng cáo). */
+export interface TheQc {
+  url: string;
+  ad_id: string;
+  ten: string; // tên quảng cáo (vd QD26036-P01-A01), điền sau khi tra bảng fb_ad_daily
+  ma: string; // mã sản phẩm của quảng cáo
+  anh: string;
+}
+
 export interface TinThe {
   who: "khach" | "shop";
   text: string;
   imgs: string[];
   luc: number;
+  qc?: TheQc;
 }
+
+/** Bỏ thẻ HTML nhưng GIỮ xuống dòng (Pancake hiện tin nhiều dòng; trang dùng white-space: pre-line). */
+export function chuTin(s: unknown): string {
+  return String(s ?? "")
+    .replace(/<br\s*\/?>(?!\n)/gi, "\n")
+    .replace(/<\/(p|div)>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+const LA_QC = /ad_click|ad_preview|^ad$|post|link|template|fallback|share/i;
+const chuoiDau = (...xs: unknown[]) => xs.find((x): x is string => typeof x === "string" && x.trim() !== "")?.trim() ?? "";
 
 const laHttps = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 600;
 
@@ -46,15 +75,40 @@ export function tinChoThe(m: any, page: string): TinThe | null {
     .map((a) => a?.url ?? a?.preview_url ?? a?.payload?.url)
     .filter(laHttps)
     .slice(0, 6);
-  const text = boThe(m?.original_message ?? m?.message).slice(0, 600);
-  if (!text && !imgs.length) return dk.length ? { who: laShop ? "shop" : "khach", text: "[tệp đính kèm]", imgs: [], luc } : null;
-  return { who: laShop ? "shop" : "khach", text, imgs, luc };
+  const text = chuTin(m?.original_message ?? m?.message).slice(0, 1200);
+  const who = laShop ? "shop" : "khach";
+  // Quảng cáo / bài đăng khách bấm: giữ đường dẫn, mã quảng cáo, tên và ảnh nếu Pancake có trả.
+  const a = dk.find((x) => LA_QC.test(String(x?.type ?? "")) && !/photo|image|sticker|video|audio|file/i.test(String(x?.type ?? "")));
+  if (a || String(m.id).startsWith("ad-")) {
+    const url = chuoiDau(a?.url, a?.link, a?.payload?.url, a?.post_url);
+    const qc: TheQc = {
+      url: laHttps(url) ? url : "",
+      ad_id: chuoiDau(a?.ad_id, a?.payload?.ad_id, m?.ad_id).replace(/\D/g, "").slice(0, 30),
+      ten: chuoiDau(a?.name, a?.title, a?.ad_name, a?.payload?.title).slice(0, 120),
+      ma: "",
+      anh: [a?.image_url, a?.picture, a?.thumbnail_url, a?.preview_url, a?.payload?.image_url, a?.post_attachments?.[0]?.url].find(laHttps) ?? "",
+    };
+    return { who: "shop", text, imgs, luc, qc };
+  }
+  if (!text && !imgs.length) {
+    if (!dk.length) return null;
+    const kieu = String(dk[0]?.type ?? "").toLowerCase();
+    return { who, text: /video/.test(kieu) ? "[video]" : /audio/.test(kieu) ? "[ghi âm]" : "[tệp đính kèm]", imgs: [], luc };
+  }
+  return { who, text, imgs, luc };
 }
 
 export interface HoiThoaiMoi {
   id: string;
   capNhat: number;
   ten: string;
+  /** Mã các quảng cáo khách đã bấm (Pancake ghi ở hội thoại), mới nhất cuối. */
+  adIds: string[];
+}
+
+export interface TenQc {
+  ten: string;
+  ma: string;
 }
 
 /** Hội thoại INBOX trong danh sách Pancake trả về: mã, giờ cập nhật, tên khách hiện trên Pancake. */
@@ -62,7 +116,8 @@ export function rutHoiThoaiMoi(c: any): HoiThoaiMoi | null {
   const id = String(c?.id ?? "");
   if (!id || id.length > 100 || String(c?.type ?? "INBOX").toUpperCase() !== "INBOX") return null;
   const ten = String(c?.from?.name ?? c?.customers?.[0]?.name ?? c?.page_customer?.name ?? "").trim().slice(0, 80);
-  return { id, capNhat: gioPancake(c?.updated_at), ten: ten || `Khách …${id.slice(-4)}` };
+  const adIds = (Array.isArray(c?.ad_ids) ? c.ad_ids : []).map((x: unknown) => String(x).replace(/\D/g, "")).filter(Boolean).slice(-10);
+  return { id, capNhat: gioPancake(c?.updated_at), ten: ten || `Khách …${id.slice(-4)}`, adIds };
 }
 
 /** Mã thẻ = mã hội thoại Pancake, trùng cách phiên CSKH đặt mã thẻ, để máy chủ và AI ghi chung một thẻ. */
@@ -79,8 +134,27 @@ export type ViecKeo =
  * - Tin cuối của khách: tạo thẻ, hoặc cập nhật hội thoại của thẻ đang chờ; thẻ đã xong mà khách nhắn tiếp thì mở lại (rev + 1).
  * - `cho_soan` = AI chưa soạn cho tin khách mới nhất (so `soan_cho` AI ghi lúc soạn với giờ tin khách cuối).
  */
-export function xuLyHoiThoai(h: HoiThoaiMoi, tin: TinThe[], p: Pick<PageKhoa, "id" | "ten">, cu: (Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { cap_nhat?: string }) | null): ViecKeo {
+export function xuLyHoiThoai(
+  h: HoiThoaiMoi,
+  tin: TinThe[],
+  p: Pick<PageKhoa, "id" | "ten">,
+  cu: (Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { cap_nhat?: string }) | null,
+  tenQc: Map<string, TenQc> = new Map()
+): ViecKeo {
   const ds = [...tin].sort((a, b) => a.luc - b.luc);
+  // Điền tên quảng cáo và mã sản phẩm cho các thẻ quảng cáo trong đoạn chat. Thẻ không có mã quảng cáo thì lấy theo thứ tự
+  // các quảng cáo khách đã bấm ở hội thoại (thẻ cuối ứng với quảng cáo mới nhất).
+  const theQc = ds.filter((t) => t.qc);
+  theQc.forEach((t, i) => {
+    const q = t.qc!;
+    if (!q.ad_id) q.ad_id = h.adIds[h.adIds.length - (theQc.length - i)] ?? "";
+    const n = tenQc.get(q.ad_id);
+    if (n) {
+      q.ten = q.ten || n.ten;
+      q.ma = n.ma;
+    }
+  });
+  const qcCuoi = theQc[theQc.length - 1]?.qc ?? null;
   const cuoi = ds[ds.length - 1];
   if (!cuoi) return { viec: "bo_qua" };
   if (cuoi.who === "shop") return cu && (cu.trang_thai === "cho" || cu.trang_thai === "soan_lai") ? { viec: "dong" } : { viec: "bo_qua" };
@@ -108,7 +182,9 @@ export function xuLyHoiThoai(h: HoiThoaiMoi, tin: TinThe[], p: Pick<PageKhoa, "i
     pk_tin_cuoi: tinCuoiLuc,
     ask: duoi.map((t) => t.text || "[ảnh]").join(" · ").slice(0, 600),
     customer_images: duoi.flatMap((t) => t.imgs).slice(0, 6),
-    thread: ds.slice(-SO_TIN).map((t) => ({ who: t.who, text: t.text, imgs: t.imgs })),
+    thread: ds.slice(-SO_TIN).map((t) => ({ who: t.who, text: t.text, imgs: t.imgs, luc: new Date(t.luc).toISOString(), ...(t.qc ? { qc: t.qc } : {}) })),
+    // Quảng cáo khách bấm gần nhất (để người duyệt và AI biết khách đang hỏi mẫu nào).
+    quang_cao: qcCuoi && (qcCuoi.ten || qcCuoi.ma || qcCuoi.url) ? qcCuoi : (old.quang_cao ?? null),
     cho_soan: choSoan,
   };
   if (typeof du_lieu.draft !== "string") du_lieu.draft = "";
@@ -129,7 +205,7 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
   await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now }, cap_nhat: new Date(now).toISOString() });
 
   const tu = now - CUA_SO_GIO * 3600_000;
-  const out = { moi: 0, cap_nhat: 0, dong: 0, da_doc: 0, loi: [] as string[] };
+  const out = { moi: 0, cap_nhat: 0, dong: 0, da_doc: 0, loi: [] as string[], dinh_kem_la: {} as Record<string, string[]> };
   for (const p of pages) {
     if (Date.now() - now > hanMs) break;
     try {
@@ -141,13 +217,21 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
       const { data: cuRows, error } = await db().from("cham_khach_the").select("id, rev, trang_thai, du_lieu, cap_nhat").in("id", ids);
       if (error) throw new Error(error.message);
       const cu = new Map((cuRows ?? []).map((r) => [r.id, r as Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { id: string; cap_nhat: string }]));
+      const tenQc = await docTenQc(doi.flatMap((h) => h.adIds));
       for (const h of doi) {
         if (Date.now() - now > hanMs) break;
         const mb = await lay(`/v1/pages/${encodeURIComponent(p.id)}/conversations/${encodeURIComponent(h.id)}/messages`, { page_access_token: p.khoa }, "tin nhắn");
         out.da_doc++;
         const tin = ((mb?.messages ?? []) as any[]).map((m) => tinChoThe(m, p.id)).filter((t): t is TinThe => !!t);
+        // Ghi lại TÊN TRƯỜNG (không ghi giá trị) của các tệp đính kèm không phải ảnh, để biết Pancake trả gì cho thẻ quảng cáo / sản phẩm.
+        for (const m of (mb?.messages ?? []) as any[])
+          for (const a of Array.isArray(m?.attachments) ? m.attachments : []) {
+            const k = String(a?.type ?? "?").slice(0, 30);
+            if (/^(photo|image|sticker)$/i.test(k) || out.dinh_kem_la[k]) continue;
+            out.dinh_kem_la[k] = [...Object.keys(a ?? {}), ...Object.keys(a?.payload ?? {}).map((x) => `payload.${x}`)].slice(0, 40);
+          }
         const id = idThe(p.id, h.id);
-        const v = xuLyHoiThoai(h, tin, p, cu.get(id) ?? null);
+        const v = xuLyHoiThoai(h, tin, p, cu.get(id) ?? null, tenQc);
         const luc = new Date().toISOString();
         if (v.viec === "dong") {
           const r = await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: luc }).eq("id", id).in("trang_thai", ["cho", "soan_lai"]);
@@ -172,6 +256,24 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
   return out;
 }
 
+/** Tên quảng cáo và mã sản phẩm theo mã quảng cáo, từ bảng số quảng cáo Facebook (fb_ad_daily). Lỗi thì trả rỗng. */
+async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
+  const out = new Map<string, TenQc>();
+  const ids = [...new Set(adIds.filter(Boolean))].slice(0, 200);
+  if (!ids.length) return out;
+  const { data, error } = await db().from("fb_ad_daily").select("ad_id, ad_name, product_code, ngay").in("ad_id", ids).order("ngay", { ascending: false }).limit(2000);
+  if (error) return out;
+  for (const r of data ?? []) {
+    const cu = out.get(r.ad_id);
+    // Dòng mới nhất cho tên; mã sản phẩm lấy dòng mới nhất CÓ mã (ngày chưa có đơn thì cột mã trống).
+    if (!cu) out.set(r.ad_id, { ten: String(r.ad_name ?? ""), ma: String(r.product_code ?? "") });
+    else if (!cu.ma && r.product_code) cu.ma = String(r.product_code);
+  }
+  // Tên quảng cáo dạng QD26036-P01-A01: mã sản phẩm là phần đầu, dùng khi bảng chưa có mã.
+  for (const v of out.values()) if (!v.ma) v.ma = /^[A-Z]{2,4}\d{5}/.exec(v.ten.toUpperCase())?.[0] ?? "";
+  return out;
+}
+
 /** Thẻ đang chờ AI soạn câu (cho phiên CSKH): tin khách mới mà chưa có câu soạn cho tin đó. Cũ trước. */
 export async function docCanSoan(toiDa = 30) {
   const { data, error } = await db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, tao_luc").eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true").order("tao_luc").limit(toiDa);
@@ -180,7 +282,7 @@ export async function docCanSoan(toiDa = 30) {
     const d = r.du_lieu as Record<string, unknown>;
     return {
       id: r.id, rev: r.rev, kenh: r.kenh, customer: d.customer, customer_at: d.customer_at, ask: d.ask, customer_images: d.customer_images, thread: d.thread,
-      page_id: d.page_id, conversation_id: d.conversation_id, cau_soan_cu: d.draft || null, san_pham_cu: d.products ?? null,
+      page_id: d.page_id, conversation_id: d.conversation_id, quang_cao: d.quang_cao ?? null, cau_soan_cu: d.draft || null, san_pham_cu: d.products ?? null,
     };
   });
 }
