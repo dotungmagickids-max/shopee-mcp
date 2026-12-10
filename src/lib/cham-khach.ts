@@ -327,7 +327,7 @@ export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-
 }
 
 /** Các trường máy chủ kéo từ Pancake: AI ghi thẻ không được ghi đè. */
-const TRUONG_MAY_CHU = ["customer", "channel", "page_id", "conversation_id", "nguon_tin", "customer_at", "pk_tin_cuoi", "ask", "customer_images", "thread", "quang_cao"] as const;
+const TRUONG_MAY_CHU = ["customer", "channel", "page_id", "conversation_id", "nguon_tin", "customer_at", "pk_tin_cuoi", "pk_v", "ask", "customer_images", "thread", "quang_cao"] as const;
 
 /**
  * AI ghi câu soạn lên thẻ do máy chủ kéo từ Pancake: giữ hội thoại và thông tin khách máy chủ đã kéo, nhận phần AI soạn
