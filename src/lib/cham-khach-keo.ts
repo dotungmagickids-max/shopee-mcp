@@ -65,7 +65,8 @@ export function rutHoiThoaiMoi(c: any): HoiThoaiMoi | null {
   return { id, capNhat: gioPancake(c?.updated_at), ten: ten || `Khách …${id.slice(-4)}` };
 }
 
-export const idThe = (page: string, hoiThoai: string) => `pk-${page}-${hoiThoai}`.slice(0, 120);
+/** Mã thẻ = mã hội thoại Pancake, trùng cách phiên CSKH đặt mã thẻ, để máy chủ và AI ghi chung một thẻ. */
+export const idThe = (_page: string, hoiThoai: string) => hoiThoai.slice(0, 120);
 
 export type ViecKeo =
   | { viec: "bo_qua" }
@@ -78,7 +79,7 @@ export type ViecKeo =
  * - Tin cuối của khách: tạo thẻ, hoặc cập nhật hội thoại của thẻ đang chờ; thẻ đã xong mà khách nhắn tiếp thì mở lại (rev + 1).
  * - `cho_soan` = AI chưa soạn cho tin khách mới nhất (so `soan_cho` AI ghi lúc soạn với giờ tin khách cuối).
  */
-export function xuLyHoiThoai(h: HoiThoaiMoi, tin: TinThe[], p: Pick<PageKhoa, "id" | "ten">, cu: Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> | null): ViecKeo {
+export function xuLyHoiThoai(h: HoiThoaiMoi, tin: TinThe[], p: Pick<PageKhoa, "id" | "ten">, cu: (Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { cap_nhat?: string }) | null): ViecKeo {
   const ds = [...tin].sort((a, b) => a.luc - b.luc);
   const cuoi = ds[ds.length - 1];
   if (!cuoi) return { viec: "bo_qua" };
@@ -92,11 +93,14 @@ export function xuLyHoiThoai(h: HoiThoaiMoi, tin: TinThe[], p: Pick<PageKhoa, "i
   const old = (cu?.du_lieu ?? {}) as Record<string, unknown>;
   const moLai = !!cu && cu.trang_thai !== "cho" && cu.trang_thai !== "soan_lai";
   if (cu && !moLai && old.pk_tin_cuoi === tinCuoiLuc) return { viec: "bo_qua" };
-  const choSoan = old.soan_cho !== tinCuoiLuc;
+  // Thẻ AI tự ghi trước đó (chưa qua máy chủ kéo) mà đã có câu soạn, ghi SAU tin khách cuối: coi như đã soạn cho tin này.
+  const aiDaSoan = !moLai && !!cu && old.nguon_tin !== "pancake" && typeof old.draft === "string" && old.draft.trim() !== "" && Date.parse(cu.cap_nhat ?? "") >= cuoi.luc;
+  const choSoan = !aiDaSoan && old.soan_cho !== tinCuoiLuc;
   const du_lieu: Record<string, unknown> = {
     ...(moLai ? {} : old),
+    ...(aiDaSoan ? { soan_cho: tinCuoiLuc } : {}),
     customer: h.ten,
-    channel: p.ten,
+    channel: (!moLai && typeof old.channel === "string" && old.channel) || p.ten,
     page_id: p.id,
     conversation_id: h.id,
     nguon_tin: "pancake",
@@ -134,9 +138,9 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
       const doi = ds.filter((h) => daXem[`${p.id}|${h.id}`] !== h.capNhat).sort((a, b) => b.capNhat - a.capNhat).slice(0, TOI_DA_MOI_PAGE);
       if (!doi.length) continue;
       const ids = doi.map((h) => idThe(p.id, h.id));
-      const { data: cuRows, error } = await db().from("cham_khach_the").select("id, rev, trang_thai, du_lieu").in("id", ids);
+      const { data: cuRows, error } = await db().from("cham_khach_the").select("id, rev, trang_thai, du_lieu, cap_nhat").in("id", ids);
       if (error) throw new Error(error.message);
-      const cu = new Map((cuRows ?? []).map((r) => [r.id, r as Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { id: string }]));
+      const cu = new Map((cuRows ?? []).map((r) => [r.id, r as Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { id: string; cap_nhat: string }]));
       for (const h of doi) {
         if (Date.now() - now > hanMs) break;
         const mb = await lay(`/v1/pages/${encodeURIComponent(p.id)}/conversations/${encodeURIComponent(h.id)}/messages`, { page_access_token: p.khoa }, "tin nhắn");
@@ -150,7 +154,7 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
           if (r.error) throw new Error(r.error.message);
           out.dong++;
         } else if (v.viec === "ghi") {
-          const r = await db().from("cham_khach_the").upsert({ id, rev: v.rev, kenh: p.ten, trang_thai: v.trang_thai, du_lieu: v.du_lieu, nguon: "pancake", cap_nhat: luc });
+          const r = await db().from("cham_khach_the").upsert({ id, rev: v.rev, kenh: String(v.du_lieu.channel ?? p.ten), trang_thai: v.trang_thai, du_lieu: v.du_lieu, nguon: "pancake", cap_nhat: luc });
           if (r.error) throw new Error(r.error.message);
           if (cu.has(id)) out.cap_nhat++;
           else out.moi++;

@@ -174,6 +174,16 @@ describe("bàn chăm khách: máy chủ kéo tin Pancake thành thẻ (không d�
   });
 
   it("id thẻ ổn định theo page và hội thoại", () => {
-    assert.equal(keo.idThe("111", "111_999"), "pk-111-111_999");
+    assert.equal(keo.idThe("111", "111_999"), "111_999", "trùng mã thẻ phiên CSKH tự đặt");
+  });
+
+  it("thẻ AI đã tự ghi (có câu soạn, ghi sau tin khách cuối): máy chủ chỉ bổ sung hội thoại, không báo chờ soạn, giữ tên kênh", () => {
+    const t = tin(m("2", "02:58:00", "khach", "Giá bao nhiêu"));
+    const the = { rev: 1, trang_thai: "cho" as const, cap_nhat: "2026-12-11T03:10:00Z", du_lieu: { draft: "Dạ 169K ạ", channel: "FB Magic Kids", products: [{ ma: "QD26001" }] } };
+    const v = keo.xuLyHoiThoai(H, t, P, the) as any;
+    assert.deepEqual([v.viec, v.rev, v.du_lieu.cho_soan, v.du_lieu.draft, v.du_lieu.channel, v.du_lieu.nguon_tin], ["ghi", 1, false, "Dạ 169K ạ", "FB Magic Kids", "pancake"]);
+    // Khách nhắn sau khi AI ghi thẻ → chờ soạn.
+    const v2 = keo.xuLyHoiThoai(H, [...t, ...tin(m("5", "03:20:00", "khach", "Có màu đen không"))], P, the) as any;
+    assert.equal(v2.du_lieu.cho_soan, true);
   });
 });
