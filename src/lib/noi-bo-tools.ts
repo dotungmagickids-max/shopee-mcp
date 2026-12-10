@@ -245,17 +245,20 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
           "`the`: danh sách thẻ, mỗi thẻ có id (ổn định theo cuộc chat), rev (tăng 1 mỗi lần soạn lại) và các trường như bản thử: customer, channel, customer_at (ISO), ask, customer_images[], post{title,url}, " +
           "products[{ma,ten,gia,ton}], chac (chac|ngo|khong), can_cu, size, upsell[], upsell_in_draft[], info, warn, images[], draft, tag_after, hot, page_id, conversation_id, content_ids. " +
           "Thẻ người duyệt đã bấm mà rev không tăng thì giữ nguyên (trả về trong giu_nguyen). `dong`: id thẻ rút khỏi bàn (khách đã được trả lời). " +
-          "`ton` {lay_luc, ton:{mã:{màu:{size:số}}}}, `danh_muc` [...], `combo` [...]: thay cả khối khi truyền.",
+          "`ton` {lay_luc, ton:{mã:{màu:{size:số}}}}, `danh_muc` [...], `combo` [...]: thay cả khối khi truyền. " +
+          "`cham_lai`: các dòng lịch chăm lại theo quy trình (trang /cham-khach/luu), mỗi dòng {the_id, loai (bao_gia_im | nhan_hang | hen_tay | mã loại mới), hen (YYYY-MM-DD), ghi_chu, ket_qua, trang_thai (cho | xong), " +
+          "khach {customer, channel, ask, products[], thread[]}}; khach chỉ cần khi không có thẻ cùng id trên bàn. Chỉ ghi lịch, không gửi tin.",
         inputSchema: {
           the: z.array(z.object({ id: z.string().trim().min(1).max(120), rev: z.coerce.number().int().min(0).max(999).default(0) }).passthrough()).max(100).default([]),
           dong: z.array(z.string().trim().min(1).max(120)).max(200).default([]),
           ton: z.object({ lay_luc: z.string().max(40).default(""), ton: z.record(z.string(), z.record(z.string(), z.record(z.string(), z.coerce.number()))) }).optional(),
           danh_muc: z.array(z.object({ ma: z.string().trim().min(1).max(40) }).passthrough()).max(300).optional(),
           combo: z.array(z.object({ id: z.string().trim().min(1).max(40) }).passthrough()).max(30).optional(),
+          cham_lai: z.array(z.object({ the_id: z.string().trim().min(1).max(120), loai: z.string().regex(/^[a-z0-9_]{1,40}$/).default("hen_tay") }).passthrough()).max(200).optional(),
         },
         annotations: rw,
       },
-      safe(async (a: { the: { id: string; rev: number }[]; dong: string[]; ton?: unknown; danh_muc?: unknown; combo?: unknown }) => {
+      safe(async (a: { the: { id: string; rev: number }[]; dong: string[]; ton?: unknown; danh_muc?: unknown; combo?: unknown; cham_lai?: Record<string, unknown>[] }) => {
         const ck = await import("./cham-khach");
         for (const t of a.the) if (JSON.stringify(t).length > 20_000) throw new Error(`Thẻ ${t.id} quá lớn (trên 20.000 ký tự)`);
         const out: Record<string, unknown> = {};
@@ -263,6 +266,16 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
         if (a.danh_muc) { await ck.ghiKv("danh_muc", a.danh_muc); out.danh_muc = "đã ghi"; }
         if (a.combo) { await ck.ghiKv("combo", a.combo); out.combo = "đã ghi"; }
         if (a.the.length || a.dong.length) Object.assign(out, await ck.ghiThe(a.the, a.dong));
+        if (a.cham_lai?.length) {
+          const loi: string[] = [];
+          let ok = 0;
+          for (const d of a.cham_lai) {
+            const k = await ck.ghiChamLai(d, "may-ai");
+            if ("error" in k) loi.push(`${String(d.the_id)}: ${k.error}`);
+            else ok++;
+          }
+          out.cham_lai = { da_ghi: ok, ...(loi.length ? { loi } : {}) };
+        }
         return out;
       })
     );

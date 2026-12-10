@@ -100,8 +100,12 @@ describe("bàn chăm khách: tổng kết và lịch chăm lại", () => {
   });
 
   it("ghi lịch chăm lại: kiểm kết quả, ngày hẹn, không có gì thì từ chối", () => {
-    assert.deepEqual(ck.chuanChamLai({ card_id: "a", ket_qua: "can_nhac", hen: "2026-12-14", ghi_chu: " chờ lương " }), { the_id: "a", cot: { ket_qua: "can_nhac", hen: "2026-12-14", ghi_chu: "chờ lương" } });
-    assert.deepEqual(ck.chuanChamLai({ card_id: "a", trang_thai: "xong" }), { the_id: "a", cot: { trang_thai: "xong" } });
+    assert.deepEqual(ck.chuanChamLai({ card_id: "a", ket_qua: "can_nhac", hen: "2026-12-14", ghi_chu: " chờ lương " }), { the_id: "a", loai: "hen_tay", cot: { ket_qua: "can_nhac", hen: "2026-12-14", ghi_chu: "chờ lương" } });
+    assert.deepEqual(ck.chuanChamLai({ card_id: "a", trang_thai: "xong" }), { the_id: "a", loai: "hen_tay", cot: { trang_thai: "xong" } });
+    // Loại chăm theo quy trình: nhận hàng, báo giá chưa phản hồi; loại mới thêm sau vẫn nhận.
+    assert.deepEqual(ck.chuanChamLai({ the_id: "k1", loai: "nhan_hang", hen: "2026-12-14", khach: { customer: "Khách mẫu" } }), { the_id: "k1", loai: "nhan_hang", cot: { khach: { customer: "Khách mẫu" }, hen: "2026-12-14" } });
+    assert.equal((ck.chuanChamLai({ card_id: "a", loai: "sinh_nhat_be", hen: "2026-12-14" }) as any).loai, "sinh_nhat_be");
+    assert.equal(ck.chuanChamLai({ card_id: "a", loai: "Nhận hàng", hen: "2026-12-14" }), "Loại chăm không hợp lệ");
     assert.equal(ck.chuanChamLai({ card_id: "a", ket_qua: "xyz" }), "Kết quả không hợp lệ");
     assert.equal(ck.chuanChamLai({ card_id: "a", hen: "14/12" }), "Ngày hẹn không hợp lệ");
     assert.equal(ck.chuanChamLai({ card_id: "a" }), "Chưa có gì để lưu");

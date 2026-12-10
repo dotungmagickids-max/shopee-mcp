@@ -184,10 +184,16 @@ export function conNgay(hen: string | null | undefined, now: number = Date.now()
 }
 
 /** Kiểm thân yêu cầu ghi lịch chăm lại; trả các cột cần ghi hoặc câu lỗi. */
-export function chuanChamLai(body: any): { the_id: string; cot: Record<string, unknown> } | string {
-  const the_id = chuoi(body?.card_id, 120);
+export function chuanChamLai(body: any): { the_id: string; loai: string; cot: Record<string, unknown> } | string {
+  const the_id = chuoi(body?.card_id ?? body?.the_id, 120);
   if (!the_id) return "Thiếu mã thẻ";
+  const loai = body?.loai === undefined || body.loai === "" ? "hen_tay" : String(body.loai);
+  if (!/^[a-z0-9_]{1,40}$/.test(loai)) return "Loại chăm không hợp lệ";
   const cot: Record<string, unknown> = {};
+  if (body?.khach && typeof body.khach === "object" && !Array.isArray(body.khach)) {
+    if (JSON.stringify(body.khach).length > 8000) return "Tóm tắt khách quá dài";
+    cot.khach = body.khach;
+  }
   if (body?.ket_qua !== undefined) {
     if (body.ket_qua !== "" && !KET_QUA.includes(body.ket_qua)) return "Kết quả không hợp lệ";
     cot.ket_qua = body.ket_qua || null;
@@ -199,8 +205,18 @@ export function chuanChamLai(body: any): { the_id: string; cot: Record<string, u
   if (body?.ghi_chu !== undefined) cot.ghi_chu = chuoi(body.ghi_chu, 500);
   if (body?.trang_thai !== undefined) cot.trang_thai = body.trang_thai === "xong" ? "xong" : "cho";
   if (!Object.keys(cot).length) return "Chưa có gì để lưu";
-  return { the_id, cot };
+  return { the_id, loai, cot };
 }
+
+/**
+ * Loại chăm lại (anh nói rõ 11/12/2026): tin nhắc lại theo quy trình anh đặt, thêm loại mới sau này được.
+ * Loại chưa có tên ở đây vẫn ghi và hiện được (hiện bằng mã).
+ */
+export const LOAI_CHAM: Record<string, string> = {
+  bao_gia_im: "Đã báo giá, khách chưa phản hồi",
+  nhan_hang: "Hỏi thăm sau khi nhận hàng",
+  hen_tay: "Người trực hẹn",
+};
 
 /** Tóm tắt khách của một thẻ cho trang Chăm lại và hội thoại. */
 function tomTatKhach(dl: Record<string, unknown>) {
@@ -377,7 +393,7 @@ export async function docTongKet(days: number, mau: boolean) {
 export async function docLuu() {
   const now = Date.now();
   const [cl, qd] = await Promise.all([
-    db().from("cham_khach_cham_lai").select("the_id, ket_qua, hen, ghi_chu, trang_thai, boi, cap_nhat").order("cap_nhat", { ascending: false }).limit(500),
+    db().from("cham_khach_cham_lai").select("the_id, loai, khach, ket_qua, hen, ghi_chu, trang_thai, boi, cap_nhat").order("cap_nhat", { ascending: false }).limit(500),
     db().from("cham_khach_quyet_dinh").select("id, the_id, hanh_dong, noi_dung, boi, luc").in("hanh_dong", ["send", "edit_send", "skip"]).order("luc", { ascending: false }).limit(300),
   ]);
   const loi = cl.error ?? qd.error;
@@ -389,7 +405,7 @@ export async function docLuu() {
     if (r.error) throw r.error;
     for (const t of r.data ?? []) the.set(t.id, t.du_lieu as Record<string, unknown>);
   }
-  const lich = (cl.data ?? []).map((f) => ({ card_id: f.the_id, ket_qua: f.ket_qua, hen: f.hen, ghi_chu: f.ghi_chu, trang_thai: f.trang_thai, by: f.boi, at: f.cap_nhat, con_ngay: conNgay(f.hen, now), khach: tomTatKhach(the.get(f.the_id) ?? {}) }));
+  const lich = (cl.data ?? []).map((f) => ({ card_id: f.the_id, loai: f.loai, loai_ten: LOAI_CHAM[f.loai] ?? f.loai, ket_qua: f.ket_qua, hen: f.hen, ghi_chu: f.ghi_chu, trang_thai: f.trang_thai, by: f.boi, at: f.cap_nhat, con_ngay: conNgay(f.hen, now), khach: tomTatKhach(the.get(f.the_id) ?? (f.khach as Record<string, unknown> | null) ?? {}) }));
   const theoThe = new Map(lich.map((f) => [f.card_id, f]));
   const hoiThoai = (qd.data ?? []).map((d) => {
     const f = theoThe.get(d.the_id);
@@ -401,13 +417,13 @@ export async function docLuu() {
       followup: f ? { ket_qua: f.ket_qua, hen: f.hen, ghi_chu: f.ghi_chu, trang_thai: f.trang_thai, con_ngay: f.con_ngay } : null,
     };
   });
-  return { lich, hoi_thoai: hoiThoai };
+  return { lich, hoi_thoai: hoiThoai, loai_cham: LOAI_CHAM };
 }
 
 export async function ghiChamLai(body: any, boi: string): Promise<{ ok: true } | { error: string; status: 400 }> {
   const q = chuanChamLai(body);
   if (typeof q === "string") return { error: q, status: 400 };
-  const { error } = await db().from("cham_khach_cham_lai").upsert({ the_id: q.the_id, ...q.cot, boi, cap_nhat: new Date().toISOString() });
+  const { error } = await db().from("cham_khach_cham_lai").upsert({ the_id: q.the_id, loai: q.loai, ...q.cot, boi, cap_nhat: new Date().toISOString() }, { onConflict: "the_id,loai" });
   if (error) throw error;
   return { ok: true };
 }
