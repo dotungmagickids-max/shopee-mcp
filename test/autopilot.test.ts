@@ -889,6 +889,24 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.match(a.reason, /giờ yếu: chỉ nối tối đa 20%/);
   });
 
+  it("giờ yếu: mỗi chiến dịch chỉ nối tối đa 2 lần mỗi ngày", async (t) => {
+    if (!weakSetup({ cooldown_minutes: 0, fast_cooldown_minutes: 0 })) return t.skip("hôm nay là ngày sale");
+    tables.autopilot_weak_hours[0].data.camps = {};
+    seedCampaign({ campaign_budget: 100_000 });
+    seedHour(0, { clicks: 20, expense: 99_000, broad_gmv: 1_400_000 });
+    // Lệnh nối cũ vừa chạy; cooldown đặt 0 để chỉ kiểm giới hạn số lần.
+    const dayStart = new Date(Date.now() - 1000).toISOString();
+    const done = (id: number) => ({ id, shop_id: 111, campaign_id: 1, action: "change_budget", source: "rule:scale_up", status: "executed", after: { budget: 1, weak: true }, created_at: dayStart, executed_at: dayStart });
+    tables.autopilot_actions.push(done(901));
+    assert.equal((await rules.evaluateIntraday(111)).proposals, 1, "mới nối 1 lần: còn được nối lần 2");
+    assert.match(tables.autopilot_actions.at(-1)!.reason, /lần 2\/2/);
+    tables.autopilot_actions = [done(901), done(902)];
+    const res = await rules.evaluateIntraday(111);
+    assert.equal(res.proposals, 0, "đã nối 2 lần: thôi");
+    assert.equal(res.stuck, 1);
+    assert.match(tables.ads_campaigns[0].scale_block ?? "đã nối đủ 2 lần", /đã nối đủ 2 lần/);
+  });
+
   it("luật tắt (mặc định) thì không khóa", async () => {
     weakSetup({ weak_hours_enabled: 0 });
     seedCampaign({ campaign_budget: 400_000, econ: { breakeven: 5, target: 8 } });
