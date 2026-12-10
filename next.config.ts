@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
     return [{ source: "/san-xuat", destination: "/kho#sx", permanent: false }];
   },
 
+  // Bàn chăm khách: trình duyệt trong Zalo hay giữ bản trang cũ sau khi sửa giao diện → luôn hỏi lại máy chủ.
+  async headers() {
+    return [{ source: "/cham-khach/:path*", headers: [{ key: "Cache-Control", value: "no-cache, must-revalidate" }] }, { source: "/cham-khach", headers: [{ key: "Cache-Control", value: "no-cache, must-revalidate" }] }];
+  },
+
   // OAuth discovery documents live under /.well-known; serve them from API routes.
   // Clients may append the resource path (e.g. /.well-known/oauth-protected-resource/api/mcp).
   async rewrites() {
