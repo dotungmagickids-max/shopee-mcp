@@ -802,8 +802,10 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.equal(weakMod.dayType(s, "2026-12-12"), "sale");
     assert.equal(weakMod.dayType(s, "2026-12-13"), "sau_sale");
     assert.equal(weakMod.dayType(s, "2026-12-16"), "thuong");
-    assert.equal(weakMod.dayType(s, "2026-12-23"), "truoc_le");
-    assert.equal(weakMod.dayType(s, "2026-12-24"), "le");
+    assert.equal(weakMod.dayType(s, "2026-12-24"), "thuong", "Noel không nghỉ làm: không tính là lễ");
+    assert.equal(weakMod.dayType(s, "2027-04-29"), "truoc_le");
+    assert.equal(weakMod.dayType(s, "2027-04-30"), "le");
+    assert.equal(weakMod.dayType(S({ holiday_dates: ["2026-12-24"] }), "2026-12-23"), "truoc_le", "anh thêm ngày riêng được");
     assert.equal(weakMod.dayType(s, "2027-01-01"), "sale", "trùng ngày sale lớn thì tính là sale");
     assert.equal(weakMod.mondayOf("2026-12-11"), "2026-12-07");
     assert.equal(weakMod.mondayOf("2026-12-14"), "2026-12-14");

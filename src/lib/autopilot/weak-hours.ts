@@ -28,19 +28,20 @@ export const APPLY_TYPES: DayType[] = ["thuong", "sau_sale", "le"];
 /** Khởi đầu khi chưa đủ số: 17h–23h (tới 0h) ngày thường. */
 export const DEFAULT_WEAK = [17, 18, 19, 20, 21, 22, 23];
 
-/** Ngày lễ mặc định (đặt riêng shop ở autopilot_settings.holiday_dates). Ngày trùng ngày sale lớn thì tính là sale. */
+/**
+ * Ngày lễ mặc định: chỉ ngày nghỉ lễ cả nước được nghỉ làm (anh nói rõ 11/12/2026).
+ * Ngày trùng ngày sale lớn (1/1) thì tính là sale. Đặt riêng shop ở autopilot_settings.holiday_dates.
+ */
 export const LE_MAC_DINH = [
-  "2026-12-24", "2026-12-25",
   "2027-01-01",
   "2027-02-04", "2027-02-05", "2027-02-06", "2027-02-07", "2027-02-08", "2027-02-09", "2027-02-10", // Tết Đinh Mùi: mùng 1 = 06/02/2027
-  "2027-03-08",
   "2027-04-16", // Giỗ Tổ 10/3 âm
   "2027-04-30", "2027-05-01",
-  "2027-06-01",
   "2027-09-02",
-  "2027-10-20",
-  "2027-12-24", "2027-12-25",
 ];
+
+/** Ngày không nghỉ làm (Noel, 8/3, 1/6, 20/10): KHÔNG tính là lễ, chờ anh quyết. Muốn tính thì thêm vào holiday_dates cùng các ngày trên. */
+export const LE_TUY_CHON = ["2026-12-24", "2026-12-25", "2027-03-08", "2027-06-01", "2027-10-20", "2027-12-24", "2027-12-25"];
 
 export function holidays(s: ShopSettings): string[] {
   return s.holiday_dates?.length ? s.holiday_dates : LE_MAC_DINH;
