@@ -207,6 +207,13 @@ describe("bàn chăm khách: thẻ quảng cáo trong đoạn chat, giữ xuốn
     assert.deepEqual(keo.rutHoiThoaiMoi({ id: "111_999", type: "INBOX", updated_at: "2026-12-11T02:00:00", ad_ids: ["120249682769460434"] })!.adIds, ["120249682769460434"]);
   });
 
+  it("mã sản phẩm của quảng cáo lấy theo tên quảng cáo, không lấy mã bán nhiều nhất", () => {
+    assert.equal(keo.maCuaQuangCao("QD26036-P01-A01", "ADT25002"), "QD26036");
+    assert.equal(keo.maCuaQuangCao("adt25002 - video 3", "QD26001"), "ADT25002");
+    assert.equal(keo.maCuaQuangCao("Bài viết: Sale 12.12", "QD26001"), "QD26001", "tên không có mã: dùng mã bán nhiều nhất");
+    assert.equal(keo.maCuaQuangCao("Bài viết: Sale 12.12", ""), "");
+  });
+
   it("video, ghi âm, tệp khác có nhãn riêng", () => {
     const t = (type: string) => keo.tinChoThe({ id: "x", inserted_at: "2026-12-10T16:07:58", from: { id: "999" }, attachments: [{ type }] }, "111")!.text;
     assert.deepEqual([t("video"), t("audio"), t("file")], ["[video]", "[ghi âm]", "[tệp đính kèm]"]);

@@ -217,7 +217,7 @@ function combosOf(c){const ask=prodsOf(c)[0];if(!ask)return[];const kd=kindOf(as
 function qcHtml(q){const k=q.ma?CATALOG.find(x=>x.ma===q.ma):null,anh=url(q.anh)?q.anh:(k&&k.images&&k.images[0])||'';
   return `<div class="qc">${img(anh)}<div><div class="qt">📣 Khách bấm quảng cáo</div>${q.ten?`<div><b>${esc(q.ten)}</b></div>`:''}${q.ma?`<div>${esc(q.ma)}${k?' · '+esc(k.ten)+' · '+esc(k.gia):''}</div>`:'<div class="out">Chưa tra được mã sản phẩm của quảng cáo này</div>'}${url(q.url)?`<a href="${url(q.url)}" target="_blank" rel="noopener noreferrer">mở quảng cáo</a>`:''}</div></div>`}
 const ngayTin=t=>{const d=new Date(t);if(isNaN(d))return '';const n=new Date(),k=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);
-  return k===0?'Hôm nay':k===1?'Hôm qua':d.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',year:d.getFullYear()===n.getFullYear()?undefined:'numeric'})};
+  const p2=x=>String(x).padStart(2,'0');return k===0?'Hôm nay':k===1?'Hôm qua':p2(d.getDate())+'/'+p2(d.getMonth()+1)+(d.getFullYear()===n.getFullYear()?'':'/'+d.getFullYear())};
 function threadHtml(c){let truoc='';return c.thread.map(t=>{const ng=t.luc?ngayTin(t.luc):'',moc=ng&&ng!==truoc?`<div class="moc">${esc(ng)}</div>`:'';if(ng)truoc=ng;
   if(t.qc)return moc+`<div class="bb me qcb">${qcHtml(t.qc)}${t.text?esc(t.text):''}</div>`;
   const gio=t.luc?`<span class="gio">${esc(new Date(t.luc).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}))}</span>`:'';
