@@ -1,4 +1,5 @@
 import { docLuu, docTongKet, docTrang, ghiChamLai, ghiQuyetDinh } from "@/lib/cham-khach";
+import { keoTin } from "@/lib/cham-khach-keo";
 import { tenTuVe } from "@/lib/tai-khoan";
 
 export const runtime = "nodejs";
@@ -36,6 +37,8 @@ export async function GET(request: Request) {
       return json({ ten, ...(await docTongKet(days, sp.get("mau") === "1")) });
     }
     if (sp.get("phan") === "luu") return json({ ten, ...(await docLuu()) });
+    // ?phan=keo: máy chủ kéo tin khách mới từ Pancake thành thẻ (chỉ đọc Pancake, không dùng AI); trang gọi nền mỗi 15 giây.
+    if (sp.get("phan") === "keo") return json({ ten, keo: await keoTin() });
     return json({ ten, ...(await docTrang()) });
   } catch (err) {
     return traLoi("đọc", err);

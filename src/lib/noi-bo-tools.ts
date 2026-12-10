@@ -212,16 +212,23 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
       description:
         "Đọc Bàn chăm khách (/cham-khach). phan=quyet_dinh: các quyết định người duyệt đã bấm mà AI chưa xử lý (send / edit_send: gửi đúng `noi_dung.text` kèm `noi_dung.images`; " +
         "skip: để người làm; redraft: soạn lại theo products / upsell / note rồi ghi lại thẻ với rev + 1), kèm page_id và conversation_id của thẻ. Thẻ có the_mau=true là thẻ mẫu, KHÔNG gửi cho khách. " +
-        "phan=the: các thẻ đang trên bàn và trạng thái. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. Chỉ đọc.",
+        "phan=the: các thẻ đang trên bàn và trạng thái. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. " +
+        "phan=can_soan: thẻ máy chủ đã kéo từ Pancake (tin khách mới, kèm hội thoại) đang chờ AI soạn câu — soạn rồi ghi lại bằng mk_cham_khach_ghi với đúng id và rev trả về " +
+        "(chỉ cần gửi phần AI soạn: products, chac, can_cu, size, draft, images, upsell, info, warn, tag_after, order, profile; hội thoại máy chủ tự giữ). Gọi phan này cũng làm máy chủ kéo tin mới một lượt. Chỉ đọc.",
       inputSchema: {
-        phan: z.enum(["quyet_dinh", "the", "bai_hoc"]).default("quyet_dinh"),
+        phan: z.enum(["quyet_dinh", "the", "bai_hoc", "can_soan"]).default("quyet_dinh"),
         so_ngay: z.coerce.number().int().min(1).max(60).default(7).describe("bai_hoc: số ngày gần nhất"),
         toi_da: z.coerce.number().int().min(1).max(200).default(50),
       },
       annotations: ro,
     },
-    safe(async ({ phan, so_ngay, toi_da }: { phan: "quyet_dinh" | "the" | "bai_hoc"; so_ngay: number; toi_da: number }) => {
+    safe(async ({ phan, so_ngay, toi_da }: { phan: "quyet_dinh" | "the" | "bai_hoc" | "can_soan"; so_ngay: number; toi_da: number }) => {
       const ck = await import("./cham-khach");
+      if (phan === "can_soan") {
+        const k = await import("./cham-khach-keo");
+        const keo = await k.keoTin().catch((err) => ({ loi: [err instanceof Error ? err.message : String(err)] }));
+        return { keo, can_soan: await k.docCanSoan(toi_da) };
+      }
       if (phan === "quyet_dinh") return { quyet_dinh: await ck.docQuyetDinhCho(toi_da) };
       if (phan === "bai_hoc") return { bai_hoc: await ck.docBaiHoc(so_ngay, toi_da) };
       const t = await ck.docTrang();

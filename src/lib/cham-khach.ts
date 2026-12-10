@@ -294,11 +294,11 @@ export async function ghiQuyetDinh(body: any, boi: string): Promise<{ ok: true; 
  */
 export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-ai") {
   const ids = cards.map((c) => c.id);
-  const cu = new Map<string, { rev: number; trang_thai: TrangThai }>();
+  const cu = new Map<string, { rev: number; trang_thai: TrangThai; du_lieu: Record<string, unknown> }>();
   if (ids.length) {
-    const { data, error } = await db().from("cham_khach_the").select("id, rev, trang_thai").in("id", ids);
+    const { data, error } = await db().from("cham_khach_the").select("id, rev, trang_thai, du_lieu").in("id", ids);
     if (error) throw error;
-    for (const r of data ?? []) cu.set(r.id, r as { rev: number; trang_thai: TrangThai });
+    for (const r of data ?? []) cu.set(r.id, r as { rev: number; trang_thai: TrangThai; du_lieu: Record<string, unknown> });
   }
   const now = new Date().toISOString();
   const ghi: Record<string, unknown>[] = [];
@@ -309,7 +309,7 @@ export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-
     const o = cu.get(id);
     if (o && rev < o.rev) { giu.push(id); continue; }
     if (o && rev === o.rev && o.trang_thai !== "cho") { giu.push(id); continue; }
-    ghi.push({ id, rev, kenh: chuoi(duLieu.channel, 60) || null, trang_thai: "cho", du_lieu: duLieu, nguon, cap_nhat: now });
+    ghi.push({ id, rev, kenh: chuoi(o?.du_lieu?.channel ?? duLieu.channel, 60) || null, trang_thai: "cho", du_lieu: gopTheAi(o?.du_lieu, duLieu), nguon, cap_nhat: now });
   }
   if (ghi.length) {
     const { error } = await db().from("cham_khach_the").upsert(ghi);
@@ -321,8 +321,25 @@ export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-
     if (error) throw error;
     daDong = data?.length ?? 0;
   }
-  await ghiKv("trang_thai", { updated: now });
+  const { data: tt } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "trang_thai").maybeSingle();
+  await ghiKv("trang_thai", { ...((tt?.du_lieu ?? {}) as Record<string, unknown>), updated: now });
   return { da_ghi: ghi.length, giu_nguyen: giu, da_dong: daDong };
+}
+
+/** Các trường máy chủ kéo từ Pancake: AI ghi thẻ không được ghi đè. */
+const TRUONG_MAY_CHU = ["customer", "channel", "page_id", "conversation_id", "nguon_tin", "customer_at", "pk_tin_cuoi", "ask", "customer_images", "thread"] as const;
+
+/**
+ * AI ghi câu soạn lên thẻ do máy chủ kéo từ Pancake: giữ hội thoại và thông tin khách máy chủ đã kéo, nhận phần AI soạn
+ * (sản phẩm, câu soạn, ảnh…), và đánh dấu đã soạn cho tin khách mới nhất (cho_soan = false). Thẻ AI tự tạo thì ghi nguyên.
+ */
+export function gopTheAi(cu: Record<string, unknown> | undefined, moi: Record<string, unknown>): Record<string, unknown> {
+  if (cu?.nguon_tin !== "pancake") return moi;
+  const out: Record<string, unknown> = { ...cu, ...moi };
+  for (const k of TRUONG_MAY_CHU) out[k] = cu[k];
+  out.cho_soan = false;
+  out.soan_cho = cu.pk_tin_cuoi;
+  return out;
 }
 
 export async function ghiKv(khoa: KhoaKv, duLieu: unknown) {

@@ -121,6 +121,7 @@ header a{color:#fff;font-size:13px;white-space:nowrap}
 #login .err{color:var(--red);font-size:14.5px;min-height:20px}#login .btn{min-height:48px;font-size:16px;font-weight:600}
 .hide{display:none!important}
 .it .st{font-size:12px;color:var(--mute)}
+.soan{font-size:13.5px;color:#5b3a94;background:#f3ecfc;border-radius:8px;padding:6px 10px}
 @media (max-width:640px){header{padding-top:calc(8px + env(safe-area-inset-top))}.me{margin-left:auto}main#list{padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
 </style></head><body>
 <form id="login" class="hide" autocomplete="on">
@@ -210,7 +211,7 @@ function render(){
   $('#side').innerHTML=cards.map(c=>{const m=mins(c.customer_at);return `<div class="it ${level(c)} ${c.id===SEL?'sel':''} ${c.decided?'done':''}" data-sel="${esc(c.id)}">
     <div class="r1"><span class="nm">${esc(c.customer)}</span><span class="tm">${waitTxt(m)}</span></div>
     <div class="pv">${esc(c.ask)}</div>
-    <div class="bd"><span class="chan">${esc(c.channel)}</span>${c.order?'<span class="b ok">🧾 chốt</span>':''}${c.chac==='ngo'?'<span class="b am">? ngờ</span>':c.chac==='khong'?'<span class="b rd">✖ chưa rõ SP</span>':''}${c.sent?'<span class="b ok">✓ đã gửi</span>':c.skipped?'<span class="b am">⏭ người làm</span>':c.decided?'<span class="b ok">✓ đã duyệt</span>':c.redrafting?'<span class="b pp">⏳ soạn lại</span>':''}</div></div>`}).join('');
+    <div class="bd"><span class="chan">${esc(c.channel)}</span>${c.order?'<span class="b ok">🧾 chốt</span>':''}${c.chac==='ngo'?'<span class="b am">? ngờ</span>':c.chac==='khong'?'<span class="b rd">✖ chưa rõ SP</span>':''}${c.sent?'<span class="b ok">✓ đã gửi</span>':c.skipped?'<span class="b am">⏭ người làm</span>':c.decided?'<span class="b ok">✓ đã duyệt</span>':c.redrafting?'<span class="b pp">⏳ soạn lại</span>':c.cho_soan?'<span class="b pp">✍ đang soạn</span>':''}</div></div>`}).join('');
   document.querySelectorAll('#side .it').forEach(i=>i.onclick=()=>{SEL=i.dataset.sel;$('#list').classList.add('open');render();window.scrollTo(0,0)});
   $('#detail').innerHTML=cards.filter(c=>c.id===SEL).map(c=>{const m=mins(c.customer_at),ch=changed(c),lk=locked(c);return `<button class="back">← Danh sách khách</button>
   <div class="card ${level(c)} ${c.decided?'done':''}" id="c-${esc(c.id)}">
@@ -233,7 +234,8 @@ function render(){
     ${c.warn?`<div class="warn">⚠ ${esc(c.warn)}</div>`:''}
     ${c.order?`<div class="od"><span class="lbl">🧾 Đơn nháp (khách đã chốt)</span>${(c.order.items||[]).map(i=>`<div>${esc(i.sl)} × <b>${esc(i.ma)}</b> ${esc(i.mau)} size ${esc(i.size)} · ${esc(i.gia)}K</div>`).join('')}<div>Ship: ${c.order.ship?esc(c.order.ship)+'K':'miễn ship'}</div><div class="tt">Tổng thu: ${esc(c.order.tong)}K</div><div>${c.order.dia_chi?'📍 '+esc(c.order.dia_chi):'<span class="out">Chưa có SĐT / địa chỉ</span>'}</div><button class="btn cp" data-id="${esc(c.id)}">📋 Chép đơn để lên POS</button></div>`:''}
     <span class="lbl">Ảnh sẽ gửi kèm</span><div class="imgs">${(c.images||[]).map(u=>img(u)).join('')||'<span class="noimg">Chưa có ảnh kèm</span>'}</div>
-    <textarea data-id="${esc(c.id)}" ${lk?'disabled':''}>${esc(DRAFT[c.id]??c.draft)}</textarea>
+    ${c.cho_soan&&!lk?`<div class="soan">✍ Tin mới của khách, Ngọc Anh đang soạn câu${c.draft?' (câu dưới là câu soạn cho tin trước)':''}. Cần trả lời ngay thì gõ câu vào ô dưới rồi bấm Gửi.</div>`:''}
+    <textarea data-id="${esc(c.id)}" ${lk?'disabled':''} placeholder="${c.cho_soan?'Đang chờ câu soạn… hoặc tự gõ câu trả lời ở đây':''}">${esc(DRAFT[c.id]??c.draft)}</textarea>
     <div class="row acts"><span class="tag">Thẻ sau: ${esc(c.tag_after||'—')}</span><span style="flex:1"></span>
       ${c.sent?`<span class="status">✓ Đã gửi${c.by?' · '+esc(c.by)+' duyệt':''}</span>`:c.skipped?`<span class="status" style="color:var(--mute)">⏭ Để người làm${c.by?' · '+esc(c.by):''}</span>`:c.decided?`<span class="status">✓ ${c.by?esc(c.by)+' đã duyệt':'Đã duyệt'} — Ngọc Anh gửi trong lượt quét tới</span>`:
         c.redrafting?`<span class="status wait2">⏳ Đang chờ Ngọc Anh soạn lại theo: ${esc(c.redraft_products||'ghi chú')}</span>`:`
@@ -300,7 +302,7 @@ async function load(force){if(!VE)return;
   let d;try{const r=await api('/api/cham-khach');if(!r.ok){$('#meta').textContent=r.j.error||'máy chủ lỗi';return}d=r.j}catch(e){if(e.message!=='401')$('#meta').textContent='mất kết nối máy chủ';return}
   TEN=d.ten||TEN;$('#me').textContent=TEN;CATALOG=d.catalog||[];COMBOS=d.combos||[];STOCK=d.stock||{ton:{}};FU=d.cham_lai||{};
   // thẻ đã có bản soạn mới (rev tăng) thì bỏ chỉnh sửa cũ của người duyệt
-  for(const c of d.cards){const o=DATA.cards.find(x=>x.id===c.id);if(o&&(o.rev||0)!==(c.rev||0)){delete PRODS[c.id];delete NOTE[c.id];delete DRAFT[c.id];delete UPS[c.id]}}
+  for(const c of d.cards){const o=DATA.cards.find(x=>x.id===c.id);if(o&&((o.rev||0)!==(c.rev||0)||(o.cho_soan&&!c.cho_soan&&!(DRAFT[c.id]||'').trim()))){delete PRODS[c.id];delete NOTE[c.id];delete DRAFT[c.id];delete UPS[c.id]}}
   DATA=d;try{render()}catch(e){console.error(e);$('#meta').textContent='lỗi hiển thị: '+e.message}
 }
 function vao(){$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#me').textContent=TEN;load(true)}
@@ -323,5 +325,8 @@ $('#zoom').onclick=()=>$('#zoom').style.display='none';
 $('#q').oninput=e=>{Q=e.target.value;render()};
 if(VE)vao();else dangXuat();
 setInterval(()=>{if(VE&&!document.hidden)load()},10000);
+// Nhờ máy chủ kéo tin khách mới từ Pancake (chỉ đọc, không dùng AI). Máy chủ tự giãn nếu nhiều người cùng mở trang.
+async function keo(){if(!VE||document.hidden)return;try{const r=await api('/api/cham-khach?phan=keo');const k=r.j&&r.j.keo;if(k&&(k.moi||k.cap_nhat||k.dong))load()}catch(e){}}
+setInterval(keo,15000);setTimeout(keo,1500);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&VE)load()});
 </script></body></html>

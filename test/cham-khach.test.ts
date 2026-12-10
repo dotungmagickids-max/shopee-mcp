@@ -11,6 +11,7 @@ delete process.env.CSKH_API_KEY;
 const ck = await import("../src/lib/cham-khach");
 const tk = await import("../src/lib/tai-khoan");
 const route = await import("../src/app/api/cham-khach/route");
+const keo = await import("../src/lib/cham-khach-keo");
 
 const the = (over: Record<string, unknown> = {}) => ({ rev: 2, trang_thai: "cho" as const, du_lieu: { draft: "Dạ mẫu này 169K ạ", images: ["https://a/1.jpg"] }, ...over });
 
@@ -115,5 +116,64 @@ describe("bàn chăm khách: tổng kết và lịch chăm lại", () => {
   it("ảnh chụp thẻ lúc bấm: kênh, phút chờ, sản phẩm, tổng đơn nháp", () => {
     const sn = ck.chupThe({ channel: "Magic Kids", customer_at: new Date(now - 5 * 60_000).toISOString(), chac: "ngo", products: [{ ma: "QD26001" }, { ma: "ADT26001" }], order: { tong: 338, items: [] } }, now);
     assert.deepEqual(sn, { channel: "Magic Kids", wait_min: 5, chac: "ngo", products: ["QD26001", "ADT26001"], order_tong: 338 });
+  });
+});
+
+describe("bàn chăm khách: máy chủ kéo tin Pancake thành thẻ (không dùng AI)", () => {
+  const P = { id: "111", ten: "Magic Kids" };
+  const H = { id: "111_999", capNhat: Date.parse("2026-12-11T03:00:00Z"), ten: "Khách thử" };
+  const m = (id: string, gio: string, tu: "khach" | "shop", chu: string, anh: string[] = []) => ({
+    id, inserted_at: `2026-12-11T${gio}`, message: chu,
+    from: tu === "shop" ? { id: "111", admin_name: "Vân" } : { id: "999" },
+    attachments: anh.map((url) => ({ type: "photo", url })),
+  });
+  const tin = (...ds: any[]) => ds.map((x) => keo.tinChoThe(x, "111")!).filter(Boolean);
+
+  it("đọc tin: bên gửi, chữ, ảnh https; bỏ tin đã gỡ", () => {
+    const t = keo.tinChoThe(m("1", "02:00:00", "khach", "<b>Quần này</b> còn size 140 không", ["https://a/1.jpg", "http://x/2.jpg"]), "111")!;
+    assert.deepEqual([t.who, t.text, t.imgs], ["khach", "Quần này còn size 140 không", ["https://a/1.jpg"]]);
+    assert.equal(keo.tinChoThe(m("2", "02:01:00", "shop", "Dạ còn ạ"), "111")!.who, "shop");
+    assert.equal(keo.tinChoThe({ ...m("3", "02:02:00", "khach", "x"), is_removed: true }, "111"), null);
+    assert.equal(keo.rutHoiThoaiMoi({ id: "c1", type: "COMMENT", updated_at: "2026-12-11T02:00:00" }), null, "chỉ lấy hộp thư");
+    assert.equal(keo.rutHoiThoaiMoi({ id: "111_999", type: "INBOX", updated_at: "2026-12-11T02:00:00", from: { name: "Khách thử" } })!.ten, "Khách thử");
+  });
+
+  it("tin cuối của khách, chưa có thẻ: tạo thẻ chờ soạn, gộp các tin khách liền cuối thành câu hỏi", () => {
+    const v = keo.xuLyHoiThoai(H, tin(m("1", "02:00:00", "shop", "Chào mẹ"), m("2", "02:58:00", "khach", "Giá bao nhiêu"), m("3", "02:59:00", "khach", "", ["https://a/1.jpg"])), P, null);
+    assert.equal(v.viec, "ghi");
+    if (v.viec !== "ghi") return;
+    assert.deepEqual([v.trang_thai, v.rev, v.du_lieu.cho_soan, v.du_lieu.draft, v.du_lieu.ask], ["cho", 0, true, "", "Giá bao nhiêu · [ảnh]"]);
+    assert.deepEqual([v.du_lieu.customer, v.du_lieu.channel, v.du_lieu.page_id, v.du_lieu.conversation_id], ["Khách thử", "Magic Kids", "111", "111_999"]);
+    assert.equal(v.du_lieu.customer_at, "2026-12-11T02:58:00.000Z", "giờ chờ tính từ tin khách đầu tiên chưa được trả lời");
+    assert.deepEqual(v.du_lieu.customer_images, ["https://a/1.jpg"]);
+    assert.equal((v.du_lieu.thread as any[]).length, 3);
+  });
+
+  it("AI soạn xong thì hết chờ soạn; khách nhắn tiếp thì chờ soạn lại, giữ câu soạn cũ và sản phẩm", () => {
+    const t1 = tin(m("2", "02:58:00", "khach", "Giá bao nhiêu"));
+    const v1 = keo.xuLyHoiThoai(H, t1, P, null) as any;
+    const sauAi = ck.gopTheAi(v1.du_lieu, { draft: "Dạ 169K ạ", products: [{ ma: "QD26001" }], thread: [], customer: "AI không được đổi tên" });
+    assert.deepEqual([sauAi.cho_soan, sauAi.draft, sauAi.customer, (sauAi.thread as any[]).length, sauAi.soan_cho], [false, "Dạ 169K ạ", "Khách thử", 1, "2026-12-11T02:58:00.000Z"]);
+    const the = { rev: 0, trang_thai: "cho" as const, du_lieu: sauAi };
+    assert.equal(keo.xuLyHoiThoai(H, t1, P, the).viec, "bo_qua", "không có tin mới: không ghi lại");
+    const v2 = keo.xuLyHoiThoai(H, [...t1, ...tin(m("5", "03:05:00", "khach", "Có màu đen không"))], P, the) as any;
+    assert.deepEqual([v2.viec, v2.rev, v2.du_lieu.cho_soan, v2.du_lieu.draft, v2.du_lieu.products.length, v2.du_lieu.ask], ["ghi", 0, true, "Dạ 169K ạ", 1, "Giá bao nhiêu · Có màu đen không"]);
+    assert.deepEqual(ck.gopTheAi(undefined, { draft: "x" }), { draft: "x" }, "thẻ AI tự tạo: ghi nguyên");
+  });
+
+  it("nhân viên đã trả lời trên Pancake: rút thẻ đang chờ; thẻ đã duyệt chờ gửi thì không đụng", () => {
+    const t = tin(m("2", "02:58:00", "khach", "Giá bao nhiêu"), m("3", "03:01:00", "shop", "Dạ 169K ạ"));
+    assert.equal(keo.xuLyHoiThoai(H, t, P, { rev: 0, trang_thai: "cho", du_lieu: {} }).viec, "dong");
+    assert.equal(keo.xuLyHoiThoai(H, t, P, null).viec, "bo_qua");
+    assert.equal(keo.xuLyHoiThoai(H, tin(m("2", "02:58:00", "khach", "alo")), P, { rev: 0, trang_thai: "duyet", du_lieu: {} }).viec, "bo_qua");
+  });
+
+  it("thẻ đã gửi mà khách nhắn tiếp: mở lại thẻ, rev tăng, câu soạn cũ bỏ", () => {
+    const v = keo.xuLyHoiThoai(H, tin(m("9", "03:30:00", "khach", "Chốt nhé")), P, { rev: 2, trang_thai: "da_gui", du_lieu: { draft: "câu cũ", products: [{ ma: "QD26001" }] } }) as any;
+    assert.deepEqual([v.viec, v.trang_thai, v.rev, v.du_lieu.draft, v.du_lieu.products, v.du_lieu.cho_soan], ["ghi", "cho", 3, "", undefined, true]);
+  });
+
+  it("id thẻ ổn định theo page và hội thoại", () => {
+    assert.equal(keo.idThe("111", "111_999"), "pk-111-111_999");
   });
 });
