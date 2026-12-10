@@ -279,7 +279,17 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
   const weak = await weakNow(s, today, hour);
   // Chiến dịch đã khóa cứng hôm nay: giữ tới 0h, không nới ở giờ tốt xen giữa các giờ yếu.
   const weakLocked = new Set<number>();
+  // Số lần đã nối trong giờ yếu hôm nay của từng chiến dịch (tối đa weak_scale_max_times, anh chốt "Tối đa 2 lần").
+  const weakScaled = new Map<number, number>();
   if (weak) {
+    const { data: ups } = await db()
+      .from("autopilot_actions")
+      .select("campaign_id, after")
+      .eq("shop_id", shopId)
+      .eq("source", "rule:scale_up")
+      .in("status", ["executed", "dry_run"])
+      .gte("created_at", new Date(vnDayStartUnix(today) * 1000).toISOString());
+    for (const r of ups ?? []) if (r.after?.weak) weakScaled.set(Number(r.campaign_id), (weakScaled.get(Number(r.campaign_id)) ?? 0) + 1);
     const { data: locks } = await db()
       .from("autopilot_actions")
       .select("campaign_id")
@@ -390,7 +400,9 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
       const blocked = roasOk ? floorBlock(c.econ?.class, portfolio.pct, ownPct, portfolio.share, p) : null;
       // Giờ yếu: không tăng mạnh, không tiêu nhanh; chỉ nối khi sắp hết tiền (đã tiêu ≥ 90% hoặc sắp hết theo tốc độ)
       // và ROAS hôm nay đạt mục tiêu (không dùng ROAS 3 ngày đầu ngày), mỗi lần tối đa weak_scale_max_pct.
-      const weakOk = !weakHere || ((exp >= 0.9 * c.campaign_budget || burning) && !early && !decayed && roas >= tgt);
+      const weakTimes = weakScaled.get(c.campaign_id) ?? 0;
+      const weakFull = weakHere && weakTimes >= p.weak_scale_max_times;
+      const weakOk = !weakHere || (!weakFull && (exp >= 0.9 * c.campaign_budget || burning) && !early && !decayed && roas >= tgt);
       if ((nearFull || burning) && roasOk && !blocked && weakOk) {
         const fast = !weakHere && (burning || exhausted);
         const step = Math.max(p.scale_min_step, (c.campaign_budget * stepPct) / 100);
@@ -411,8 +423,8 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
           campaign_id: c.campaign_id,
           action: "change_budget",
           before: { budget: c.campaign_budget },
-          after: { budget: wanted, ...(fast ? { fast: true } : {}) },
-          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost && !weakHere ? `; ${boost}` : ""}${weakHere ? `; giờ yếu: chỉ nối tối đa ${p.weak_scale_max_pct}%` : ""}`,
+          after: { budget: wanted, ...(fast ? { fast: true } : {}), ...(weakHere ? { weak: true } : {}) },
+          reason: `${why[0].toUpperCase()}${why.slice(1)}; ${roasWhy}${tierNote}${boost && !weakHere ? `; ${boost}` : ""}${weakHere ? `; giờ yếu: chỉ nối tối đa ${p.weak_scale_max_pct}% (lần ${weakTimes + 1}/${p.weak_scale_max_times})` : ""}`,
           source: "rule:scale_up",
         });
         continue;
@@ -423,7 +435,9 @@ export async function evaluateIntraday(shopId: number): Promise<{ proposals: num
         stuck.set(
           c.campaign_id,
           weakHere && roasOk && !blocked && !weakOk
-            ? `giờ yếu: chỉ nối khi ROAS hôm nay ${roas.toFixed(1)} ≥ ${tgtLabel}`
+            ? weakFull
+              ? `giờ yếu: đã nối đủ ${p.weak_scale_max_times} lần hôm nay, để tiêu hết và dừng tới 0h`
+              : `giờ yếu: chỉ nối khi ROAS hôm nay ${roas.toFixed(1)} ≥ ${tgtLabel}`
             : decayed
             ? `ROAS hôm nay ${roas.toFixed(1)} tụt dưới ${p.scale_decay_pct}% ROAS 7 ngày (${roas7.toFixed(1)}): phanh, chờ ROAS hồi`
             : !roasOk

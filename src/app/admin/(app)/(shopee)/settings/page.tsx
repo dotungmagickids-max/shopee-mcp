@@ -97,6 +97,7 @@ const PARAM_LABELS: Record<keyof typeof DEFAULT_RULE_PARAMS, string> = {
   weak_lock_min_budget: "Giờ yếu: khóa cứng, ngân sách thấp nhất (đ)",
   weak_lock_buffer: "Giờ yếu: khóa cứng, ngân sách = đã tiêu + N (đ)",
   weak_scale_max_pct: "Giờ yếu: chiến dịch trên hòa vốn chỉ nối tối đa N% mỗi lần",
+  weak_scale_max_times: "Giờ yếu: mỗi chiến dịch nối tối đa N lần mỗi ngày",
   weak_lock_auto: "Giờ yếu: khóa cứng tự chạy không chờ duyệt (1 = có)",
 };
 
