@@ -1,4 +1,4 @@
-import { CHUAN_BI, KE_HOACH_TEST, danhDauChuanBi, docLenhMau, hoSoTheoVai, loiChuyen, tomTatSua, vaiCuaKhoa, type HoSoRow, type Vai } from "@/lib/mau";
+import { CHUAN_BI, KE_HOACH_TEST, danhDauChuanBi, docLenhMau, hoSoTheoVai, loiChuyen, nguoiCuaKhoa, tomTatSua, type HoSoRow, type Vai } from "@/lib/mau";
 import { dongTuSo, gomMaBan, maBanTheoVai, namTuMa, type BienTheRow, type LaiRow, type MaBanRow } from "@/lib/mau-ban";
 import { allRows, db } from "@/lib/supabase";
 
@@ -12,11 +12,12 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 const CHUA_BAT = "Máy chủ chưa bật phần Mẫu và media";
 const LOI_CHUNG = "Máy chủ chưa xử lý được, thử lại sau ít phút";
 
-function vaiHoacTuChoi(request: Request): Vai | Response {
-  const vai = vaiCuaKhoa(request);
-  if (vai === "unset") return json({ error: "Chưa đặt mã truy cập cho trang Mẫu và media" }, 503);
-  if (vai === "bad") return json({ error: "Mã truy cập không đúng" }, 401);
-  return vai;
+/** Vai và tên người (tên chỉ có khi đăng nhập bằng tài khoản riêng), hoặc trả lời từ chối. */
+function nguoiHoacTuChoi(request: Request): { vai: Vai; ten: string | null } | Response {
+  const n = nguoiCuaKhoa(request);
+  if (n === "unset") return json({ error: "Chưa đặt mã truy cập cho trang Mẫu và media" }, 503);
+  if (n === "bad") return json({ error: "Phiên đăng nhập hết hạn hoặc mã truy cập không đúng. Đăng nhập lại." }, 401);
+  return n;
 }
 
 type LoiDb = { code?: string | null; message?: string | null };
@@ -98,8 +99,9 @@ async function docMaBan(vai: Vai) {
  *   GET /api/mau?ban=1        → { ds[] } danh sách mã bán tốt tự quản (mã đang ẩn chỉ vai quản lý nhận)
  */
 export async function GET(request: Request) {
-  const vai = vaiHoacTuChoi(request);
-  if (vai instanceof Response) return vai;
+  const nguoi = nguoiHoacTuChoi(request);
+  if (nguoi instanceof Response) return nguoi;
+  const { vai, ten } = nguoi;
   const q = new URL(request.url).searchParams;
   try {
     if (q.has("anh")) {
@@ -136,7 +138,7 @@ export async function GET(request: Request) {
       allRows<HoSoRow>(() => db().from("mau_ho_so").select("*").order("cap_nhat_luc", { ascending: false }).order("id")),
       allRows<{ ho_so_id: number; cap_nhat_luc: string }>(() => db().from("mau_anh").select("ho_so_id, cap_nhat_luc").order("ho_so_id")),
     ]);
-    return json({ at: Date.now(), vai, ds: hoSoTheoVai(rows, new Map(anh.map((a) => [a.ho_so_id, a.cap_nhat_luc])), vai) });
+    return json({ at: Date.now(), vai, ten, ds: hoSoTheoVai(rows, new Map(anh.map((a) => [a.ho_so_id, a.cap_nhat_luc])), vai) });
   } catch (err) {
     return traLoi("đọc", err);
   }
@@ -147,14 +149,17 @@ export async function GET(request: Request) {
  * Chỉ ghi vào các bảng `mau_*`; không gọi Shopee, Meta, Pancake hay kho lưu trữ ảnh.
  */
 export async function POST(request: Request) {
-  const vai = vaiHoacTuChoi(request);
-  if (vai instanceof Response) return vai;
+  const nguoi = nguoiHoacTuChoi(request);
+  if (nguoi instanceof Response) return nguoi;
+  const { vai, ten } = nguoi;
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
   }
+  // Đăng nhập bằng tài khoản riêng: người ghi luôn là tên trong vé, không lấy tên gõ tay.
+  if (ten && body && typeof body === "object") (body as Record<string, unknown>).nguoi = ten;
   const lenh = docLenhMau(body, vai);
   if (!lenh.ok) return json({ error: lenh.error }, lenh.status ?? 400);
   const luc = new Date().toISOString();

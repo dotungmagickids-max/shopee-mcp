@@ -14,16 +14,19 @@ import {
   SAI_TEN_TOI_DA,
   SAI_TOI_DA,
   sauLanSai,
+  laVaiMau,
   taoVeV2,
   tatMaChung,
+  tenVeMau,
   type App,
   type DemSai,
   type TaiKhoanRow,
 } from "./tai-khoan";
+import { vaiCuaMa } from "./mau";
 import { kiemMatKhau, taoVe } from "./xuong";
 
 /**
- * Đăng nhập và đổi mật khẩu trang kho / xưởng (anh Tùng đổi thiết kế 30/11/2026): tên đăng nhập + mật khẩu.
+ * Đăng nhập và đổi mật khẩu trang kho / xưởng / Mẫu và media (anh Tùng đổi thiết kế 30/11/2026): tên đăng nhập + mật khẩu.
  * Mọi người bắt đầu bằng cùng một mật khẩu tạm (doi_mk_luc null), rồi tự đổi.
  * Bỏ trống tên đăng nhập và gõ mã chung cũ vào ô mật khẩu thì vẫn vào được, cho tới khi bật TAT_MA_CHUNG_*.
  * Chặn dò: 5 lần sai mỗi IP mỗi app, và 10 lần sai mỗi tên đăng nhập (từ mọi IP), trong 15 phút → khóa 15 phút.
@@ -41,8 +44,8 @@ export interface Kho {
 }
 
 export type KetQua =
-  | { status: 200; ve: string; han: number | null; ten: string | null; can_doi_mk: boolean }
-  | { status: 400 | 401 | 429 | 502 | 503; error: string };
+  | { status: 200; ve: string; han: number | null; ten: string | null; can_doi_mk: boolean; vai?: string | null }
+  | { status: 400 | 401 | 403 | 429 | 502 | 503; error: string };
 
 /** Sai tên đăng nhập hay sai mật khẩu đều trả đúng câu này. */
 export const LOI_SAI = "Tên đăng nhập hoặc mật khẩu không đúng.";
@@ -50,6 +53,7 @@ export const LOI_SAI = "Tên đăng nhập hoặc mật khẩu không đúng.";
 /** Mã chung cũ: kho = KHO_API_KEY (trả lại chính mã làm vé), xưởng = mật khẩu chung hoặc XUONG_API_KEY (trả vé v1). */
 function maChung(app: App, matKhau: string, now: number): { ve: string; han: number | null } | null {
   if (tatMaChung(app)) return null;
+  if (app === "mau") return vaiCuaMa(matKhau) ? { ve: matKhau, han: null } : null;
   if (app === "xuong") return kiemMatKhau(matKhau) === "ok" ? taoVe(now) : null;
   const ma = process.env.KHO_API_KEY?.trim() ?? "";
   const a = Buffer.from(matKhau);
@@ -60,10 +64,23 @@ function maChung(app: App, matKhau: string, now: number): { ve: string; han: num
 const daBat = (app: App) => {
   const kho = process.env.KHO_API_KEY?.trim();
   if (app === "kho") return !!kho;
+  if (app === "mau") {
+    const q = process.env.MAU_QUAN_LY_KEY?.trim();
+    return !!q && q !== kho && q !== process.env.XUONG_API_KEY?.trim();
+  }
   const x = process.env.XUONG_API_KEY?.trim();
   return !!x && x !== kho;
 };
-const chuaBat = (app: App): KetQua => ({ status: 503, error: app === "kho" ? "Trang kho chưa bật" : "Trang xưởng chưa bật" });
+const TEN_TRANG: Record<App, string> = { kho: "Trang kho", xuong: "Trang xưởng", mau: "Trang Mẫu và media" };
+const chuaBat = (app: App): KetQua => ({ status: 503, error: `${TEN_TRANG[app]} chưa bật` });
+
+/** Vé cho một tài khoản. App "mau": tài khoản chưa có vai thì không cấp vé (null). */
+function veCho(app: App, row: TaiKhoanRow, now: number): { ve: string; han: number; vai: string | null } | null {
+  if (app !== "mau") return { ...taoVeV2(app, row.ten, now)!, vai: null };
+  if (!laVaiMau(row.vai)) return null;
+  return { ...taoVeV2(app, tenVeMau(row.vai, row.ten), now)!, vai: row.vai };
+}
+const CHUA_CO_VAI: KetQua = { status: 403, error: "Tài khoản này chưa được phân vai trên trang Mẫu và media. Nhờ Magickids cấp vai." };
 const chuoi = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 
 /** Đếm sai theo IP và theo tên đăng nhập. Bảng chưa có (lỗi database) thì bỏ qua phần đếm, không chặn người dùng. */
@@ -120,9 +137,10 @@ export async function dangNhap(app: App, tenDangNhap: unknown, matKhau: unknown,
   if (coTen) {
     const row = tdn ? await kho.taiKhoan(app, tdn).catch(() => null) : null;
     if (await kiemMatKhauTaiKhoan(mk, row)) {
-      const v = taoVeV2(app, row!.ten, now)!;
       await dem.dung();
-      return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: !row!.doi_mk_luc };
+      const v = veCho(app, row!, now);
+      if (!v) return CHUA_CO_VAI;
+      return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: !row!.doi_mk_luc, vai: v.vai };
     }
     return loiSai(dem, now);
   }
@@ -164,8 +182,9 @@ export async function doiMatKhau(
     return { status: 502, error: "Chưa lưu được mật khẩu mới, thử lại sau ít phút" };
   }
   await dem.dung();
-  const v = taoVeV2(app, row!.ten, now)!;
-  return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: false };
+  const v = veCho(app, row!, now);
+  if (!v) return CHUA_CO_VAI;
+  return { status: 200, ve: v.ve, han: v.han, ten: row!.ten.trim(), can_doi_mk: false, vai: v.vai };
 }
 
 const ms = (x: unknown) => (x ? Date.parse(String(x)) : NaN);
@@ -175,7 +194,7 @@ export const khoSupabase: Kho = {
   async taiKhoan(app, tenDangNhap) {
     const { data, error } = await db()
       .from("tai_khoan_app")
-      .select("ten, mk_hash, bat, doi_mk_luc")
+      .select(app === "mau" ? "ten, mk_hash, bat, doi_mk_luc, vai" : "ten, mk_hash, bat, doi_mk_luc")
       .eq("app", app)
       .eq("ten_dang_nhap", tenDangNhap)
       .eq("bat", true)

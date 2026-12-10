@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { docTenVeMau, tatMaChung, veV2HopLe } from "./tai-khoan";
 
 /**
  * Mẫu và media (trang /mau), đợt 1: chọn mẫu và làm media cơ bản.
@@ -17,22 +18,51 @@ const KHOA: [string, Vai][] = [
   ["MAU_XEM_KEY", "xem"],
 ];
 
-/**
- * Đọc header `x-mk-key` ra vai. Ba mã phải khác nhau và khác mã của kho, của xưởng;
- * mã nào trùng mã khác thì coi như chưa đặt (không ai đoán nhầm vai được).
- */
-export function vaiCuaKhoa(request: Request): Vai | "unset" | "bad" {
+/** Mã truy cập chung cũ → vai; "unset" khi chưa đặt mã hợp lệ nào. Ba mã phải khác nhau và khác mã kho, mã xưởng. */
+function vaiTheoMa(gui: string): Vai | "unset" | "bad" {
   const giaTri = (ten: string) => process.env[ten]?.trim() ?? "";
   const khac = [giaTri("KHO_API_KEY"), giaTri("XUONG_API_KEY")].filter(Boolean);
   const dat = KHOA.map(([ten, vai]) => ({ vai, ma: giaTri(ten) })).filter((k) => k.ma);
   const hopLe = dat.filter((k) => !khac.includes(k.ma) && dat.filter((x) => x.ma === k.ma).length === 1);
   if (!hopLe.length) return "unset";
-  const a = Buffer.from(request.headers.get("x-mk-key") ?? "");
+  const a = Buffer.from(gui);
   for (const k of hopLe) {
     const b = Buffer.from(k.ma);
     if (a.length === b.length && timingSafeEqual(a, b)) return k.vai;
   }
   return "bad";
+}
+
+/** Mã chung cũ gõ vào ô mật khẩu (bỏ trống tên đăng nhập) → vai; không khớp → null. */
+export function vaiCuaMa(ma: string): Vai | null {
+  const v = vaiTheoMa(ma);
+  return v === "unset" || v === "bad" ? null : v;
+}
+
+/**
+ * Đọc header `x-mk-key` ra vai và tên người.
+ * - Vé tài khoản riêng (v2.mau…, anh chốt 10/12/2026): vai và tên lấy từ vé.
+ * - Mã chung cũ (ba mã MAU_*_KEY): vai theo mã, không có tên; tắt bằng TAT_MA_CHUNG_MAU=1.
+ * Mã nào trùng mã khác thì coi như chưa đặt (không ai đoán nhầm vai được).
+ */
+export function nguoiCuaKhoa(request: Request, now: number = Date.now()): { vai: Vai; ten: string | null } | "unset" | "bad" {
+  const gui = request.headers.get("x-mk-key") ?? "";
+  const coMa = vaiTheoMa("");
+  if (gui.startsWith("v2.")) {
+    if (!process.env.MAU_QUAN_LY_KEY?.trim()) return "unset";
+    const v = docTenVeMau(veV2HopLe(gui, "mau", now));
+    return v ?? "bad";
+  }
+  if (coMa === "unset") return "unset";
+  if (tatMaChung("mau")) return "bad";
+  const vai = vaiTheoMa(gui);
+  return vai === "bad" || vai === "unset" ? "bad" : { vai, ten: null };
+}
+
+/** Như `nguoiCuaKhoa` nhưng chỉ trả vai (test và chỗ cũ dùng). */
+export function vaiCuaKhoa(request: Request): Vai | "unset" | "bad" {
+  const n = nguoiCuaKhoa(request);
+  return typeof n === "string" ? n : n.vai;
 }
 
 // ---------- Hồ sơ ----------

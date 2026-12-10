@@ -6,8 +6,9 @@ import { checkKhoKey } from "../src/lib/kho";
 import { checkXuongKey, taoVe } from "../src/lib/xuong";
 import { HAN_VE_V2_MS, KHOA_MS, SAI_TEN_TOI_DA, SAI_TOI_DA, bamMatKhau, chuanTenDangNhap, conKhoa, kiemMatKhauBam, kiemMatKhauTaiKhoan, sauLanSai, taoVeV2, tenTuVe, veV2HopLe, type DemSai, type TaiKhoanRow } from "../src/lib/tai-khoan";
 import { kiemDanhSach, taoSql } from "../scripts/dat-mat-khau";
+import { nguoiCuaKhoa } from "../src/lib/mau";
 
-const ENV = ["KHO_API_KEY", "XUONG_API_KEY", "XUONG_MAT_KHAU", "TAT_MA_CHUNG_KHO", "TAT_MA_CHUNG_XUONG"] as const;
+const ENV = ["KHO_API_KEY", "XUONG_API_KEY", "XUONG_MAT_KHAU", "TAT_MA_CHUNG_KHO", "TAT_MA_CHUNG_XUONG", "TAT_MA_CHUNG_MAU", "MAU_QUAN_LY_KEY", "MAU_LAM_KEY", "MAU_XEM_KEY"] as const;
 async function voiEnv(dat: Partial<Record<(typeof ENV)[number], string>>, fn: () => unknown | Promise<unknown>) {
   const cu = ENV.map((k) => process.env[k]);
   try {
@@ -301,5 +302,68 @@ describe("scripts/dat-mat-khau", () => {
     ]);
     assert.ok(!sai.ok && sai.loi.length === 4);
     assert.ok(!sai.ok && sai.loi.every((l) => !l.includes("tam-123") && !l.includes("12345")));
+  });
+});
+
+describe("trang Mẫu và media (/mau) đăng nhập bằng tài khoản (10/12/2026)", () => {
+  const MAU = { ...KHOA, MAU_QUAN_LY_KEY: "ma-ql-thu", MAU_LAM_KEY: "ma-lam-thu", MAU_XEM_KEY: "ma-xem-thu" };
+  async function khoMauApp() {
+    const h = await bamMatKhau(MK_TAM);
+    return khoGia([
+      { app: "mau", ten: "Người D", ten_dang_nhap: "nguoid", mk_hash: h, vai: "lam", doi_mk_luc: "2026-12-01T01:00:00Z" },
+      { app: "mau", ten: "Người E", ten_dang_nhap: "nguoie", mk_hash: h, vai: null },
+      { app: "kho", ten: "Người A", ten_dang_nhap: "nguoia", mk_hash: h },
+    ]);
+  }
+  const goiMau = (key: string) => new Request("https://x.test/api/mau", { headers: { "x-mk-key": key } });
+
+  it("đúng mật khẩu → vé mau mang vai và tên; route đọc ra đúng vai, đúng tên", () =>
+    voiEnv(MAU, async () => {
+      const a = await dangNhap("mau", "nguoid", MK_TAM, "1.1.1.1", await khoMauApp(), t0);
+      assert.ok(a.status === 200 && a.ten === "Người D" && a.vai === "lam" && a.can_doi_mk === false);
+      const ve = a.status === 200 ? a.ve : "";
+      assert.ok(ve.startsWith("v2.mau."));
+      assert.deepEqual(nguoiCuaKhoa(goiMau(ve), t0 + 1), { vai: "lam", ten: "Người D" });
+      // vé mau không mở được kho
+      assert.equal(veV2HopLe(ve, "kho", t0 + 1), null);
+    }));
+
+  it("tài khoản mau chưa có vai → 403; tài khoản kho không vào được mau", () =>
+    voiEnv(MAU, async () => {
+      const kho = await khoMauApp();
+      assert.equal((await dangNhap("mau", "nguoie", MK_TAM, "1.1.1.1", kho, t0)).status, 403);
+      assert.equal((await dangNhap("mau", "nguoia", MK_TAM, "1.1.1.1", kho, t0)).status, 401);
+    }));
+
+  it("vé kho hay vé giả không mở được /mau", () =>
+    voiEnv(MAU, async () => {
+      const kho = taoVeV2("kho", "lam:Người A", t0)!;
+      assert.equal(nguoiCuaKhoa(goiMau(kho.ve), t0 + 1), "bad");
+      const gia = taoVeV2("mau", "Người A", t0)!; // không có phần vai
+      assert.equal(nguoiCuaKhoa(goiMau(gia.ve), t0 + 1), "bad");
+    }));
+
+  it("mã chung cũ vẫn vào được (không có tên) cho tới khi bật TAT_MA_CHUNG_MAU", () =>
+    voiEnv(MAU, async () => {
+      assert.deepEqual(nguoiCuaKhoa(goiMau("ma-xem-thu")), { vai: "xem", ten: null });
+      const a = await dangNhap("mau", "", "ma-ql-thu", "1.1.1.1", await khoMauApp(), t0);
+      assert.ok(a.status === 200 && a.ve === "ma-ql-thu" && a.ten === null);
+      process.env.TAT_MA_CHUNG_MAU = "1";
+      try {
+        assert.equal(nguoiCuaKhoa(goiMau("ma-xem-thu")), "bad");
+        assert.equal((await dangNhap("mau", "", "ma-ql-thu", "1.1.1.1", await khoMauApp(), t0)).status, 401);
+      } finally {
+        delete process.env.TAT_MA_CHUNG_MAU;
+      }
+    }));
+
+  it("script cấp tài khoản: app mau bắt buộc có vai, SQL ghi cột vai", async () => {
+    const thieu = kiemDanhSach([{ app: "mau", ten: "Người D", ten_dang_nhap: "nguoid", mat_khau: MK_TAM }]);
+    assert.equal(thieu.ok, false);
+    const ok = kiemDanhSach([{ app: "mau", ten: "Người D", ten_dang_nhap: "nguoid", mat_khau: MK_TAM, vai: "xem" }]);
+    assert.ok(ok.ok);
+    const sql = await taoSql(ok.ok ? ok.rows : []);
+    assert.match(sql, /, vai\) values \('mau', 'Người D', 'nguoid', 'scrypt\$[^']+', true, null, 'xem'\)/);
+    assert.ok(!sql.includes(MK_TAM));
   });
 });
