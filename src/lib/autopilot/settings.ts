@@ -175,6 +175,21 @@ export function formatHours(hours: number[]): string {
 
 const numOrNull = (v: unknown) => (v == null ? null : Number(v));
 
+/**
+ * Sàn ROAS mục tiêu riêng từng chiến dịch (anh Tùng duyệt): Autopilot vẫn tự chỉnh nhưng không đặt thấp hơn sàn.
+ * Để riêng ở đây (không trong rule_params) vì trang Cài đặt chỉ nhận số đơn lẻ.
+ * - 205830398 (Shopee Magickids, xả ADT25005): sàn 6, anh duyệt popup 07:33 05/12/2026.
+ */
+export const SAN_ROAS_THEO_CAMP: Readonly<Record<number, number>> = {
+  205830398: 6,
+};
+
+/** Sàn ROAS mục tiêu của một chiến dịch; null khi không có sàn riêng. */
+export function sanRoas(campaignId: number | string | null | undefined): number | null {
+  const v = SAN_ROAS_THEO_CAMP[Number(campaignId)];
+  return v != null && v > 0 ? v : null;
+}
+
 export async function loadSettings(shopId: number): Promise<ShopSettings> {
   const { data, error } = await db().from("autopilot_settings").select("*").eq("shop_id", shopId).maybeSingle();
   if (error) throw new Error(error.message);
