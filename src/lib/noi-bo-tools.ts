@@ -203,6 +203,86 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
       return d.collectCoverage(48);
     })
   );
+
+  // ---------- Bàn chăm khách (/cham-khach): AI ghi thẻ, đọc quyết định của người duyệt ----------
+  server.registerTool(
+    "mk_cham_khach_doc",
+    {
+      title: "Magickids: Bàn chăm khách — đọc",
+      description:
+        "Đọc Bàn chăm khách (/cham-khach). phan=quyet_dinh: các quyết định người duyệt đã bấm mà AI chưa xử lý (send / edit_send: gửi đúng `noi_dung.text` kèm `noi_dung.images`; " +
+        "skip: để người làm; redraft: soạn lại theo products / upsell / note rồi ghi lại thẻ với rev + 1), kèm page_id và conversation_id của thẻ. Thẻ có the_mau=true là thẻ mẫu, KHÔNG gửi cho khách. " +
+        "phan=the: các thẻ đang trên bàn và trạng thái. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. Chỉ đọc.",
+      inputSchema: {
+        phan: z.enum(["quyet_dinh", "the", "bai_hoc"]).default("quyet_dinh"),
+        so_ngay: z.coerce.number().int().min(1).max(60).default(7).describe("bai_hoc: số ngày gần nhất"),
+        toi_da: z.coerce.number().int().min(1).max(200).default(50),
+      },
+      annotations: ro,
+    },
+    safe(async ({ phan, so_ngay, toi_da }: { phan: "quyet_dinh" | "the" | "bai_hoc"; so_ngay: number; toi_da: number }) => {
+      const ck = await import("./cham-khach");
+      if (phan === "quyet_dinh") return { quyet_dinh: await ck.docQuyetDinhCho(toi_da) };
+      if (phan === "bai_hoc") return { bai_hoc: await ck.docBaiHoc(so_ngay, toi_da) };
+      const t = await ck.docTrang();
+      return {
+        cap_nhat: t.updated,
+        the: (t.cards as Record<string, unknown>[]).slice(0, toi_da).map((c) => ({
+          id: c.id, rev: c.rev, kenh: c.channel, khach: c.customer, cho_duyet: !c.decided && !c.redrafting, dang_cho_soan_lai: c.redrafting, da_duyet: c.decided, da_gui: c.sent, de_nguoi_lam: c.skipped, nguoi_bam: c.by ?? null,
+        })),
+      };
+    })
+  );
+
+  if (_ctx.access === "read_write") {
+    const rw = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+    server.registerTool(
+      "mk_cham_khach_ghi",
+      {
+        title: "Magickids: Bàn chăm khách — AI ghi thẻ",
+        description:
+          "Ghi thẻ chăm khách lên Bàn chăm khách (/cham-khach) để người duyệt bấm Gửi / Soạn lại / Để người làm. Chỉ ghi sổ phần mềm, KHÔNG gửi tin cho khách. " +
+          "`the`: danh sách thẻ, mỗi thẻ có id (ổn định theo cuộc chat), rev (tăng 1 mỗi lần soạn lại) và các trường như bản thử: customer, channel, customer_at (ISO), ask, customer_images[], post{title,url}, " +
+          "products[{ma,ten,gia,ton}], chac (chac|ngo|khong), can_cu, size, upsell[], upsell_in_draft[], info, warn, images[], draft, tag_after, hot, page_id, conversation_id, content_ids. " +
+          "Thẻ người duyệt đã bấm mà rev không tăng thì giữ nguyên (trả về trong giu_nguyen). `dong`: id thẻ rút khỏi bàn (khách đã được trả lời). " +
+          "`ton` {lay_luc, ton:{mã:{màu:{size:số}}}}, `danh_muc` [...], `combo` [...]: thay cả khối khi truyền.",
+        inputSchema: {
+          the: z.array(z.object({ id: z.string().trim().min(1).max(120), rev: z.coerce.number().int().min(0).max(999).default(0) }).passthrough()).max(100).default([]),
+          dong: z.array(z.string().trim().min(1).max(120)).max(200).default([]),
+          ton: z.object({ lay_luc: z.string().max(40).default(""), ton: z.record(z.string(), z.record(z.string(), z.record(z.string(), z.coerce.number()))) }).optional(),
+          danh_muc: z.array(z.object({ ma: z.string().trim().min(1).max(40) }).passthrough()).max(300).optional(),
+          combo: z.array(z.object({ id: z.string().trim().min(1).max(40) }).passthrough()).max(30).optional(),
+        },
+        annotations: rw,
+      },
+      safe(async (a: { the: { id: string; rev: number }[]; dong: string[]; ton?: unknown; danh_muc?: unknown; combo?: unknown }) => {
+        const ck = await import("./cham-khach");
+        for (const t of a.the) if (JSON.stringify(t).length > 20_000) throw new Error(`Thẻ ${t.id} quá lớn (trên 20.000 ký tự)`);
+        const out: Record<string, unknown> = {};
+        if (a.ton) { await ck.ghiKv("ton", a.ton); out.ton = "đã ghi"; }
+        if (a.danh_muc) { await ck.ghiKv("danh_muc", a.danh_muc); out.danh_muc = "đã ghi"; }
+        if (a.combo) { await ck.ghiKv("combo", a.combo); out.combo = "đã ghi"; }
+        if (a.the.length || a.dong.length) Object.assign(out, await ck.ghiThe(a.the, a.dong));
+        return out;
+      })
+    );
+
+    server.registerTool(
+      "mk_cham_khach_xu_ly",
+      {
+        title: "Magickids: Bàn chăm khách — AI báo đã xử lý quyết định",
+        description:
+          "Sau khi xử lý quyết định lấy từ mk_cham_khach_doc: báo lại để không xử lý trùng. `ket_qua`: \"da_gui\" (đã gửi tin cho khách → thẻ thành Đã gửi), " +
+          "\"da_gui_extension\" (gửi qua extension), \"loi: …\" (gửi lỗi, thẻ vẫn ở Đã duyệt), \"da_nhan\" (đã nhận skip / redraft). Chỉ ghi sổ phần mềm.",
+        inputSchema: {
+          ids: z.array(z.coerce.number().int().positive()).min(1).max(100).describe("id quyết định"),
+          ket_qua: z.string().trim().min(1).max(300),
+        },
+        annotations: rw,
+      },
+      safe(async ({ ids, ket_qua }: { ids: number[]; ket_qua: string }) => (await import("./cham-khach")).danhDauXuLy(ids, ket_qua))
+    );
+  }
 }
 
 /** Magic Kids, Magickids.Official, Magickids Store. */

@@ -15,6 +15,7 @@ import {
   SAI_TOI_DA,
   sauLanSai,
   laVaiMau,
+  maApp,
   taoVeV2,
   tatMaChung,
   tenVeMau,
@@ -52,6 +53,7 @@ export const LOI_SAI = "Tên đăng nhập hoặc mật khẩu không đúng.";
 
 /** Mã chung cũ: kho = KHO_API_KEY (trả lại chính mã làm vé), xưởng = mật khẩu chung hoặc XUONG_API_KEY (trả vé v1). */
 function maChung(app: App, matKhau: string, now: number): { ve: string; han: number | null } | null {
+  if (app === "cskh") return null; // Bàn chăm khách: chỉ tài khoản riêng, không có mã chung
   if (tatMaChung(app)) return null;
   if (app === "mau") return vaiCuaMa(matKhau) ? { ve: matKhau, han: null } : null;
   if (app === "xuong") return kiemMatKhau(matKhau) === "ok" ? taoVe(now) : null;
@@ -64,6 +66,7 @@ function maChung(app: App, matKhau: string, now: number): { ve: string; han: num
 const daBat = (app: App) => {
   const kho = process.env.KHO_API_KEY?.trim();
   if (app === "kho") return !!kho;
+  if (app === "cskh") return !!maApp("cskh");
   if (app === "mau") {
     const q = process.env.MAU_QUAN_LY_KEY?.trim();
     return !!q && q !== kho && q !== process.env.XUONG_API_KEY?.trim();
@@ -71,7 +74,7 @@ const daBat = (app: App) => {
   const x = process.env.XUONG_API_KEY?.trim();
   return !!x && x !== kho;
 };
-const TEN_TRANG: Record<App, string> = { kho: "Trang kho", xuong: "Trang xưởng", mau: "Trang Mẫu và media" };
+const TEN_TRANG: Record<App, string> = { kho: "Trang kho", xuong: "Trang xưởng", mau: "Trang Mẫu và media", cskh: "Bàn chăm khách" };
 const chuaBat = (app: App): KetQua => ({ status: 503, error: `${TEN_TRANG[app]} chưa bật` });
 
 /** Vé cho một tài khoản. App "mau": tài khoản chưa có vai thì không cấp vé (null). */

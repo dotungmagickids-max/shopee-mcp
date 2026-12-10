@@ -12,9 +12,9 @@ import { createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqua
  * Vé app "mau" (anh chốt 10/12/2026: /mau đăng nhập bằng tài khoản thay mã truy cập) ghi "<vai>:<tên>" ở phần tên.
  */
 
-export type App = "kho" | "xuong" | "mau";
-export const APPS: readonly App[] = ["kho", "xuong", "mau"];
-export const laApp = (x: unknown): x is App => x === "kho" || x === "xuong" || x === "mau";
+export type App = "kho" | "xuong" | "mau" | "cskh";
+export const APPS: readonly App[] = ["kho", "xuong", "mau", "cskh"];
+export const laApp = (x: unknown): x is App => x === "kho" || x === "xuong" || x === "mau" || x === "cskh";
 
 /** Vai trên trang Mẫu và media (/mau). Tài khoản app "mau" phải có vai; vé mau mang vai cùng tên người. */
 export type VaiMau = "quan_ly" | "lam" | "xem";
@@ -90,8 +90,17 @@ export async function kiemMatKhauTaiKhoan(matKhau: string, row: TaiKhoanRow | nu
 
 // ---------- vé v2 ----------
 
-const BIEN_MA: Record<App, string> = { kho: "KHO_API_KEY", xuong: "XUONG_API_KEY", mau: "MAU_QUAN_LY_KEY" };
-const maApp = (app: App) => process.env[BIEN_MA[app]]?.trim() ?? "";
+const BIEN_MA: Record<App, string> = { kho: "KHO_API_KEY", xuong: "XUONG_API_KEY", mau: "MAU_QUAN_LY_KEY", cskh: "CSKH_API_KEY" };
+/**
+ * Mã ký vé của app. App "cskh" (Bàn chăm khách, /cham-khach) không có mã truy cập chung: chưa đặt CSKH_API_KEY thì
+ * lấy mã dẫn xuất từ TOKEN_ENC_KEY (bí mật chỉ máy chủ có), nên không cần thêm biến môi trường mới.
+ */
+export const maApp = (app: App): string => {
+  const m = process.env[BIEN_MA[app]]?.trim() ?? "";
+  if (m || app !== "cskh") return m;
+  const goc = process.env.TOKEN_ENC_KEY?.trim() ?? "";
+  return goc ? createHash("sha256").update(`cskh-ve|${goc}`).digest("hex") : "";
+};
 const kyV2 = (app: App, tenB64: string, han: number) =>
   createHmac("sha256", `${maApp(app)}|v2`).update(`${app}|v2|${tenB64}|${han}`).digest("hex");
 
@@ -111,7 +120,7 @@ export function taoVeV2(app: App, ten: string, now: number = Date.now()): { ve: 
 
 /** Vé v2 còn hạn, đúng chữ ký và đúng app → tên người; sai bất cứ điều gì → null. */
 export function veV2HopLe(ve: string, app: App, now: number = Date.now()): string | null {
-  const m = /^v2\.(kho|xuong|mau)\.([A-Za-z0-9_-]{1,120})\.(\d{13})\.([0-9a-f]{64})$/.exec(String(ve ?? ""));
+  const m = /^v2\.(kho|xuong|mau|cskh)\.([A-Za-z0-9_-]{1,120})\.(\d{13})\.([0-9a-f]{64})$/.exec(String(ve ?? ""));
   if (!m || m[1] !== app || !maApp(app)) return null;
   const han = Number(m[3]);
   if (han <= now || han > now + HAN_VE_V2_MS) return null;
