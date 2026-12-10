@@ -243,7 +243,14 @@ export async function docTrang() {
     for (const d of data ?? []) if (!moiNhat.has(d.the_id)) moiNhat.set(d.the_id, d);
   }
   const k = new Map((kv.data ?? []).map((r) => [r.khoa as KhoaKv, r]));
+  // Kết quả và lịch hẹn tay đã lưu của các thẻ đang hiện (bảng chưa có thì bỏ qua).
+  const chamLai: Record<string, unknown> = {};
+  if (rows.length) {
+    const cl = await db().from("cham_khach_cham_lai").select("the_id, ket_qua, hen, ghi_chu, trang_thai").eq("loai", "hen_tay").in("the_id", rows.map((r) => r.id));
+    for (const f of cl.error ? [] : cl.data ?? []) chamLai[f.the_id] = f;
+  }
   return {
+    cham_lai: chamLai,
     cards: rows.map((r) => theRaTrang(r, moiNhat.get(r.id))),
     updated: (k.get("trang_thai")?.du_lieu as any)?.updated ?? k.get("trang_thai")?.cap_nhat ?? "",
     stock: k.get("ton")?.du_lieu ?? { lay_luc: "", ton: {} },

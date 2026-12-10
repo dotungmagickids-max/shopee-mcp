@@ -1,76 +1,127 @@
 <!DOCTYPE html>
-<html lang="vi"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#1f4e45">
 <title>Bàn chăm khách — Magickids</title>
 <style>
-:root{--bg:#f5f3ee;--card:#fff;--ink:#1d1d1b;--mute:#666;--line:#e6e1d6;--green:#1f7a4d;--amber:#b86e00;--red:#c0392b;--brand:#1f4e45;--violet:#7a4fb3}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-button,input,select,textarea{font:inherit;color:inherit}
-header{position:sticky;top:0;z-index:5;background:var(--brand);color:#fff;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
-.hrow{display:flex;align-items:center;gap:8px}
-header h1{font-size:17px;margin:0;flex:1;white-space:nowrap}
-.me{font-size:13px;opacity:.9;max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.out-btn{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
-.meta{font-size:12.5px;opacity:.85;margin-top:2px}
-.nav{display:flex;gap:14px;margin-top:6px}.nav a{color:#fff;font-size:14px}
-details.fu{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fbfaf6}details.fu summary{font-size:14px;color:var(--brand);font-weight:600;min-height:28px;cursor:pointer}
-.fu .g{display:grid;gap:8px;margin-top:8px}.fu select,.fu input{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;background:#fff}
-.fu .btn{background:var(--brand);color:#fff}
-.filters{display:flex;gap:6px;overflow-x:auto;margin:8px -12px 0;padding:0 12px 2px;scrollbar-width:none}
-.filters::-webkit-scrollbar{display:none}
-.filters button{flex:none;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:18px;padding:7px 14px;font-size:14px;min-height:36px}
-.filters button.on{background:#fff;color:var(--brand);font-weight:600}
-main{max-width:720px;margin:0 auto;padding:10px 10px calc(24px + env(safe-area-inset-bottom));display:grid;gap:12px}
-.empty{text-align:center;color:var(--mute);padding:60px 0}
-.card{background:var(--card);border-radius:14px;border-left:6px solid var(--green);box-shadow:0 1px 3px rgba(0,0,0,.08);padding:12px;display:grid;gap:10px;min-width:0}
-.card.amber{border-left-color:var(--amber)}.card.red{border-left-color:var(--red)}.card.done{opacity:.55}
-.top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.name{font-weight:700;font-size:17px}
-.chan{font-size:12.5px;background:#eef3f1;color:var(--brand);border-radius:10px;padding:2px 8px}
-.wait{margin-left:auto;font-size:13px;color:var(--mute)}.card.red .wait{color:var(--red);font-weight:700}
-.ask{background:#f7f7f4;border-radius:10px;padding:8px 10px;font-size:15.5px;overflow-wrap:anywhere}.ask b{color:var(--mute);font-weight:500}
-.info{font-size:14px;color:#2d5f53}.warn{font-size:14px;color:var(--amber);font-weight:600}
-.lbl{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
-.blk{display:grid;gap:6px;min-width:0}
-.strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;-webkit-overflow-scrolling:touch}
-.strip img{flex:none;width:104px;height:104px;object-fit:cover;border-radius:10px;border:1px solid var(--line);scroll-snap-align:start;background:#eee}
-.strip.c img{width:128px;height:128px;border:2px solid #d9c9a3}
-.noimg{font-size:13px;color:var(--red)}
-.post{font-size:14px;background:#f1f5fb;border-radius:10px;padding:8px 10px;overflow-wrap:anywhere}.post a{color:#1d5fa8}
-.prods{display:grid;gap:6px}
-.prod{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px;background:#fafaf7;display:flex;gap:8px;align-items:flex-start}
-.prod .t{flex:1;min-width:0}.prod b{color:var(--brand)}.out{color:var(--red)}.in{color:var(--green)}
-.x{flex:none;border:0;background:#fde2de;color:var(--red);font-weight:700;border-radius:8px;width:36px;height:36px;font-size:18px}
-select.pick{width:100%;border:1px dashed #9cc5b8;border-radius:10px;padding:10px;background:#fff;color:var(--brand);min-height:44px}
-.up{display:flex;gap:8px;align-items:center;border:1px dashed #c9b27a;border-radius:10px;padding:8px 10px;font-size:14px;background:#fffdf6;min-height:48px}
-.up.on{border-style:solid;border-color:#b8860b;background:#fff4d6}
-.up input{width:22px;height:22px;flex:none}.up img{width:44px;height:44px;object-fit:cover;border-radius:8px;flex:none}.up b{color:#8a6100}
-.combo{border:1px solid #cdb9e8;background:#faf6ff;border-radius:10px;padding:8px 10px;font-size:14px}.combo .why{color:var(--mute)}
-.cf{font-weight:700;border-radius:8px;padding:1px 7px;letter-spacing:0;text-transform:none}
-.cf.chac{background:#dff3e6;color:var(--green)}.cf.ngo{background:#fff0cc;color:var(--amber)}.cf.khong{background:#fde2de;color:var(--red)}
-.cc{display:block;font-size:13px;color:var(--mute);text-transform:none;letter-spacing:0}
-input.note{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
-textarea{width:100%;min-height:132px;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px;line-height:1.5;resize:vertical;background:#fcfbf8}
-textarea:focus,input:focus,select:focus{outline:2px solid #9cc5b8;background:#fff}
-.btn{border:0;border-radius:10px;padding:12px 14px;font-size:15.5px;font-weight:600;min-height:48px;cursor:pointer}
-.btn:disabled{opacity:.45}.btn:active:not(:disabled){transform:scale(.98)}
-.send{background:var(--green);color:#fff}.skip{background:#e9e6df;color:#444}.redo-btn,.cb{background:var(--violet);color:#fff}
-.cb{min-height:40px;padding:8px 12px;font-size:14px;margin-top:6px}
-.acts{display:grid;grid-template-columns:1fr 2fr;gap:8px}
-.status{font-size:14.5px;font-weight:600;color:var(--green)}.wait2{color:var(--violet)}
-.tag{font-size:13px;color:var(--mute)}
-#zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;z-index:9}
-#zoom img{max-width:96vw;max-height:92vh;border-radius:8px}
+:root{--bg:#f5f3ee;--card:#fff;--ink:#222;--mute:#6b6b6b;--line:#e6e1d6;--green:#1f7a4d;--amber:#b86e00;--red:#c0392b;--brand:#1f4e45}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--brand);color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0 8px 0 0}header .meta{font-size:13px;opacity:.85}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.filters button{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:16px;padding:4px 12px;cursor:pointer;font-size:13px}
+.filters button.on{background:#fff;color:var(--brand)}
+.who{font-size:13px}.who input{width:90px;border-radius:6px;border:0;padding:3px 6px}
+main{max-width:1100px;margin:14px auto;padding:0 12px;display:grid;gap:12px}
+.empty{text-align:center;color:var(--mute);padding:60px 0;font-size:15px}
+.card{background:var(--card);border-radius:12px;border-left:6px solid var(--green);box-shadow:0 1px 3px rgba(0,0,0,.08);padding:12px 14px;display:grid;gap:8px}
+.card.amber{border-left-color:var(--amber)}.card.red{border-left-color:var(--red)}
+.card.done{opacity:.45}
+.top{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.name{font-weight:700;font-size:16px}.chan{font-size:12px;background:#eef3f1;color:var(--brand);border-radius:10px;padding:2px 8px}
+.wait{margin-left:auto;font-size:12px;color:var(--mute)}.card.red .wait{color:var(--red);font-weight:700}
+.ask{background:#f7f7f4;border-radius:8px;padding:6px 10px;font-size:14px}.ask b{color:var(--mute);font-weight:500}
+.info{font-size:13px;color:#2d5f53}
+.warn{font-size:13px;color:var(--amber);font-weight:600}
+.imgs{display:flex;gap:6px;flex-wrap:wrap}.imgs img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.noimg{font-size:12px;color:var(--red)}
+textarea{width:100%;min-height:86px;border:1px solid var(--line);border-radius:8px;padding:8px;font:14px/1.45 system-ui;resize:vertical;background:#fcfbf8}
+textarea:focus{outline:2px solid #9cc5b8;background:#fff}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tag{font-size:12px;color:var(--mute)}
+.btn{border:0;border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer}
+.send{background:var(--green);color:#fff}.edit{background:#2f6fb3;color:#fff}.skip{background:#e9e6df;color:#444}
+.btn:disabled{opacity:.5;cursor:default}
+.status{font-size:13px;font-weight:600;color:var(--green)}
+.blk{display:grid;gap:4px}.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.cimgs img{width:110px;height:110px;object-fit:cover;border-radius:8px;border:2px solid #d9c9a3;cursor:zoom-in}
+.imgs img{cursor:zoom-in}
+.post{font-size:13px;background:#f1f5fb;border-radius:8px;padding:6px 10px}.post a{color:#1d5fa8}
+.prods{display:flex;gap:8px;flex-wrap:wrap}.prod{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;background:#fafaf7}
+.prod b{color:var(--brand)}.prod .out{color:var(--red)}
+#zoom{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#zoom img{max-width:92vw;max-height:92vh;border-radius:8px}
+.pick{border:1px dashed #9cc5b8;border-radius:8px;padding:6px 8px;font-size:13px;background:#fff;color:var(--brand);cursor:pointer;max-width:260px}
+.btn.send::after{content:''}
+.prod .x{cursor:pointer;color:var(--red);font-weight:700;margin-left:4px}
+.redo{margin-top:4px}.note{flex:1;min-width:220px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px}
+.redo-btn{background:#7a4fb3;color:#fff}.wait2{color:#7a4fb3}
+.ups{margin-top:6px;display:grid;gap:4px}.up{display:flex;gap:6px;align-items:center;border:1px dashed #c9b27a;border-radius:8px;padding:5px 8px;font-size:12.5px;background:#fffdf6;cursor:pointer}
+.up.on{border-style:solid;border-color:#b8860b;background:#fff4d6}.up img{width:38px;height:38px;object-fit:cover;border-radius:6px}.up b{color:#8a6100}
+.in{color:var(--green)}.combo{border:1px solid #cdb9e8;background:#faf6ff;border-radius:8px;padding:6px 10px;font-size:12.5px;max-width:330px}.combo .why{color:var(--mute)}
+.cb{background:#7a4fb3;color:#fff;padding:4px 10px;font-size:12px;margin-top:4px}
+.cf{font-weight:700;border-radius:8px;padding:1px 7px;margin-left:6px;letter-spacing:0}.cf.chac{background:#dff3e6;color:var(--green)}.cf.ngo{background:#fff0cc;color:var(--amber)}.cf.khong{background:#fde2de;color:var(--red)}.cc{text-transform:none;letter-spacing:0;margin-left:6px}
+
+/* ===== Hồ sơ khách + đơn nháp ===== */
+.pf{font-size:13px;color:#444;background:#f3f1ea;border-radius:8px;padding:5px 10px}
+.od{border:1px solid #b9d7c6;background:#f4fbf7;border-radius:8px;padding:8px 10px;font-size:13.5px;display:grid;gap:3px}
+.od .tt{font-weight:700;font-size:15px}.od .btn{justify-self:start;margin-top:4px;background:#1f7a4d;color:#fff}
+/* ===== Điện thoại ===== */
+@media (max-width:640px){
+  body{font-size:15px}
+  header{padding:8px 10px;gap:6px}header h1{font-size:16px}header .meta{font-size:12px;flex:1 1 100%;order:3}
+  .filters{margin-left:0;flex:1 1 100%;order:4;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  .filters button{flex:none;padding:7px 14px;font-size:14px}
+  .who{margin-left:auto}.who input{width:84px;padding:6px;font-size:16px}
+  main{margin:8px auto;padding:0 6px;gap:10px}
+  .card{padding:10px;border-left-width:5px;gap:7px}
+  .name{font-size:17px}.ask{font-size:15px}
+  .imgs,.prods{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;padding-bottom:4px}
+  .imgs img{width:96px;height:96px;flex:none;scroll-snap-align:start}.cimgs img{width:130px;height:130px}
+  .prod,.up,.combo{flex:none;scroll-snap-align:start}.prod{min-width:150px}.up{min-width:230px}.combo{min-width:250px;max-width:270px}
+  .pick,.note{width:100%;max-width:none;min-height:44px;font-size:16px;flex:none}
+  .redo{display:grid;gap:6px}.redo-btn{min-height:44px;font-size:15px}
+  textarea{font-size:16px;min-height:120px}
+  .acts{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:8px}
+  .acts>.tag,.acts>.warn,.acts>.status{grid-column:1/-1}.acts>span[style]{display:none}
+  .acts .btn{min-height:48px;font-size:15px;padding:8px 6px}
+  .up input{width:22px;height:22px}.cb{min-height:40px;font-size:14px}
+  .lbl{font-size:10.5px}
+}
+
+/* ===== Bố cục hộp thư: danh sách trái, chi tiết phải ===== */
+main#list{max-width:1320px;display:grid;grid-template-columns:330px 1fr;gap:12px;align-items:start}
+#sidewrap{position:sticky;top:58px;max-height:calc(100vh - 70px);overflow:auto;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.it{padding:10px 12px;border-bottom:1px solid var(--line);border-left:5px solid var(--green);cursor:pointer;display:grid;gap:3px}
+.it.amber{border-left-color:var(--amber)}.it.red{border-left-color:var(--red)}.it.sel{background:#eaf3ef}.it.done{opacity:.5}
+.it .r1{display:flex;gap:6px;align-items:baseline}.it .nm{font-weight:700;font-size:14.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .tm{font-size:12px;color:var(--mute)}.it.red .tm{color:var(--red);font-weight:700}
+.it .pv{font-size:13px;color:#444;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .bd{display:flex;gap:4px;flex-wrap:wrap}.b{font-size:11px;border-radius:9px;padding:1px 7px}
+.b.ok{background:#dff3e6;color:var(--green)}.b.am{background:#fff0cc;color:var(--amber)}.b.rd{background:#fde2de;color:var(--red)}.b.pp{background:#efe6fb;color:#7a4fb3}
+.back{display:none}
+.th{display:grid;gap:5px;background:#eee9e1;border-radius:10px;padding:8px}
+.bb{max-width:78%;background:#fff;border-radius:12px;padding:6px 10px;font-size:14px;justify-self:start;white-space:pre-line}
+.bb.me{justify-self:end;background:#d9f2c8}.bb img{width:84px;height:84px;object-fit:cover;border-radius:8px;margin:0 4px 4px 0;cursor:zoom-in;vertical-align:top}
+@media (max-width:640px){
+  main#list{grid-template-columns:1fr;gap:0}
+  #sidewrap{position:static;max-height:none;border-radius:10px}
+  main#list.open #sidewrap{display:none}main#list:not(.open) #detail{display:none}
+  .it{padding:12px}.it .nm{font-size:16px}.it .pv{font-size:14.5px}
+  .back{display:block;border:0;background:transparent;color:var(--brand);font-size:15px;font-weight:600;padding:8px 2px;text-align:left;cursor:pointer}
+  .bb{max-width:88%;font-size:15px}
+}
+
+#tools{padding:8px;border-bottom:1px solid var(--line);display:grid;gap:6px;position:sticky;top:0;background:#fff;z-index:2}
+#q{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#f3f1ea}
+#tags{display:flex;gap:5px;overflow-x:auto;padding-bottom:2px}
+#tags button{flex:none;border:1px solid var(--line);background:#fff;border-radius:14px;padding:3px 10px;font-size:12.5px;cursor:pointer}
+#tags button.on{background:var(--brand);color:#fff;border-color:var(--brand)}#tags i{font-style:normal;opacity:.7}
+#side{background:#fff}
+@media (max-width:640px){#q{font-size:16px;min-height:42px}#tags button{padding:7px 12px;font-size:14px}#tools{position:static}}
+
+.fu{border-top:1px dashed var(--line);padding-top:8px;display:grid;gap:5px}
+.fur{display:flex;gap:6px;flex-wrap:wrap}.fur select,.fur input{padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:#fff}
+.fur input{flex:1;min-width:180px}.fur .btn{background:#44566c;color:#fff}
+@media (max-width:640px){.fur{display:grid;grid-template-columns:1fr 1fr}.fur select,.fur input{font-size:16px;min-height:44px}.fur input,.fur .btn{grid-column:1/-1}.fur .btn{min-height:44px}}
+.me{font-size:13px;opacity:.9;white-space:nowrap}.out-btn{border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer}
+header a{color:#fff;font-size:13px;white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;display:none;z-index:10;max-width:92vw;text-align:center}
 #login{max-width:380px;margin:12vh auto 0;padding:0 16px;display:grid;gap:12px}
 #login h1{font-size:22px;margin:0;color:var(--brand)}#login p{margin:0;color:var(--mute);font-size:14.5px}
-#login input{border:1px solid var(--line);border-radius:10px;padding:12px;min-height:48px;background:#fff;width:100%}
-#login .err{color:var(--red);font-size:14.5px;min-height:20px}
+#login input{border:1px solid var(--line);border-radius:10px;padding:12px;min-height:48px;background:#fff;width:100%;font-size:16px}
+#login .err{color:var(--red);font-size:14.5px;min-height:20px}#login .btn{min-height:48px;font-size:16px;font-weight:600}
 .hide{display:none!important}
-@media(min-width:760px){.prods{grid-template-columns:1fr 1fr}.acts{grid-template-columns:1fr 1fr 2fr}}
+.it .st{font-size:12px;color:var(--mute)}
+@media (max-width:640px){header{padding-top:calc(8px + env(safe-area-inset-top))}.me{margin-left:auto}main#list{padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
 </style></head><body>
 <form id="login" class="hide" autocomplete="on">
   <h1>Bàn chăm khách</h1>
@@ -83,120 +134,152 @@ textarea:focus,input:focus,select:focus{outline:2px solid #9cc5b8;background:#ff
 </form>
 <div id="app" class="hide">
 <header>
-  <div class="hrow"><h1>Bàn chăm khách</h1><span class="me" id="me"></span><button class="out-btn" id="thoat" type="button">Thoát</button></div>
-  <div class="meta" id="meta">đang tải…</div>
-  <div class="nav"><a href="/cham-khach/tong-ket">📊 Tổng kết</a><a href="/cham-khach/luu">📅 Chăm lại &amp; hội thoại</a></div>
+  <h1>Bàn chăm khách</h1><a href="/cham-khach/tong-ket">📊 Tổng kết</a><a href="/cham-khach/luu">📅 Chăm lại</a>
+  <span class="meta" id="meta">đang tải…</span>
   <div class="filters" id="filters"></div>
+  <span class="me" id="me"></span><button class="out-btn" id="thoat" type="button">Thoát</button>
 </header>
-<main id="list"><div class="empty">Đang tải…</div></main>
-</div>
 <div id="zoom"><img alt=""></div><div id="toast"></div>
+<main id="list"><aside id="sidewrap"><div id="tools"><input id="q" type="search" placeholder="🔍 Tìm khách, mã hàng, nội dung…" autocomplete="off"><div id="tags"></div></div><div id="side"></div></aside><section id="detail"><div class="empty">Đang tải…</div></section></main>
+</div>
 <script>
-const $=s=>document.querySelector(s),LS=localStorage;
-let VE=LS.getItem('ck_ve')||'',TEN=LS.getItem('ck_ten')||'';
-let DATA={cards:[]},FILTER='Chờ duyệt',CATALOG=[],PRODS={},NOTE={},DRAFT={},UPS={},STOCK={ton:{}},COMBOS=[],BUSY=false,DOI=false;
+const $=s=>document.querySelector(s);const KQ={can_nhac:'Đang cân nhắc',chot:'Đã chốt',het_hang:'Hết size / hết hàng',che_gia:'Chê giá',khong_tra_loi:'Không trả lời',khac:'Khác'};let FU={},SEL=null,DATA={cards:[]},FILTER='Tất cả',Q='',TAG='all',CATALOG=[],PRODS={},NOTE={},DRAFT={},UPS={},STOCK={ton:{}},COMBOS=[];
+const LS=localStorage;let VE=LS.getItem('ck_ve')||'',TEN=LS.getItem('ck_ten')||'',BUSY=false,DOI=false;
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 const url=u=>/^https:\/\//i.test(u||'')?esc(u):'';
+const img=(u,cls)=>url(u)?`<img src="${url(u)}" loading="lazy" alt=""${cls?' class="'+cls+'"':''}>`:'';
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3200)}
+const gio=t=>{if(!t)return '—';const d=new Date(t);return isNaN(d)?String(t):d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})};
+const waitTxt=m=>m===null?'':m<60?m+'p':Math.floor(m/60)+'g'+(m%60?m%60+'p':'');
+async function api(path,opt){const r=await fetch(path,{cache:'no-store',...opt,headers:{'Content-Type':'application/json','x-mk-key':VE,...(opt&&opt.headers)}});
+  let j={};try{j=await r.json()}catch(e){}
+  if(r.status===401){dangXuat('Phiên đăng nhập hết hạn. Đăng nhập lại.');throw new Error('401')}
+  return {ok:r.ok,status:r.status,j}}
 function mins(t){if(!t)return null;const d=(Date.now()-new Date(t))/60000;return isNaN(d)?null:Math.max(0,Math.round(d))}
-function waitTxt(m){return m===null?'':m<60?`chờ ${m} phút`:`chờ ${Math.floor(m/60)} giờ ${m%60} phút`}
 function level(c){if(c.warn||c.chac==='ngo'||c.chac==='khong')return 'amber';const m=mins(c.customer_at);if(c.hot||(m!==null&&m>=5))return 'red';return ''}
+// Sản phẩm khách hỏi: người duyệt có thể thêm/bớt để Ngọc Anh soạn lại câu
 const prodsOf=c=>PRODS[c.id]||c.products||[];
 const codes=a=>(a||[]).map(p=>p.ma).sort().join(',');
+// Gợi ý bán kèm: lấy từ thẻ (Ngọc Anh đề xuất) hoặc luật 'kem' trong danh mục; người duyệt tích chọn mẫu muốn mời
+const sugOf=c=>{/* chỉ gợi ý mẫu còn hàng đúng size của bé */
+  const have=new Set(prodsOf(c).map(p=>p.ma));let s=(c.upsell&&c.upsell.length)?c.upsell.slice():[];
+  if(!s.length)for(const p of prodsOf(c)){const k=CATALOG.find(x=>x.ma===p.ma);for(const m of (k&&k.kem)||[])if(!s.includes(m))s.push(m)}
+  for(const m of upsOf(c))if(!s.includes(m))s.unshift(m); /* mẫu đã chọn (vd từ combo) luôn hiện */
+  return s.filter(m=>!have.has(m)&&inStock(m,c.size)).slice(0,5)};
 const upsOf=c=>UPS[c.id]||c.upsell_in_draft||[];
 const changed=c=>codes(prodsOf(c))!==codes(c.products)||!!(NOTE[c.id]||'').trim()||upsOf(c).slice().sort().join(',')!==(c.upsell_in_draft||[]).slice().sort().join(',');
 const locked=c=>c.decided||c.redrafting;
+// Tồn kho theo size của bé (ảnh chụp kho do Ngọc Anh lưu; giờ lấy hiện ở đầu trang)
 function stockList(ma,size){const t=(STOCK.ton||{})[ma];if(!t)return null;
-  return Object.entries(t).map(([mau,by])=>[mau,size?(by[size]||0):Object.values(by).reduce((a,b)=>a+b,0)]).filter(x=>x[1]>0)}
-function stockHtml(ma,size,fb){const l=stockList(ma,size);
-  if(l===null)return fb?esc(fb):'<span class="out">chưa kiểm tồn</span>';
+  return Object.entries(t).map(([mau,bySize])=>[mau,size?(bySize[size]||0):Object.values(bySize).reduce((a,b)=>a+b,0)]).filter(x=>x[1]>0)}
+function stockHtml(ma,size,fallback){const l=stockList(ma,size);
+  if(l===null)return fallback?esc(fallback):'<span class="out">chưa kiểm tồn</span>';
   if(!l.length)return `<span class="out">HẾT${size?' size '+esc(size):''}</span>`;
   return `<span class="in">${size?'size '+esc(size):'tổng'}: ${l.map(x=>esc(x[0])+' '+x[1]).join(', ')}</span>`}
 const inStock=(ma,size)=>{const l=stockList(ma,size);return l===null||l.length>0};
-const sugOf=c=>{const have=new Set(prodsOf(c).map(p=>p.ma));let s=(c.upsell&&c.upsell.length)?c.upsell.slice():[];
-  if(!s.length)for(const p of prodsOf(c)){const k=CATALOG.find(x=>x.ma===p.ma);for(const m of (k&&k.kem)||[])if(!s.includes(m))s.push(m)}
-  for(const m of upsOf(c))if(!s.includes(m))s.unshift(m);
-  return s.filter(m=>!have.has(m)&&inStock(m,c.size)).slice(0,5)};
-// Combo: giá hiện hành; lãi gộp ước = giá bán − giá vốn (chưa trừ quảng cáo, ship)
+// Combo đề xuất: giá hiện hành, lãi gộp ước = giá bán − giá vốn (chưa trừ quảng cáo, ship)
 const PRICE2={ADT25002:149,ADT26002:149,ADT26001:175};
 const kindOf=ma=>ma.startsWith('QD')||ma.startsWith('QN')?'quan':ma.startsWith('BD')?'bo':'ao';
 function combosOf(c){const ask=prodsOf(c)[0];if(!ask)return[];const kd=kindOf(ask.ma);if(kd==='bo')return[];
+  // 3 combo chính thức (anh duyệt 11/12): $Q = quần khách hỏi (mặc định QD26001), $Q2 = quần thứ hai khác mẫu, $A:x = áo khách hỏi (mặc định x)
   const Q=kd==='quan'?ask.ma:'QD26001',Q2=Q==='QD26036'?'QD26001':'QD26036';
-  return COMBOS.map(k=>{const items=(k.items||[]).map(m=>m==='$Q'?Q:m==='$Q2'?Q2:m.startsWith('$A:')?(kd==='ao'?ask.ma:m.slice(3)):m),cnt={};items.forEach(m=>cnt[m]=(cnt[m]||0)+1);
+  return COMBOS.map(k=>{
+    const items=(k.items||[]).map(m=>m==='$Q'?Q:m==='$Q2'?Q2:m.startsWith('$A:')?(kd==='ao'?ask.ma:m.slice(3)):m),cnt={};items.forEach(m=>cnt[m]=(cnt[m]||0)+1);
     let tong=0,von=0,ok=true;
     for(const m of items){const g=CATALOG.find(x=>x.ma===m);if(!g||!g.gia_so||!inStock(m,c.size)){ok=false;break}
       tong+=(cnt[m]>=2&&PRICE2[m])?PRICE2[m]:g.gia_so;von+=g.von||0}
     return ok?{...k,items,tong,lai:tong-von,free:tong>=500}:null}).filter(Boolean).sort((a,b)=>b.lai-a.lai)}
-function strip(list,cls){return `<div class="strip ${cls||''}">${list.map(u=>url(u)?`<img src="${url(u)}" loading="lazy" alt="">`:'').join('')}</div>`}
-function statusHtml(c){
-  if(c.sent)return `<span class="status">✓ Đã gửi${c.by?' · '+esc(c.by)+' duyệt':''}</span>`;
-  if(c.skipped)return `<span class="status" style="color:var(--mute)">⏭ Để người làm${c.by?' · '+esc(c.by):''}</span>`;
-  if(c.decided)return `<span class="status">✓ ${c.by?esc(c.by)+' đã duyệt':'Đã duyệt'} — Ngọc Anh gửi trong lượt quét tới</span>`;
-  return `<span class="status wait2">⏳ Chờ Ngọc Anh soạn lại${c.redraft_products?' theo: '+esc(c.redraft_products):''}</span>`}
 function render(){
+  const chans=['Tất cả',...new Set(DATA.cards.map(c=>c.channel).filter(Boolean))];if(!chans.includes(FILTER))FILTER='Tất cả';
+  $('#filters').innerHTML=chans.map(c=>`<button class="${c===FILTER?'on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
+  document.querySelectorAll('#filters button').forEach(b=>b.onclick=()=>{FILTER=b.dataset.c;render()});
   const open=DATA.cards.filter(c=>!locked(c)).length;
-  const chans=['Chờ duyệt','Tất cả',...new Set(DATA.cards.map(c=>c.channel).filter(Boolean))];
-  if(!chans.includes(FILTER))FILTER='Chờ duyệt';
-  $('#filters').innerHTML=chans.map(c=>`<button type="button" class="${c===FILTER?'on':''}" data-c="${esc(c)}">${esc(c)}${c==='Chờ duyệt'?' ('+open+')':''}</button>`).join('');
   $('#meta').textContent=`${open} khách chờ · quét lúc ${gio(DATA.updated)} · tồn kho lúc ${STOCK.lay_luc||'chưa có'}`;
-  const lv=c=>({red:0,'':1,amber:2})[level(c)];
-  const cards=DATA.cards.filter(c=>FILTER==='Tất cả'||(FILTER==='Chờ duyệt'?!c.decided:c.channel===FILTER))
-    .sort((a,b)=>(locked(a)-locked(b))||lv(a)-lv(b)||new Date(a.customer_at||0)-new Date(b.customer_at||0));
-  if(!cards.length){$('#list').innerHTML='<div class="empty">Không có khách nào chờ 🎉</div>';return}
-  $('#list').innerHTML=cards.map(c=>{const m=mins(c.customer_at),ch=changed(c),lk=locked(c),id=esc(c.id);return `
-  <article class="card ${level(c)} ${c.decided?'done':''}">
-    <div class="top"><span class="name">${esc(c.customer)}</span><span class="chan">${esc(c.channel)}</span><span class="wait">${waitTxt(m)}</span></div>
+  const TAGS=[['all','Tất cả',c=>true],['cho','Chưa duyệt',c=>!c.decided],['lau','Chờ lâu',c=>!c.decided&&level(c)==='red'],['chot','Đã chốt',c=>!!c.order],['ngo','Chưa rõ SP',c=>c.chac==='ngo'||c.chac==='khong'],['xong','Đã duyệt',c=>!!c.decided]];
+  const inChan=DATA.cards.filter(c=>FILTER==='Tất cả'||c.channel===FILTER);
+  $('#tags').innerHTML=TAGS.map(t=>`<button class="${t[0]===TAG?'on':''}" data-t="${t[0]}">${t[1]} <i>${inChan.filter(t[2]).length}</i></button>`).join('');
+  document.querySelectorAll('#tags button').forEach(b=>b.onclick=()=>{TAG=b.dataset.t;render()});
+  const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d');
+  const qn=norm(Q).trim(),hay=c=>norm([c.customer,c.ask,c.channel,c.profile,(c.products||[]).map(p=>p.ma||p).join(' '),(c.thread||[]).map(t=>t.text).join(' '),c.draft].join(' '));
+  const tf=TAGS.find(t=>t[0]===TAG)[2];
+  const cards=inChan.filter(c=>tf(c)&&(!qn||qn.split(/\s+/).every(w=>hay(c).includes(w))))
+    .sort((a,b)=>(a.decided-b.decided)||(level(b)==='red')-(level(a)==='red')||(level(a)==='amber')-(level(b)==='amber'));
+  if(!cards.length){$('#side').innerHTML='';$('#detail').innerHTML=`<div class="empty">${qn||TAG!=='all'?'Không tìm thấy khách nào khớp. Xóa ô tìm hoặc chọn "Tất cả".':'Không có khách nào chờ 🎉'}</div>`;return}
+  if(!cards.some(c=>c.id===SEL))SEL=cards[0].id;
+  // Cột trái: danh sách khách (bố cục hộp thư: trái là danh sách, phải là hội thoại + phần AI soạn)
+  $('#side').innerHTML=cards.map(c=>{const m=mins(c.customer_at);return `<div class="it ${level(c)} ${c.id===SEL?'sel':''} ${c.decided?'done':''}" data-sel="${esc(c.id)}">
+    <div class="r1"><span class="nm">${esc(c.customer)}</span><span class="tm">${waitTxt(m)}</span></div>
+    <div class="pv">${esc(c.ask)}</div>
+    <div class="bd"><span class="chan">${esc(c.channel)}</span>${c.order?'<span class="b ok">🧾 chốt</span>':''}${c.chac==='ngo'?'<span class="b am">? ngờ</span>':c.chac==='khong'?'<span class="b rd">✖ chưa rõ SP</span>':''}${c.sent?'<span class="b ok">✓ đã gửi</span>':c.skipped?'<span class="b am">⏭ người làm</span>':c.decided?'<span class="b ok">✓ đã duyệt</span>':c.redrafting?'<span class="b pp">⏳ soạn lại</span>':''}</div></div>`}).join('');
+  document.querySelectorAll('#side .it').forEach(i=>i.onclick=()=>{SEL=i.dataset.sel;$('#list').classList.add('open');render();window.scrollTo(0,0)});
+  $('#detail').innerHTML=cards.filter(c=>c.id===SEL).map(c=>{const m=mins(c.customer_at),ch=changed(c),lk=locked(c);return `<button class="back">← Danh sách khách</button>
+  <div class="card ${level(c)} ${c.decided?'done':''}" id="c-${esc(c.id)}">
+    <div class="top"><span class="name">${esc(c.customer)}</span><span class="chan">${esc(c.channel)}</span>
+      <span class="wait">${m===null?'':m<60?'chờ '+m+' phút':'chờ '+Math.floor(m/60)+' giờ '+m%60+' phút'}</span></div>
+    ${c.profile?`<div class="pf">👤 ${esc(c.profile)}</div>`:''}
+    ${(c.thread||[]).length?`<div class="th"><span class="lbl">Hội thoại gần nhất</span>${c.thread.map(t=>`<div class="bb ${t.who==='shop'?'me':''}">${(t.imgs||[]).map(u=>img(u)).join('')}${esc(t.text||'')}</div>`).join('')}</div>`:''}
     <div class="ask"><b>Khách hỏi:</b> ${esc(c.ask)}</div>
-    ${(c.customer_images||[]).length?`<div class="blk"><span class="lbl">Ảnh khách gửi</span>${strip(c.customer_images,'c')}</div>`:''}
-    ${c.post?`<div class="post">📌 <b>Bài viết / quảng cáo:</b> ${esc(c.post.title||'')} ${url(c.post.url)?`· <a href="${url(c.post.url)}" target="_blank" rel="noopener noreferrer">mở bài</a>`:''}</div>`:''}
-    <div class="blk"><span class="lbl">Sản phẩm khách hỏi ${c.chac?`<span class="cf ${esc(c.chac)}">${({chac:'✔ CHẮC',ngo:'? NGỜ',khong:'✖ KHÔNG RÕ'})[c.chac]||''}</span>`:''}${c.can_cu?`<span class="cc">căn cứ: ${esc(c.can_cu)}</span>`:''}</span>
-      <div class="prods">${prodsOf(c).map(p=>`<div class="prod"><div class="t"><b>${esc(p.ma)}</b> ${esc(p.ten||'')} · ${esc(p.gia||'')}<br>${stockHtml(p.ma,c.size,p.ton)}</div>${lk?'':`<button type="button" class="x" data-id="${id}" data-ma="${esc(p.ma)}" aria-label="Bỏ sản phẩm này">×</button>`}</div>`).join('')||'<span class="noimg">Chưa rõ sản phẩm</span>'}</div>
-      ${lk?'':`<select class="pick" data-id="${id}"><option value="">+ Thêm sản phẩm khách hỏi…</option>${CATALOG.filter(k=>!prodsOf(c).some(p=>p.ma===k.ma)).map(k=>`<option value="${esc(k.ma)}">${esc(k.ma)} · ${esc(k.ten)} · ${esc(k.gia)}</option>`).join('')}</select>`}</div>
-    ${sugOf(c).length?`<div class="blk"><span class="lbl">Gợi ý bán kèm (tích mẫu muốn mời thêm)</span><div class="prods">${sugOf(c).map(mm=>{const k=CATALOG.find(x=>x.ma===mm)||{ma:mm,ten:'',gia:''};const on=upsOf(c).includes(mm);
-      return `<label class="up ${on?'on':''}"><input type="checkbox" class="upc" data-id="${id}" data-ma="${esc(mm)}" ${on?'checked':''} ${lk?'disabled':''}>${k.images&&url(k.images[0])?`<img src="${url(k.images[0])}" loading="lazy" alt="">`:''}<span><b>${esc(k.ma)}</b> ${esc(k.ten)} · ${esc(k.gia)}<br>${stockHtml(k.ma,c.size)}</span></label>`}).join('')}</div></div>`:''}
-    ${(!lk&&combosOf(c).length)?`<div class="blk"><span class="lbl">Combo đề xuất (xếp theo lãi gộp ước tính)</span><div class="prods">${combosOf(c).map(k=>`<div class="combo"><b>${esc(k.ten)}</b><br>${esc(k.items.join(' + '))}<br>Tổng <b>${k.tong}K</b>${k.free?' · <span class="in">miễn ship</span>':' · +30K ship'} · lãi gộp ~${k.lai}K<br><span class="why">${esc(k.ly_do)}</span><br><button type="button" class="btn cb" data-id="${id}" data-cb="${esc(k.id)}">Chọn combo này</button></div>`).join('')}</div></div>`:''}
-    ${lk?'':`<input class="note" data-id="${id}" placeholder="Ghi chú cho Ngọc Anh (vd: khách hỏi màu đen…)" value="${esc(NOTE[c.id]||'')}">
-      <button type="button" class="btn redo-btn" data-a="redraft" data-id="${id}" ${ch?'':'disabled'}>🔄 Soạn lại câu</button>`}
+    ${(c.customer_images||[]).length?`<div class="blk"><span class="lbl">Ảnh khách gửi</span><div class="cimgs imgs">${c.customer_images.map(u=>img(u)).join('')}</div></div>`:''}
+    ${c.post?`<div class="post">📌 <b>Bài viết / quảng cáo khách hỏi:</b> ${esc(c.post.title||'')} ${url(c.post.url)?`· <a href="${url(c.post.url)}" target="_blank" rel="noopener noreferrer">mở bài</a>`:''}</div>`:''}
+    <div class="blk"><span class="lbl">Sản phẩm khách hỏi (Ngọc Anh nhận định — sai/thiếu thì sửa ở đây) ${c.chac?`<span class="cf ${esc(c.chac)}">${({chac:'✔ CHẮC',ngo:'? NGỜ',khong:'✖ KHÔNG RÕ'})[c.chac]||''}</span>`:''} ${c.can_cu?`<span class="cc">căn cứ: ${esc(c.can_cu)}</span>`:''}</span><div class="prods">
+      ${prodsOf(c).map(p=>`<div class="prod"><b>${esc(p.ma)}</b> ${esc(p.ten||'')} · ${esc(p.gia||'')}${lk?'':` <span class="x" data-id="${esc(c.id)}" data-ma="${esc(p.ma)}" title="Bỏ sản phẩm này">×</span>`}<br>${stockHtml(p.ma,c.size,p.ton)}</div>`).join('')||'<span class="noimg">Chưa rõ sản phẩm</span>'}
+      ${lk?'':`<select class="pick" data-id="${esc(c.id)}"><option value="">+ Thêm sản phẩm khách hỏi…</option>${CATALOG.filter(k=>!prodsOf(c).some(p=>p.ma===k.ma)).map(k=>`<option value="${esc(k.ma)}">${esc(k.ma)} · ${esc(k.ten)} · ${esc(k.gia)}</option>`).join('')}</select>`}</div>
+      ${sugOf(c).length?`<div class="ups"><span class="lbl">Gợi ý bán kèm (tích mẫu muốn mời thêm)</span><div class="prods">${sugOf(c).map(m=>{const k=CATALOG.find(x=>x.ma===m)||{ma:m,ten:'',gia:''};const on=upsOf(c).includes(m);
+        return `<label class="up ${on?'on':''}"><input type="checkbox" class="upc" data-id="${esc(c.id)}" data-ma="${esc(m)}" ${on?'checked':''} ${lk?'disabled':''}> ${k.images?img(k.images[0]):''}<span><b>${esc(k.ma)}</b> ${esc(k.ten)} · ${esc(k.gia)}<br>${stockHtml(k.ma,c.size)}</span></label>`}).join('')}</div></div>`:''}
+      ${(!lk&&combosOf(c).length)?`<div class="ups"><span class="lbl">Combo đề xuất (xếp theo lãi gộp ước tính)</span><div class="prods">${combosOf(c).map(k=>`<div class="combo"><b>${esc(k.ten)}</b><br>${esc(k.items.join(' + '))}<br>Tổng <b>${k.tong}K</b>${k.free?' · <span class="in">miễn ship</span>':' · +30K ship'} · lãi gộp ~${k.lai}K<br><span class="why">${esc(k.ly_do)}</span><br><button class="btn cb" data-id="${esc(c.id)}" data-cb="${esc(k.id)}">Chọn combo này</button></div>`).join('')}</div></div>`:''}
+      ${lk?'':`<div class="row redo"><input class="note" data-id="${esc(c.id)}" placeholder="Ghi chú cho Ngọc Anh (vd: khách hỏi màu đen, báo giá combo…)" value="${esc(NOTE[c.id]||'')}">
+        <button class="btn redo-btn" data-a="redraft" data-id="${esc(c.id)}" ${ch?'':'disabled'}>🔄 Soạn lại câu</button></div>`}</div>
     ${c.info?`<div class="info">${esc(c.info)}</div>`:''}
     ${c.warn?`<div class="warn">⚠ ${esc(c.warn)}</div>`:''}
-    <div class="blk"><span class="lbl">Ảnh sẽ gửi kèm</span>${(c.images||[]).length?strip(c.images):'<span class="noimg">Chưa có ảnh kèm</span>'}</div>
-    <div class="blk"><span class="lbl">Câu soạn (sửa được ngay)</span><textarea data-id="${id}" ${lk?'disabled':''}>${esc(DRAFT[c.id]??c.draft)}</textarea></div>
-    <span class="tag">Thẻ sau: ${esc(c.tag_after||'—')}</span>
-    <details class="fu"><summary>📅 Kết quả &amp; hẹn chăm lại</summary><div class="g">
-      <select class="fkq"><option value="">Kết quả cuộc chat…</option><option value="can_nhac">Đang cân nhắc</option><option value="chot">Đã chốt</option><option value="het_hang">Hết size / hết hàng</option><option value="che_gia">Chê giá</option><option value="khong_tra_loi">Không trả lời</option><option value="khac">Khác</option></select>
-      <select class="fhen"><option value="">Hẹn chăm lại…</option><option value="1">Ngày mai</option><option value="3">Sau 3 ngày</option><option value="7">Sau 7 ngày</option><option value="14">Sau 14 ngày</option><option value="30">Sau 30 ngày</option></select>
-      <input class="fgc" placeholder="Ghi chú chăm lại (vd: chờ lương về, hỏi lại size 150)">
-      <button type="button" class="btn" data-fu="${id}">Lưu lịch chăm lại</button></div></details>
-    ${lk?statusHtml(c):`${ch?'<span class="warn">Sản phẩm / ghi chú đã đổi — bấm "Soạn lại câu" trước khi gửi</span>':''}
-    <div class="acts"><button type="button" class="btn skip" data-a="skip" data-id="${id}">⏭ Để người làm</button>
-      <button type="button" class="btn send" data-a="send" data-id="${id}" ${ch?'disabled':''}>✅ Gửi</button></div>`}
-  </article>`}).join('')}
-function gio(t){if(!t)return '—';const d=new Date(t);return isNaN(d)?String(t):d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}
-const card=id=>DATA.cards.find(x=>x.id===id);
-document.addEventListener('click',e=>{
-  const f=e.target.closest('#filters button');if(f){FILTER=f.dataset.c;render();window.scrollTo({top:0});return}
-  const b=e.target.closest('button[data-a]');if(b){decide(b.dataset.id,b.dataset.a,b);return}
-  const fb=e.target.closest('button[data-fu]');if(fb){luuChamLai(fb);return}
-  const x=e.target.closest('button.x');if(x){setProd(x.dataset.id,x.dataset.ma,false);return}
-  const cb=e.target.closest('button.cb');if(cb){const c=card(cb.dataset.id),k=c&&combosOf(c).find(v=>v.id===cb.dataset.cb);if(!k)return;
+    ${c.order?`<div class="od"><span class="lbl">🧾 Đơn nháp (khách đã chốt)</span>${(c.order.items||[]).map(i=>`<div>${esc(i.sl)} × <b>${esc(i.ma)}</b> ${esc(i.mau)} size ${esc(i.size)} · ${esc(i.gia)}K</div>`).join('')}<div>Ship: ${c.order.ship?esc(c.order.ship)+'K':'miễn ship'}</div><div class="tt">Tổng thu: ${esc(c.order.tong)}K</div><div>${c.order.dia_chi?'📍 '+esc(c.order.dia_chi):'<span class="out">Chưa có SĐT / địa chỉ</span>'}</div><button class="btn cp" data-id="${esc(c.id)}">📋 Chép đơn để lên POS</button></div>`:''}
+    <span class="lbl">Ảnh sẽ gửi kèm</span><div class="imgs">${(c.images||[]).map(u=>img(u)).join('')||'<span class="noimg">Chưa có ảnh kèm</span>'}</div>
+    <textarea data-id="${esc(c.id)}" ${lk?'disabled':''}>${esc(DRAFT[c.id]??c.draft)}</textarea>
+    <div class="row acts"><span class="tag">Thẻ sau: ${esc(c.tag_after||'—')}</span><span style="flex:1"></span>
+      ${c.sent?`<span class="status">✓ Đã gửi${c.by?' · '+esc(c.by)+' duyệt':''}</span>`:c.skipped?`<span class="status" style="color:var(--mute)">⏭ Để người làm${c.by?' · '+esc(c.by):''}</span>`:c.decided?`<span class="status">✓ ${c.by?esc(c.by)+' đã duyệt':'Đã duyệt'} — Ngọc Anh gửi trong lượt quét tới</span>`:
+        c.redrafting?`<span class="status wait2">⏳ Đang chờ Ngọc Anh soạn lại theo: ${esc(c.redraft_products||'ghi chú')}</span>`:`
+      ${ch?'<span class="warn">Sản phẩm/ghi chú đã đổi — bấm "Soạn lại câu" trước khi gửi</span>':''}
+      <button class="btn skip" data-a="skip" data-id="${esc(c.id)}">⏭ Để người làm</button>
+      <button class="btn edit" data-a="focus" data-id="${esc(c.id)}">✎ Sửa câu</button>
+      <button class="btn send" data-a="send" data-id="${esc(c.id)}" ${ch?'disabled':''}>✅ Gửi</button>`}
+    </div>
+    <div class="fu" data-id="${esc(c.id)}"><span class="lbl">Kết quả &amp; hẹn chăm lại${FU[c.id]?` — đã lưu: ${esc(KQ[FU[c.id].ket_qua]||'chưa ghi kết quả')}${FU[c.id].hen?', hẹn '+esc(FU[c.id].hen.slice(8)+'/'+FU[c.id].hen.slice(5,7)):''}`:''}</span>
+      <div class="fur"><select class="kq">${Object.entries(KQ).map(([k,v])=>`<option value="${k}" ${FU[c.id]?.ket_qua===k?'selected':''}>${v}</option>`).join('')}</select>
+      <select class="hen"><option value="">Không hẹn</option><option value="1">Mai</option><option value="3">3 ngày nữa</option><option value="7">7 ngày nữa</option><option value="14">14 ngày nữa</option><option value="30">30 ngày nữa</option></select>
+      <input class="gc" placeholder="Ghi chú chăm lại (vd: chờ lương, hỏi lại size 160)" value="${esc(FU[c.id]?.ghi_chu||'')}">
+      <button class="btn fusave">💾 Lưu</button></div></div>
+    </div>`}).join('');
+  document.querySelectorAll('.fu .fusave').forEach(b=>b.onclick=async()=>{const w=b.closest('.fu'),id=w.dataset.id,n=+w.querySelector('.hen').value;
+    const dt=new Date();dt.setDate(dt.getDate()+n);const hen=n?`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`:'';
+    const body={action:'followup',card_id:id,loai:'hen_tay',ket_qua:w.querySelector('.kq').value,hen,ghi_chu:w.querySelector('.gc').value};
+    b.disabled=true;try{const r=await api('/api/cham-khach',{method:'POST',body:JSON.stringify(body)});if(!r.ok){toast(r.j.error||'Chưa lưu được, thử lại');return}
+      FU[id]=body;toast('Đã lưu kết quả và lịch chăm lại');render()}catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{b.disabled=false}});
+  const bk=document.querySelector('.back');if(bk)bk.onclick=()=>{$('#list').classList.remove('open')};
+  document.querySelectorAll('button[data-a]').forEach(b=>b.onclick=()=>b.dataset.a==='focus'?focusEdit(b.dataset.id):decide(b.dataset.id,b.dataset.a,b));
+  document.querySelectorAll('textarea[data-id]').forEach(t=>t.oninput=()=>DRAFT[t.dataset.id]=t.value);
+  document.querySelectorAll('select.pick').forEach(sel=>sel.onchange=()=>setProd(sel.dataset.id,sel.value,true));
+  document.querySelectorAll('.prod .x').forEach(x=>x.onclick=()=>setProd(x.dataset.id,x.dataset.ma,false));
+  document.querySelectorAll('input.upc').forEach(u=>u.onchange=()=>{const c=DATA.cards.find(x=>x.id===u.dataset.id);let a=upsOf(c).slice();
+    if(u.checked)a.push(u.dataset.ma);else a=a.filter(m=>m!==u.dataset.ma);UPS[c.id]=a;render()});
+  document.querySelectorAll('button.cp').forEach(b=>b.onclick=async()=>{const o=DATA.cards.find(x=>x.id===b.dataset.id).order;
+    const t=(o.items||[]).map(i=>`${i.sl} x ${i.ma} ${i.mau} size ${i.size} - ${i.gia}K`).join('\n')+`\nShip: ${o.ship?o.ship+'K':'mien ship'}\nTong thu: ${o.tong}K`+(o.dia_chi?'\n'+o.dia_chi:'');
+    try{await navigator.clipboard.writeText(t);b.textContent='✓ Đã chép'}catch(e){prompt('Chép đơn:',t)}});
+  document.querySelectorAll('button.cb').forEach(b=>b.onclick=()=>{const c=DATA.cards.find(x=>x.id===b.dataset.id),k=combosOf(c).find(x=>x.id===b.dataset.cb);if(!k)return;
     const asked=new Set(prodsOf(c).map(p=>p.ma));UPS[c.id]=[...new Set(k.items.filter(m=>!asked.has(m)))];
-    NOTE[c.id]=`Combo "${k.ten}": ${k.items.join(' + ')}, tổng ${k.tong}K${k.free?', miễn ship':''}`;render();return}
-  const im=e.target.closest('.strip img');if(im){const z=$('#zoom');z.querySelector('img').src=im.src;z.style.display='flex';return}
-  if(e.target.closest('#zoom'))$('#zoom').style.display='none'});
-document.addEventListener('change',e=>{const t=e.target;
-  if(t.matches('select.pick'))setProd(t.dataset.id,t.value,true);
-  if(t.matches('input.upc')){const c=card(t.dataset.id);if(!c)return;let a=upsOf(c).slice();if(t.checked)a.push(t.dataset.ma);else a=a.filter(m=>m!==t.dataset.ma);UPS[c.id]=a;render()}});
-document.addEventListener('input',e=>{const t=e.target;
-  if(t.matches('textarea[data-id]'))DRAFT[t.dataset.id]=t.value;
-  if(t.matches('input.note')){NOTE[t.dataset.id]=t.value;const c=card(t.dataset.id),el=t.closest('.card');if(!c)return;
-    el.querySelector('.redo-btn').disabled=!changed(c);const s=el.querySelector('.btn.send');if(s)s.disabled=changed(c)}});
-function setProd(id,ma,add){const c=card(id);if(!c||!ma)return;let cur=prodsOf(c).slice();
-  if(add){const k=CATALOG.find(x=>x.ma===ma);if(k)cur.push({ma:k.ma,ten:k.ten,gia:k.gia})}else cur=cur.filter(p=>p.ma!==ma);PRODS[id]=cur;render()}
-async function api(path,opt){const r=await fetch(path,{...opt,headers:{'Content-Type':'application/json','x-mk-key':VE,...(opt&&opt.headers)}});
-  let j={};try{j=await r.json()}catch(e){}
-  if(r.status===401&&path.startsWith('/api/cham-khach')){dangXuat('Phiên đăng nhập hết hạn. Đăng nhập lại.');throw new Error('401')}
-  return {ok:r.ok,status:r.status,j}}
-async function decide(id,action,btn){const c=card(id);if(!c||BUSY)return;
+    NOTE[c.id]=`Combo "${k.ten}": ${k.items.join(' + ')}, tổng ${k.tong}K${k.free?', miễn ship':''}`;render()});
+  document.querySelectorAll('input.note').forEach(n=>n.oninput=()=>{NOTE[n.dataset.id]=n.value;
+    const c=DATA.cards.find(x=>x.id===n.dataset.id),card=n.closest('.card');
+    card.querySelector('.redo-btn').disabled=!changed(c);const s=card.querySelector('.btn.send');if(s)s.disabled=changed(c)});
+  document.querySelectorAll('.imgs img,.th img').forEach(i=>i.onclick=()=>{const z=$('#zoom');z.querySelector('img').src=i.src;z.style.display='flex'});
+}
+function focusEdit(id){const t=document.querySelector(`textarea[data-id="${CSS.escape(id)}"]`);t.focus();t.setSelectionRange(t.value.length,t.value.length);t.scrollIntoView({block:'center'})}
+function setProd(id,ma,add){
+  const c=DATA.cards.find(x=>x.id===id);if(!c||!ma)return;
+  let cur=(PRODS[id]||c.products||[]).slice();
+  if(add){const k=CATALOG.find(x=>x.ma===ma);if(k)cur.push({ma:k.ma,ten:k.ten,gia:k.gia})}else cur=cur.filter(p=>p.ma!==ma);
+  PRODS[id]=cur;render();
+}
+async function decide(id,action,btn){
+  const c=DATA.cards.find(x=>x.id===id);if(!c||BUSY)return;
   const ta=document.querySelector(`textarea[data-id="${CSS.escape(id)}"]`),text=(ta?ta.value:c.draft||'').trim();
   if(action==='send'&&!text){toast('Câu gửi đang trống');return}
   if(action==='skip'&&!confirm('Để người làm thẻ này? AI sẽ không gửi câu soạn.'))return;
@@ -207,20 +290,19 @@ async function decide(id,action,btn){const c=card(id);if(!c||BUSY)return;
     if(!r.ok){toast(r.j.error||'Chưa lưu được, thử lại');if(r.status===409||r.status===404)load(true);return}
     c.by=TEN;if(action==='redraft'){c.redrafting=true;c.redraft_products=body.products.join(', ')+(body.upsell.length?' + bán kèm '+body.upsell.join(', '):'')}
     else{c.decided=true;c.skipped=action==='skip'}
-    delete DRAFT[id];toast(action==='redraft'?'Đã gửi yêu cầu soạn lại':action==='skip'?'Đã để người làm':'Đã duyệt, Ngọc Anh sẽ gửi');render()}
+    delete DRAFT[id];toast(action==='redraft'?'Đã gửi yêu cầu soạn lại':action==='skip'?'Đã để người làm':'Đã duyệt, Ngọc Anh sẽ gửi');
+    // chuyển sang khách chờ kế tiếp cho nhanh tay
+    if(action!=='redraft'){const nx=DATA.cards.find(x=>!locked(x)&&x.id!==id&&(FILTER==='Tất cả'||x.channel===FILTER));if(nx)SEL=nx.id}
+    render()}
   catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{BUSY=false;btn.disabled=false}}
-async function luuChamLai(btn){const g=btn.closest('.g'),kq=g.querySelector('.fkq').value,hen=g.querySelector('.fhen').value,gc=g.querySelector('.fgc').value.trim();
-  if(!kq&&!hen&&!gc){toast('Chọn kết quả hoặc ngày hẹn trước');return}
-  const body={action:'followup',card_id:btn.dataset.fu};if(kq)body.ket_qua=kq;if(gc)body.ghi_chu=gc;
-  if(hen){const d=new Date();d.setDate(d.getDate()+ +hen);body.hen=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-  btn.disabled=true;try{const r=await api('/api/cham-khach',{method:'POST',body:JSON.stringify(body)});toast(r.ok?'Đã lưu lịch chăm lại':(r.j.error||'Chưa lưu được'));if(r.ok)btn.closest('details').open=false}
-  catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{btn.disabled=false}}
 async function load(force){if(!VE)return;
-  const a=document.activeElement;if(!force&&a&&['TEXTAREA','SELECT','INPUT'].includes(a.tagName)&&a.type!=='checkbox')return;
-  try{const r=await api('/api/cham-khach');if(!r.ok){$('#meta').textContent=r.j.error||'máy chủ lỗi';return}
-    const d=r.j;TEN=d.ten||TEN;$('#me').textContent=TEN;CATALOG=d.catalog||[];COMBOS=d.combos||[];STOCK=d.stock||{ton:{}};
-    for(const c of d.cards){const o=card(c.id);if(o&&(o.rev||0)!==(c.rev||0)){delete PRODS[c.id];delete NOTE[c.id];delete DRAFT[c.id];delete UPS[c.id]}}
-    DATA=d;render()}catch(e){if(e.message!=='401')$('#meta').textContent='mất kết nối máy chủ'}}
+  const a=document.activeElement;if(!force&&a&&['TEXTAREA','SELECT','INPUT'].includes(a.tagName)&&a.id!=='q'&&a.type!=='checkbox')return;
+  let d;try{const r=await api('/api/cham-khach');if(!r.ok){$('#meta').textContent=r.j.error||'máy chủ lỗi';return}d=r.j}catch(e){if(e.message!=='401')$('#meta').textContent='mất kết nối máy chủ';return}
+  TEN=d.ten||TEN;$('#me').textContent=TEN;CATALOG=d.catalog||[];COMBOS=d.combos||[];STOCK=d.stock||{ton:{}};FU=d.cham_lai||{};
+  // thẻ đã có bản soạn mới (rev tăng) thì bỏ chỉnh sửa cũ của người duyệt
+  for(const c of d.cards){const o=DATA.cards.find(x=>x.id===c.id);if(o&&(o.rev||0)!==(c.rev||0)){delete PRODS[c.id];delete NOTE[c.id];delete DRAFT[c.id];delete UPS[c.id]}}
+  DATA=d;try{render()}catch(e){console.error(e);$('#meta').textContent='lỗi hiển thị: '+e.message}
+}
 function vao(){$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#me').textContent=TEN;load(true)}
 function dangXuat(msg){VE='';LS.removeItem('ck_ve');$('#app').classList.add('hide');$('#login').classList.remove('hide');DOI=false;$('#lmoi').classList.add('hide');$('#lbtn').textContent='Đăng nhập';
   $('#lmsg').textContent='Đăng nhập bằng tài khoản Magickids cấp.';$('#lerr').textContent=msg||'';$('#lmk').value='';$('#lten').value=LS.getItem('ck_tdn')||''}
@@ -237,6 +319,8 @@ $('#login').onsubmit=async e=>{e.preventDefault();const b=$('#lbtn');b.disabled=
       $('#lmsg').textContent='Lần đầu đăng nhập: đặt mật khẩu riêng của mình (ít nhất 8 ký tự).';$('#lmoi').focus();return}
     VE=j.ve;TEN=j.ten||tdn;LS.setItem('ck_ve',VE);LS.setItem('ck_ten',TEN);LS.setItem('ck_tdn',tdn);$('#lmoi').value='';vao()}
   catch(err){$('#lerr').textContent='Mất kết nối, thử lại'}finally{b.disabled=false}};
+$('#zoom').onclick=()=>$('#zoom').style.display='none';
+$('#q').oninput=e=>{Q=e.target.value;render()};
 if(VE)vao();else dangXuat();
 setInterval(()=>{if(VE&&!document.hidden)load()},10000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&VE)load()});
