@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   } catch {
     return json({ error: "Thân yêu cầu không phải JSON" }, 400);
   }
-  if (!laApp(body?.app)) return json({ error: "app phải là kho, xuong hoặc mau" }, 400);
+  if (!laApp(body?.app)) return json({ error: "app phải là kho, xuong, mau hoặc cskh" }, 400);
   const kq = await xuLyDangNhap(request, body.app, body?.ten_dang_nhap, body?.mat_khau);
   if (kq.status !== 200) return json({ error: kq.error }, kq.status);
   return json({ ok: true, ve: kq.ve, ten: kq.ten, han: kq.han, can_doi_mk: kq.can_doi_mk, vai: kq.vai ?? null });

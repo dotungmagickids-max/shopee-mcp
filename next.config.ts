@@ -22,6 +22,8 @@ const nextConfig: NextConfig = {
       { source: "/xuong", destination: "/xuong/index.html" },
       // Trang Mẫu và media: chọn mẫu, hồ sơ mẫu, media cơ bản. Ba mã truy cập theo vai (MAU_*_KEY).
       { source: "/mau", destination: "/mau/index.html" },
+      // Bàn chăm khách: AI soạn câu, người duyệt bấm Gửi / Soạn lại (đăng nhập tài khoản app "cskh").
+      { source: "/cham-khach", destination: "/cham-khach/index.html" },
       { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata" },
       { source: "/.well-known/oauth-authorization-server/:path*", destination: "/api/oauth/metadata" },
       { source: "/.well-known/openid-configuration", destination: "/api/oauth/metadata" },
