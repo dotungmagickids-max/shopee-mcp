@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
       { source: "/cham-khach", destination: "/cham-khach/index.html" },
       { source: "/cham-khach/tong-ket", destination: "/cham-khach/tong-ket.html" },
       { source: "/cham-khach/luu", destination: "/cham-khach/luu.html" },
+      // Bản thẻ dọc cũ (trước bố cục hộp thư), giữ để so sánh.
+      { source: "/cham-khach/the-doc", destination: "/cham-khach/the-doc.html" },
       { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata" },
       { source: "/.well-known/oauth-authorization-server/:path*", destination: "/api/oauth/metadata" },
       { source: "/.well-known/openid-configuration", destination: "/api/oauth/metadata" },
