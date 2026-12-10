@@ -5,6 +5,7 @@ import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
 import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
 import { doiSoatGop, tomTatDoiSoat } from "./doi-soat-don";
+import { danhDauLenPancake, hoanChuaLenPancake } from "./hoan-pancake";
 import { lenhNhap } from "./kho-lenh-nhap";
 import { cached, cleanCodes, cleanDoi, dayGet, dayWrite, doiGhi, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
@@ -195,9 +196,58 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
     safe(async ({ id }: { id: number }) => lenhNhap(id))
   );
 
+  // Hàng hoàn kho đã nhập mà chưa lên Pancake (anh Tùng chốt 30/11; 10/12 duyệt công cụ để Thu Hà tự đọc và tự đánh dấu).
+  server.registerTool(
+    "mk_kho_hoan_pancake",
+    {
+      title: "Magickids: hàng hoàn kho đã nhập mà chưa lên Pancake",
+      description:
+        "Các lượt nhập hàng hoàn trên phần mềm kho (từ 29/11/2026) chưa đánh dấu 'đã lên Pancake': id lượt, mã phân loại, số cái (lượt hủy là số âm), giờ nhập kho; " +
+        "kèm tổng theo mã phân loại để tạo phiếu nhập Pancake. Tạo phiếu xong thì đánh dấu bằng mk_kho_hoan_pancake_danh_dau. Chỉ đọc.",
+      inputSchema: { toi_da: z.coerce.number().int().min(1).max(1000).default(500).describe("Số lượt tối đa trả về (cũ nhất trước)") },
+      annotations: ro,
+    },
+    safe(async ({ toi_da }: { toi_da: number }) => {
+      const kq = await hoanChuaLenPancake();
+      const rows = [...kq.rows].sort((a, b) => a.at - b.at);
+      return {
+        doc_luc: vnTime(Date.now()),
+        so_luot: rows.length,
+        tong_so_cai: rows.reduce((t, r) => t + r.qty, 0),
+        theo_ma: kq.theoSku,
+        luot: rows.slice(0, toi_da).map((r) => ({ id: r.id, ma: r.sku, so_cai: r.qty, gio: vnTime(r.at) })),
+        ...(rows.length > toi_da ? { con_lai: rows.length - toi_da } : {}),
+      };
+    })
+  );
+
   // Ghi: thêm mã đơn vào danh sách Soát đơn (anh Tùng chốt thẳng với Hải 01/12/2026: "đẩy các đơn lên phần mềm đóng hàng"),
   // và ghi món đổi của đơn (mk_kho_ghi_doi). Trang kho tự kéo về khi đồng bộ. Chỉ khóa read_write mới thấy hai công cụ này.
   if (_ctx.access === "read_write") {
+    server.registerTool(
+      "mk_kho_hoan_pancake_danh_dau",
+      {
+        title: "Magickids: đánh dấu lượt hàng hoàn đã lên Pancake",
+        description:
+          "Sau khi đã tạo phiếu nhập Pancake cho hàng hoàn, đánh dấu các lượt đó (id lấy ở mk_kho_hoan_pancake) để Tồn dùng trên trang kho không cộng trùng. " +
+          "`phieu` = số phiếu nhập Pancake, hoặc lý do không nhập (vd \"đã nằm trong cân kho\"). Chỉ nhận id đang chưa đánh dấu; id lạ hoặc đã đánh dấu thì báo lại, không ghi. " +
+          "Chỉ ghi sổ phần mềm kho, không ghi Pancake.",
+        inputSchema: {
+          ids: z.array(z.string().trim().min(6).max(80)).min(1).max(500).describe("id các lượt nhập hàng hoàn"),
+          phieu: z.string().trim().min(1).max(60).describe("Số phiếu nhập Pancake, hoặc lý do không nhập"),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      safe(async ({ ids, phieu }: { ids: string[]; phieu: string }) => {
+        const chua = new Set((await hoanChuaLenPancake()).rows.map((r) => r.id));
+        const hop = [...new Set(ids)].filter((i) => chua.has(i));
+        const la = ids.filter((i) => !chua.has(i));
+        if (!hop.length) throw new Error(`Không có id nào đang chờ đánh dấu (id lạ hoặc đã đánh dấu: ${la.slice(0, 10).join(", ")})`);
+        const r = await danhDauLenPancake(hop, phieu, "may-ai");
+        return { da_danh_dau: r.saved, phieu, ...(la.length ? { bo_qua_id_la_hoac_da_danh_dau: la } : {}) };
+      })
+    );
+
     server.registerTool(
       "mk_kho_them_don",
       {
