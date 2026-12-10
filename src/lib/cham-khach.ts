@@ -79,6 +79,134 @@ export function theRaTrang(r: TheRow, qd?: { hanh_dong: string; noi_dung: any; b
   return c;
 }
 
+/** Số phút khách đã chờ tính tới `now`. */
+export function phutCho(customerAt: unknown, now: number = Date.now()): number | null {
+  const t = typeof customerAt === "string" ? Date.parse(customerAt) : NaN;
+  return Number.isNaN(t) ? null : Math.max(0, Math.round((now - t) / 60_000));
+}
+const maCua = (x: unknown): string[] =>
+  Array.isArray(x) ? x.map((p) => (typeof p === "string" ? p : typeof (p as any)?.ma === "string" ? (p as any).ma : "")).filter(Boolean) : [];
+
+/** Ảnh chụp số của thẻ lúc người duyệt bấm (để tổng kết sau khi thẻ rút khỏi bàn). */
+export function chupThe(dl: Record<string, unknown>, now: number = Date.now()) {
+  const o = (dl?.order ?? null) as { tong?: unknown; items?: { sl?: unknown }[] } | null;
+  return {
+    channel: chuoi(dl?.channel, 60),
+    wait_min: phutCho(dl?.customer_at, now),
+    chac: chuoi(dl?.chac, 10),
+    products: maCua(dl?.products),
+    order_tong: o && Number(o.tong) > 0 ? Number(o.tong) : null,
+  };
+}
+
+export interface QdRow {
+  the_id: string;
+  hanh_dong: string;
+  noi_dung: any;
+  boi: string;
+  luc: string;
+}
+interface Nhom {
+  khach: number; gui: number; gui_nguyen: number; sua: number; nguoi_lam: number; soan_lai: number; dang_soan_lai: number; chot: number; doanh_thu: number;
+  cho_tb: number | null; cho_trung_vi: number | null;
+}
+const ngayVN = (t: number | string) => new Date((typeof t === "number" ? t : Date.parse(t)) + 7 * 3600_000).toISOString().slice(0, 10);
+
+/**
+ * Tổng kết từ các quyết định (cũ trước). Mỗi khách = 1 thẻ đã có người bấm. "Gửi nguyên câu" = bấm Gửi, không sửa chữ, không bắt soạn lại.
+ * "Chờ" = phút từ lúc khách nhắn tới lúc bấm Gửi. Chốt và doanh thu lấy từ đơn nháp trên thẻ (chưa đối chiếu POS). Hàm thuần.
+ */
+export function tinhTongKet(qd: QdRow[], days: number, mau: boolean, now: number = Date.now()) {
+  const den = ngayVN(now);
+  const tu = ngayVN(now - (days - 1) * 86400_000);
+  const per = new Map<string, { redraft: number; final: QdRow | null; last: QdRow; saiSp: boolean }>();
+  for (const d of qd) {
+    if (!mau && d.the_id.startsWith("mau-")) continue;
+    if (ngayVN(d.luc) < tu) continue;
+    const r = per.get(d.the_id) ?? { redraft: 0, final: null, last: d, saiSp: false };
+    if (d.hanh_dong === "redraft") {
+      r.redraft++;
+      const a = [...maCua(d.noi_dung?.products)].sort().join();
+      const b = [...maCua(d.noi_dung?.snap?.products)].sort().join();
+      if (d.noi_dung?.snap && a !== b) r.saiSp = true;
+    } else r.final = d;
+    r.last = d;
+    per.set(d.the_id, r);
+  }
+  type Tam = Nhom & { _w: number[] };
+  const trong = (): Tam => ({ khach: 0, gui: 0, gui_nguyen: 0, sua: 0, nguoi_lam: 0, soan_lai: 0, dang_soan_lai: 0, chot: 0, doanh_thu: 0, cho_tb: null, cho_trung_vi: null, _w: [] });
+  const tong = trong();
+  const ngay = new Map<string, Tam>();
+  const kenh = new Map<string, Tam>();
+  const nguoi = new Map<string, Tam>();
+  const sp = new Map<string, number>();
+  for (let i = 0; i < days; i++) ngay.set(ngayVN(now - (days - 1 - i) * 86400_000), trong());
+  const lay = (m: Map<string, Tam>, k: string) => m.get(k) ?? (m.set(k, trong()), m.get(k)!);
+  let saiSp = 0;
+  for (const r of per.values()) {
+    const d = r.final ?? r.last;
+    const sn = d.noi_dung?.snap ?? {};
+    for (const g of [tong, lay(ngay, ngayVN(d.luc)), lay(kenh, sn.channel || "(chưa rõ kênh)"), lay(nguoi, d.boi || "(chưa ghi tên)")]) {
+      g.khach++;
+      g.soan_lai += r.redraft;
+      if (!r.final) { g.dang_soan_lai++; continue; }
+      if (d.hanh_dong === "skip") { g.nguoi_lam++; continue; }
+      g.gui++;
+      if (d.hanh_dong === "send" && !r.redraft) g.gui_nguyen++; else g.sua++;
+      if (typeof sn.wait_min === "number") g._w.push(sn.wait_min);
+      if (sn.order_tong) { g.chot++; g.doanh_thu += Number(sn.order_tong); }
+    }
+    if (r.saiSp) saiSp++;
+    for (const m of maCua(d.noi_dung?.products).length ? maCua(d.noi_dung?.products) : maCua(sn.products)) sp.set(m, (sp.get(m) ?? 0) + 1);
+  }
+  const xong = ({ _w, ...g }: Tam): Nhom => {
+    const w = [..._w].sort((a, b) => a - b);
+    return { ...g, cho_tb: w.length ? Math.round(w.reduce((a, b) => a + b, 0) / w.length) : null, cho_trung_vi: w.length ? w[Math.floor(w.length / 2)] : null };
+  };
+  const xep = (m: Map<string, Tam>) => [...m.entries()].sort((a, b) => b[1].khach - a[1].khach).map(([ten, v]) => ({ ten, ...xong(v) }));
+  return {
+    tu, den, days, mau,
+    tong: xong(tong),
+    sai_sp: saiSp,
+    ngay: [...ngay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => ({ ngay: k, ...xong(v) })),
+    kenh: xep(kenh),
+    nguoi: xep(nguoi),
+    san_pham: [...sp.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12),
+  };
+}
+
+export const KET_QUA = ["can_nhac", "chot", "het_hang", "che_gia", "khong_tra_loi", "khac"] as const;
+
+/** Số ngày còn tới ngày hẹn (âm = quá hạn); null khi chưa hẹn. */
+export function conNgay(hen: string | null | undefined, now: number = Date.now()): number | null {
+  if (!hen) return null;
+  return Math.round((Date.parse(`${hen}T00:00:00Z`) - Date.parse(`${ngayVN(now)}T00:00:00Z`)) / 86400_000);
+}
+
+/** Kiểm thân yêu cầu ghi lịch chăm lại; trả các cột cần ghi hoặc câu lỗi. */
+export function chuanChamLai(body: any): { the_id: string; cot: Record<string, unknown> } | string {
+  const the_id = chuoi(body?.card_id, 120);
+  if (!the_id) return "Thiếu mã thẻ";
+  const cot: Record<string, unknown> = {};
+  if (body?.ket_qua !== undefined) {
+    if (body.ket_qua !== "" && !KET_QUA.includes(body.ket_qua)) return "Kết quả không hợp lệ";
+    cot.ket_qua = body.ket_qua || null;
+  }
+  if (body?.hen !== undefined) {
+    if (body.hen !== "" && !(/^\d{4}-\d{2}-\d{2}$/.test(String(body.hen)) && !Number.isNaN(Date.parse(`${body.hen}T00:00:00Z`)))) return "Ngày hẹn không hợp lệ";
+    cot.hen = body.hen || null;
+  }
+  if (body?.ghi_chu !== undefined) cot.ghi_chu = chuoi(body.ghi_chu, 500);
+  if (body?.trang_thai !== undefined) cot.trang_thai = body.trang_thai === "xong" ? "xong" : "cho";
+  if (!Object.keys(cot).length) return "Chưa có gì để lưu";
+  return { the_id, cot };
+}
+
+/** Tóm tắt khách của một thẻ cho trang Chăm lại và hội thoại. */
+function tomTatKhach(dl: Record<string, unknown>) {
+  return { customer: dl?.customer ?? "", channel: dl?.channel ?? "", ask: dl?.ask ?? "", profile: dl?.profile ?? "", products: maCua(dl?.products), thread: Array.isArray(dl?.thread) ? dl.thread : [], order: dl?.order ?? null };
+}
+
 // ---------- đọc cho trang ----------
 
 export async function docTrang() {
@@ -127,7 +255,9 @@ export async function ghiQuyetDinh(body: any, boi: string): Promise<{ ok: true; 
     .select("id");
   if (e2) throw e2;
   if (!doi?.length) return { error: "Thẻ này vừa có người khác xử lý", status: 409 };
-  const { error: e3 } = await db().from("cham_khach_quyet_dinh").insert({ the_id: id, rev: (the as TheRow).rev, hanh_dong: q.hanh_dong, noi_dung: q.noi_dung, boi });
+  const { error: e3 } = await db()
+    .from("cham_khach_quyet_dinh")
+    .insert({ the_id: id, rev: (the as TheRow).rev, hanh_dong: q.hanh_dong, noi_dung: { ...q.noi_dung, snap: chupThe((the as TheRow).du_lieu) }, boi });
   if (e3) throw e3;
   return { ok: true, hanh_dong: q.hanh_dong };
 }
@@ -218,4 +348,66 @@ export async function docBaiHoc(soNgay = 7, toiDa = 100) {
   const { data, error } = await db().from("cham_khach_quyet_dinh").select("id, the_id, hanh_dong, noi_dung, boi, luc").in("hanh_dong", ["edit_send", "redraft"]).gte("luc", tu).order("luc", { ascending: false }).limit(toiDa);
   if (error) throw error;
   return data ?? [];
+}
+
+// ---------- tổng kết, hội thoại đã lưu, lịch chăm lại ----------
+
+export async function docTongKet(days: number, mau: boolean) {
+  const now = Date.now();
+  const tu = new Date(now - days * 86400_000).toISOString();
+  const [qd, ban, cl] = await Promise.all([
+    db().from("cham_khach_quyet_dinh").select("the_id, hanh_dong, noi_dung, boi, luc").gte("luc", tu).order("luc").limit(5000),
+    db().from("cham_khach_the").select("id, du_lieu").in("trang_thai", ["cho", "soan_lai"]).limit(500),
+    db().from("cham_khach_cham_lai").select("the_id, hen, trang_thai").eq("trang_thai", "cho").limit(2000),
+  ]);
+  const loi = qd.error ?? ban.error;
+  if (loi) throw loi;
+  const t = tinhTongKet((qd.data ?? []) as QdRow[], days, mau, now);
+  const cho = (ban.data ?? []).filter((c) => mau || !String(c.id).startsWith("mau-")).map((c) => phutCho((c.du_lieu as any)?.customer_at, now)).filter((w): w is number => w != null);
+  const lich = (cl.error ? [] : cl.data ?? []).filter((f) => mau || !String(f.the_id).startsWith("mau-")).map((f) => conNgay(f.hen, now));
+  return {
+    ...t,
+    ban: { dang_cho: cho.length, cho_tren_15p: cho.filter((w) => w > 15).length, cho_lau_nhat: cho.length ? Math.max(...cho) : null },
+    cham_lai: { den_han: lich.filter((n) => n != null && n <= 0).length, sap_toi: lich.filter((n) => n != null && n > 0).length },
+    tinh_luc: new Date(now).toISOString(),
+  };
+}
+
+/** Trang Chăm lại và hội thoại: lịch chăm lại (kèm tóm tắt khách) và các hội thoại đã có người bấm Gửi / Để người làm. */
+export async function docLuu() {
+  const now = Date.now();
+  const [cl, qd] = await Promise.all([
+    db().from("cham_khach_cham_lai").select("the_id, ket_qua, hen, ghi_chu, trang_thai, boi, cap_nhat").order("cap_nhat", { ascending: false }).limit(500),
+    db().from("cham_khach_quyet_dinh").select("id, the_id, hanh_dong, noi_dung, boi, luc").in("hanh_dong", ["send", "edit_send", "skip"]).order("luc", { ascending: false }).limit(300),
+  ]);
+  const loi = cl.error ?? qd.error;
+  if (loi) throw loi;
+  const ids = [...new Set([...(cl.data ?? []).map((r) => r.the_id), ...(qd.data ?? []).map((r) => r.the_id)])];
+  const the = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await db().from("cham_khach_the").select("id, du_lieu").in("id", ids.slice(i, i + 100));
+    if (r.error) throw r.error;
+    for (const t of r.data ?? []) the.set(t.id, t.du_lieu as Record<string, unknown>);
+  }
+  const lich = (cl.data ?? []).map((f) => ({ card_id: f.the_id, ket_qua: f.ket_qua, hen: f.hen, ghi_chu: f.ghi_chu, trang_thai: f.trang_thai, by: f.boi, at: f.cap_nhat, con_ngay: conNgay(f.hen, now), khach: tomTatKhach(the.get(f.the_id) ?? {}) }));
+  const theoThe = new Map(lich.map((f) => [f.card_id, f]));
+  const hoiThoai = (qd.data ?? []).map((d) => {
+    const f = theoThe.get(d.the_id);
+    return {
+      card_id: d.the_id, at: d.luc, by: d.boi, action: d.hanh_dong,
+      da_gui: d.hanh_dong === "skip" ? "" : d.noi_dung?.text ?? "",
+      cau_goc: d.noi_dung?.original ?? "",
+      khach: tomTatKhach(the.get(d.the_id) ?? {}),
+      followup: f ? { ket_qua: f.ket_qua, hen: f.hen, ghi_chu: f.ghi_chu, trang_thai: f.trang_thai, con_ngay: f.con_ngay } : null,
+    };
+  });
+  return { lich, hoi_thoai: hoiThoai };
+}
+
+export async function ghiChamLai(body: any, boi: string): Promise<{ ok: true } | { error: string; status: 400 }> {
+  const q = chuanChamLai(body);
+  if (typeof q === "string") return { error: q, status: 400 };
+  const { error } = await db().from("cham_khach_cham_lai").upsert({ the_id: q.the_id, ...q.cot, boi, cap_nhat: new Date().toISOString() });
+  if (error) throw error;
+  return { ok: true };
 }
