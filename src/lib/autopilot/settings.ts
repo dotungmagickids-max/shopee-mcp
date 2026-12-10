@@ -116,7 +116,11 @@ export const DEFAULT_RULE_PARAMS = {
   weak_lock_campaign: 0, // id chiến dịch chạy thử (chỉ áp luật cho chiến dịch này); 0 = mọi chiến dịch
   weak_days: 28, // tính giờ yếu từ N ngày gần nhất (mỗi thứ Hai tính lại)
   weak_min_days: 3, // loại ngày có ít hơn N ngày số liệu thì dùng giờ của ngày thường (hoặc mặc định 17h–24h)
-  weak_hour_ratio_pct: 80, // giờ có ROAS < N% ROAS cả ngày là giờ yếu
+  // Khung giờ yếu CỐ ĐỊNH (anh chốt 11/12/2026 "Khung 17–24h cố định"): từ weak_fixed_from tới trước weak_fixed_to (24 = hết ngày).
+  // Máy không tự đổi khung; mỗi thứ Hai chỉ tính và đề xuất. Đặt weak_fixed_from = -1 để máy tự tính khung (không dùng).
+  weak_fixed_from: 17,
+  weak_fixed_to: 24,
+  weak_hour_ratio_pct: 90, // đề xuất: giờ có ROAS < N% ROAS cả ngày (28 ngày) nên nằm trong khung giờ yếu
   // 4 nhóm chiến dịch (anh chốt 11/12/2026 "Theo 4 nhóm này"): thiếu một trong ba ngưỡng dưới thì là "Đang xây".
   weak_camp_min_expense: 300_000, // chi giờ yếu 28 ngày ≥ N
   weak_camp_min_orders: 8, // đơn giờ yếu 28 ngày ≥ N
