@@ -122,6 +122,12 @@ header a{color:#fff;font-size:13px;white-space:nowrap}
 .hide{display:none!important}
 .it .st{font-size:12px;color:var(--mute)}
 .soan{font-size:13.5px;color:#5b3a94;background:#f3ecfc;border-radius:8px;padding:6px 10px}
+/* Tin dài hoặc có link không được đẩy trang rộng ra: cột chi tiết co theo màn hình, chữ tự xuống dòng. */
+#detail,.card,.th,.blk,.prods{min-width:0}
+.card{overflow:hidden}
+.bb{min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.ask,.pf,.post,.info,.warn,.od{overflow-wrap:anywhere}
+.th{max-height:420px;overflow-y:auto}
 @media (max-width:640px){header{padding-top:calc(8px + env(safe-area-inset-top))}.me{margin-left:auto}main#list{padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
 </style></head><body>
 <form id="login" class="hide" autocomplete="on">
@@ -255,6 +261,7 @@ function render(){
     const body={action:'followup',card_id:id,loai:'hen_tay',ket_qua:w.querySelector('.kq').value,hen,ghi_chu:w.querySelector('.gc').value};
     b.disabled=true;try{const r=await api('/api/cham-khach',{method:'POST',body:JSON.stringify(body)});if(!r.ok){toast(r.j.error||'Chưa lưu được, thử lại');return}
       FU[id]=body;toast('Đã lưu kết quả và lịch chăm lại');render()}catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{b.disabled=false}});
+  const thEl=document.querySelector('#detail .th');if(thEl)thEl.scrollTop=thEl.scrollHeight;
   const bk=document.querySelector('.back');if(bk)bk.onclick=()=>{$('#list').classList.remove('open')};
   document.querySelectorAll('button[data-a]').forEach(b=>b.onclick=()=>b.dataset.a==='focus'?focusEdit(b.dataset.id):decide(b.dataset.id,b.dataset.a,b));
   document.querySelectorAll('textarea[data-id]').forEach(t=>t.oninput=()=>DRAFT[t.dataset.id]=t.value);
