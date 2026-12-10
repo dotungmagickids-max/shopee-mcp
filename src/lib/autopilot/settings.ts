@@ -121,7 +121,7 @@ export const DEFAULT_RULE_PARAMS = {
   weak_lock_min_budget: 100_000, // khóa cứng: ngân sách thấp nhất
   weak_lock_buffer: 2_000, // khóa cứng: ngân sách = đã tiêu hôm nay + khoản này (làm tròn lên 1.000)
   weak_scale_max_pct: 20, // trong giờ yếu chỉ nối tối đa N% mỗi lần
-  weak_scale_max_times: 2, // …và mỗi chiến dịch tối đa N lần nối trong giờ yếu mỗi ngày (anh chốt 11/12/2026 "Tối đa 2 lần")
+  weak_scale_max_times: 2, // …và mỗi chiến dịch tối đa N lần nối trong giờ yếu mỗi ngày (anh chốt 11/12/2026 "Tối đa 2 lần"); chiến dịch có ROAS giờ yếu 28 ngày ≥ mục tiêu của nó thì không áp ("Bỏ trần camp ngon")
   weak_lock_auto: 1, // 1 = khóa cứng tự chạy không chờ duyệt (anh không thức duyệt buổi tối)
 };
 

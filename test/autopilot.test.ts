@@ -905,6 +905,17 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
     assert.equal(res.proposals, 0, "đã nối 2 lần: thôi");
     assert.equal(res.stuck, 1);
     assert.match(tables.ads_campaigns[0].scale_block ?? "đã nối đủ 2 lần", /đã nối đủ 2 lần/);
+    // Bỏ trần camp ngon: ROAS giờ yếu 28 ngày 12 ≥ mục tiêu 10 → vẫn nối lần 3, vẫn chỉ +20%, không fast.
+    const type = Object.keys(tables.autopilot_weak_hours[0].data.types)[0];
+    tables.autopilot_weak_hours[0].data.camps = { [type]: { "1": { e: 500_000, g: 6_000_000 } } };
+    assert.equal((await rules.evaluateIntraday(111)).proposals, 1, "camp ngon: không trần");
+    const a = tables.autopilot_actions.at(-1)!;
+    assert.deepEqual([a.after.budget, a.after.fast, a.after.weak], [120_000, undefined, true]);
+    assert.match(a.reason, /lần 3, không trần/);
+    // ROAS giờ yếu 9 < mục tiêu 10 (vẫn trên hòa vốn): giữ trần 2 lần.
+    tables.autopilot_actions = [done(901), done(902)];
+    tables.autopilot_weak_hours[0].data.camps = { [type]: { "1": { e: 500_000, g: 4_500_000 } } };
+    assert.equal((await rules.evaluateIntraday(111)).proposals, 0, "dưới mục tiêu: giữ trần");
   });
 
   it("luật tắt (mặc định) thì không khóa", async () => {
