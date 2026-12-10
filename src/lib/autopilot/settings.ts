@@ -113,7 +113,13 @@ export const DEFAULT_RULE_PARAMS = {
   price_test_discount_id: 0, // id chương trình giảm giá của shop dùng để đổi giá (0 = tắt)
   // Luật giờ yếu (anh chốt 11/12/2026 "Khóa cứng camp lỗ", xem weak-hours.ts). Mặc định tắt tới khi anh duyệt bật.
   weak_hours_enabled: 0, // 1 = bật luật giờ yếu
-  weak_lock_campaign: 0, // id chiến dịch chạy thử (chỉ áp luật cho chiến dịch này); 0 = mọi chiến dịch
+  // Chạy thử: chỉ áp luật giờ yếu cho các chiến dịch có id ghi ở 5 ô dưới (anh chốt 11/12/2026 thử 5 mã tối 14/12).
+  // Cả 5 ô đều 0 = áp cho mọi chiến dịch.
+  weak_lock_campaign: 0,
+  weak_lock_campaign_2: 0,
+  weak_lock_campaign_3: 0,
+  weak_lock_campaign_4: 0,
+  weak_lock_campaign_5: 0,
   weak_days: 28, // tính giờ yếu từ N ngày gần nhất (mỗi thứ Hai tính lại)
   weak_min_days: 3, // loại ngày có ít hơn N ngày số liệu thì dùng giờ của ngày thường (hoặc mặc định 17h–24h)
   // Khung giờ yếu CỐ ĐỊNH (anh chốt 11/12/2026 "Khung 17–24h cố định"): từ weak_fixed_from tới trước weak_fixed_to (24 = hết ngày).
@@ -134,6 +140,11 @@ export const DEFAULT_RULE_PARAMS = {
 };
 
 export type RuleParams = typeof DEFAULT_RULE_PARAMS;
+
+/** Danh sách chiến dịch chạy thử luật giờ yếu; rỗng = áp cho mọi chiến dịch. */
+export function weakTestCampaigns(p: RuleParams): Set<number> {
+  return new Set([p.weak_lock_campaign, p.weak_lock_campaign_2, p.weak_lock_campaign_3, p.weak_lock_campaign_4, p.weak_lock_campaign_5].map(Number).filter((x) => x > 0));
+}
 
 export interface ShopSettings {
   shop_id: number;
