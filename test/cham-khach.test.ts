@@ -379,6 +379,9 @@ describe("bàn chăm khách: thẻ nào để AI trên máy soạn khi đã bậ
     assert.equal(soan.deAiMay({ pk_tin_cuoi: pk }, false, now), true);
     assert.equal(soan.deAiMay({ pk_tin_cuoi: "2026-12-11T10:50:00.000Z" }, true, now), true);
     assert.equal(soan.deAiMay({ pk_tin_cuoi: pk, soan_api_bo: pk }, true, now), true);
+  });
+});
+
 describe("bàn chăm khách: câu còn ô trống và thẻ gửi lỗi", () => {
   it("chặn Gửi khi câu còn chỗ để trống", () => {
     assert.equal(ck.oTrong("Quần dày [ĐỘ DÀY], giá [GIÁ] ạ"), "[ĐỘ DÀY]");
