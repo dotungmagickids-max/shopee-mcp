@@ -371,9 +371,10 @@ async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
 export async function docCanSoan(toiDa = 30) {
   const { data, error } = await db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, tao_luc").eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true").order("tao_luc").limit(toiDa);
   if (error) throw error;
-  // Thẻ máy chủ đang soạn bằng API (dưới 90 giây) thì để máy chủ làm, AI trên máy không soạn trùng.
-  const now = Date.now();
-  return (data ?? []).filter((r) => now - Number((r.du_lieu as any)?.soan_api_dang ?? 0) > 90_000).map((r) => {
+  // Thẻ máy chủ đang / sắp soạn bằng API thì để máy chủ làm, AI trên máy không soạn trùng.
+  const { deAiMay, docCauHinh } = await import("./cham-khach-soan");
+  const apiBat = (await docCauHinh()).cauHinh.bat;
+  return (data ?? []).filter((r) => deAiMay(r.du_lieu as Record<string, any>, apiBat)).map((r) => {
     const d = r.du_lieu as Record<string, unknown>;
     return {
       id: r.id, rev: r.rev, kenh: r.kenh, customer: d.customer, customer_at: d.customer_at, ask: d.ask, customer_images: d.customer_images, thread: d.thread,

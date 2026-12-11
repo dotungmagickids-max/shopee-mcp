@@ -28,6 +28,7 @@ const HUONG_DAN = `Em là nhân viên sale chat của shop quần áo trẻ em M
 
 Bắt buộc:
 - Viết tiếng Việt tự nhiên như người thật nhắn tin, xưng "em", gọi khách "chị" (hoặc "anh" nếu khách là nam rõ ràng). Ngắn gọn, đọc vừa màn hình điện thoại.
+- Xác định đúng mẫu khách đang hỏi theo thứ tự: (1) ẢNH KHÁCH GỬI (so với ảnh trong DANH MỤC), (2) mẫu shop đã báo giá / gửi ảnh trước đó trong đoạn chat, (3) cuối cùng mới đến quảng cáo khách bấm. Quảng cáo có thể là mẫu khác mẫu khách đang hỏi. Không chắc thì "chac": "ngo" và hỏi lại khách.
 - Chỉ dùng giá, màu, size, tồn kho có trong DANH MỤC và TỒN KHO bên dưới. Không bịa số. Không hứa giảm giá, tặng quà, miễn ship ngoài chính sách.
 - Tuyệt đối không để chỗ trống chờ điền như [GIÁ], [tên], XXX. Thiếu thông tin thì hỏi khách hoặc ghi vào "warn".
 - Kết thúc bằng một câu hỏi hoặc lời mời để khách trả lời tiếp.
@@ -47,6 +48,18 @@ export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string
     combo: (by.get("combo") ?? []) as unknown[],
     ton: ((by.get("ton") ?? {}).ton ?? {}) as Record<string, unknown>,
   };
+}
+
+/**
+ * Thẻ cần soạn này có để AI trên máy (phòng Trực chat) soạn không. Hàm thuần.
+ * Không, khi: máy chủ đang soạn API (dưới 90 giây), hoặc API đang bật và tin khách còn mới (dưới 90 giây) mà API
+ * chưa bỏ thẻ này — máy chủ sẽ soạn trong vài giây. Thẻ API đã bỏ (soan_api_bo = tin khách) thì để phòng soạn.
+ */
+export function deAiMay(du: Record<string, any>, apiBat: boolean, now = Date.now()): boolean {
+  if (now - Number(du?.soan_api_dang ?? 0) <= GIU_SOAN_MS) return false;
+  const tin = Date.parse(String(du?.pk_tin_cuoi ?? ""));
+  if (apiBat && !Number.isNaN(tin) && now - tin <= GIU_SOAN_MS && du?.soan_api_bo !== du?.pk_tin_cuoi) return false;
+  return true;
 }
 
 /** Phần hệ thống: hướng dẫn cố định + luật shop + danh mục, combo (ít đổi, đặt mốc lưu đệm). Hàm thuần. */
@@ -90,7 +103,25 @@ const CO_DU_PHONG = /^claude-(opus-5|sonnet-5-5|fable-5)/;
 let khach: Anthropic | null = null;
 
 /** Gọi Gemini API (REST generateContent), trả chữ JSON. Lỗi thì ném (không kèm khóa). */
-async function goiGemini(model: string, he: string, the: string): Promise<{ text: string; vao: number; ra: number }> {
+/** Tải và thu nhỏ ảnh khách gửi (tối đa 3) để AI xem được. Ảnh lỗi thì bỏ. */
+async function anhKhach(urls: string[]): Promise<Array<{ mime: string; b64: string }>> {
+  const sharp = (await import("sharp")).default;
+  const ra = await Promise.all(
+    urls.filter((u) => /^https:\/\//i.test(u)).slice(-3).map(async (u) => {
+      try {
+        const r = await fetch(u, { signal: AbortSignal.timeout(8_000) });
+        if (!r.ok) return null;
+        const buf = await sharp(Buffer.from(await r.arrayBuffer())).rotate().resize({ width: 640, height: 640, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer();
+        return { mime: "image/jpeg", b64: buf.toString("base64") };
+      } catch {
+        return null;
+      }
+    })
+  );
+  return ra.filter((x): x is { mime: string; b64: string } => !!x);
+}
+
+async function goiGemini(model: string, he: string, the: string, anh: Array<{ mime: string; b64: string }> = []): Promise<{ text: string; vao: number; ra: number }> {
   const khoa = process.env.GEMINI_API_KEY?.trim();
   if (!khoa) throw new Error("Máy chủ chưa có khóa Gemini (GEMINI_API_KEY)");
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -98,7 +129,9 @@ async function goiGemini(model: string, he: string, the: string): Promise<{ text
     headers: { "Content-Type": "application/json", "x-goog-api-key": khoa },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: he }] },
-      contents: [{ role: "user", parts: [{ text: the }] }],
+      contents: [{ role: "user", parts: [...anh.map((a) => ({ inlineData: { mimeType: a.mime, data: a.b64 } })), { text: anh.length ? `(${anh.length} ảnh đầu là ẢNH KHÁCH GỬI)
+
+${the}` : the }] }],
       generationConfig: { responseMimeType: "application/json", maxOutputTokens: 4000 },
     }),
     signal: AbortSignal.timeout(45_000),
@@ -112,7 +145,7 @@ async function goiGemini(model: string, he: string, the: string): Promise<{ text
   return { text, vao: Number(u.promptTokenCount ?? 0) || 0, ra: (Number(u.candidatesTokenCount ?? 0) || 0) + (Number(u.thoughtsTokenCount ?? 0) || 0) };
 }
 
-const goiAI = (model: string, he: string, the: string) => (model.startsWith("gemini-") ? goiGemini(model, he, the) : goiClaude(model, he, the));
+const goiAI = (model: string, he: string, the: string, anh: Array<{ mime: string; b64: string }>) => (model.startsWith("gemini-") ? goiGemini(model, he, the, anh) : goiClaude(model, he, the));
 
 async function goiClaude(model: string, he: string, the: string): Promise<{ text: string; vao: number; ra: number }> {
   const khoa = process.env.CSKH_AI_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim();
@@ -143,24 +176,37 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
     if (!cauHinh.bat) return { da_soan: 0, bo_qua: "chưa bật soạn bằng API" };
     const { data, error } = await db().from("cham_khach_the").select("id, rev, du_lieu").eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true").order("tao_luc").limit(20);
     if (error) throw new Error(error.message);
-    const can = (data ?? []).filter((t) => now - Number((t.du_lieu as any)?.soan_api_dang ?? 0) > GIU_SOAN_MS).slice(0, TOI_DA_MOI_LUOT);
+    // Bỏ thẻ API đã từ chối soạn cho đúng tin khách này (để phòng Trực chat làm), không gọi lại tốn tiền.
+    const can = (data ?? [])
+      .filter((t) => now - Number((t.du_lieu as any)?.soan_api_dang ?? 0) > GIU_SOAN_MS && (t.du_lieu as any)?.soan_api_bo !== (t.du_lieu as any)?.pk_tin_cuoi)
+      .slice(0, TOI_DA_MOI_LUOT);
     if (!can.length) return { da_soan: 0 };
     for (const t of can) await db().from("cham_khach_the").update({ du_lieu: { ...(t.du_lieu as object), soan_api_dang: now } }).eq("id", t.id).eq("rev", t.rev);
     const he = phanHeThong(luat, danhMuc, combo);
     const kq = await Promise.all(
       can.map(async (t) => {
         const du = t.du_lieu as Record<string, any>;
-        const r = await goiAI(cauHinh.model, he, phanThe(du, ton));
+        // Ảnh khách gửi trong mấy tin gần nhất (để nhận đúng mẫu khi khách gửi ảnh mẫu khác quảng cáo).
+        const urlAnh = [...((du.customer_images ?? []) as string[]), ...((du.thread ?? []) as any[]).filter((x) => x.who === "khach").flatMap((x) => x.imgs ?? [])];
+        const anh = cauHinh.model.startsWith("gemini-") ? await anhKhach([...new Set(urlAnh.map(String))]) : [];
+        const r = await goiAI(cauHinh.model, he, phanThe(du, ton), anh);
         const o = docKetQuaSoan(r.text);
         if (!o) throw new Error("AI trả không đúng khuôn");
         const draft = String(o.draft ?? "").trim();
+        if (!draft) {
+          // AI không soạn được (thiếu thông tin, ca khó): để thẻ vẫn "cần soạn" cho phòng Trực chat, ghi lý do, bỏ giữ thẻ.
+          const { data: cu } = await db().from("cham_khach_the").select("du_lieu").eq("id", t.id).maybeSingle();
+          const d0 = (cu?.du_lieu ?? du) as Record<string, unknown>;
+          await db().from("cham_khach_the").update({ du_lieu: { ...d0, soan_api_dang: 0, soan_api_bo: d0.pk_tin_cuoi ?? null, warn: String(o.warn ?? "").slice(0, 400), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, bo: true } } }).eq("id", t.id).eq("rev", t.rev).eq("trang_thai", "cho");
+          return 0;
+        }
         // Sản phẩm và ảnh chỉ nhận những gì có trong danh mục (không để mô hình bịa mã, bịa đường dẫn).
         const dm = new Map((danhMuc as any[]).map((k) => [String(k?.ma ?? ""), k]));
         const anhHopLe = new Set((danhMuc as any[]).flatMap((k) => (Array.isArray(k?.images) ? k.images : []).map(String)));
         const products = ((o.products ?? []) as any[]).map((p) => dm.get(String(p?.ma ?? ""))).filter(Boolean).map((k: any) => ({ ma: k.ma, ten: k.ten, gia: k.gia }));
         const images = ((o.images ?? []) as unknown[]).map(String).filter((u) => anhHopLe.has(u)).slice(0, 4);
         await ghiThe(
-          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: [o.warn, draft ? "" : "AI không soạn ca này, người làm"].filter(Boolean).join(" · "), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
+          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: String(o.warn ?? ""), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
           [],
           "may-api"
         );
