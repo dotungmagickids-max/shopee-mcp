@@ -16,7 +16,8 @@ export const CUA_SO_GIO = 6;
 /** Mỗi lượt kéo, mỗi page đọc tin của tối đa ngần này hội thoại vừa đổi. */
 const TOI_DA_MOI_PAGE = 12;
 /** Hai lượt kéo cách nhau ít nhất ngần này mili giây (nhiều người mở trang cùng lúc vẫn chỉ kéo một lần). */
-export const GIAN_CACH_MS = 12_000;
+/** 6 giây (11/12: 12 giây làm tin khách vào bàn chậm 14–32 giây). */
+export const GIAN_CACH_MS = 6_000;
 const SO_TIN = 12;
 /** Tăng số này khi đổi cách đọc tin (vd thêm thẻ quảng cáo): máy chủ đọc lại một lượt các hội thoại đang có thẻ. */
 export const PHIEN_BAN_DOC = 3;
