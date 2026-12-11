@@ -414,9 +414,16 @@ export async function danhDauXuLy(ids: number[], ketQua: string) {
   return { da_danh_dau: data?.length ?? 0 };
 }
 
-/** Trạng thái thẻ sau khi gửi lỗi. Hàm thuần. */
-export function trangThaiSauLoi(ketQua: string): "dong" | "cho" {
-  return /sale|đã trả lời|da tra loi/i.test(ketQua) ? "dong" : "cho";
+/**
+ * Trạng thái thẻ sau khi gửi lỗi. Hàm thuần.
+ * - Sale đã trả lời: rút thẻ.
+ * - Facebook chặn nhắn (#10, khách chỉ bình luận, quá 24 giờ): AI không gửi được nữa → "Để người làm" (sale trả lời dưới bình luận / nhắn tay).
+ * - Lỗi khác (câu còn ô trống, Pancake lỗi…): về chờ để AI soạn lại.
+ */
+export function trangThaiSauLoi(ketQua: string): "dong" | "bo" | "cho" {
+  if (/sale|đã trả lời|da tra loi/i.test(ketQua)) return "dong";
+  if (/#10|#10900|bình luận|binh luan|24 ?giờ|24h/i.test(ketQua)) return "bo";
+  return "cho";
 }
 
 async function sauLoiGui(ids: string[], ketQua: string, now: string) {

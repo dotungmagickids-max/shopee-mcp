@@ -392,5 +392,6 @@ describe("bàn chăm khách: câu còn ô trống và thẻ gửi lỗi", () => 
     assert.equal(ck.trangThaiSauLoi("loi: sale da tra loi"), "dong");
     assert.equal(ck.trangThaiSauLoi("loi: sale đã trả lời trên Pancake, máy chủ không gửi"), "dong");
     assert.equal(ck.trangThaiSauLoi("loi: câu còn ô trống [GIÁ]"), "cho");
+    assert.equal(ck.trangThaiSauLoi("loi: Facebook #10 - khách chỉ bình luận, chưa nhắn hộp thư"), "bo");
   });
 });
