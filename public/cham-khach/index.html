@@ -81,6 +81,7 @@ textarea:focus{outline:2px solid #9cc5b8;background:#fff}
 main#list{max-width:1320px;display:grid;grid-template-columns:330px 1fr;gap:12px;align-items:start}
 #sidewrap{position:sticky;top:58px;max-height:calc(100vh - 70px);overflow:auto;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .it{padding:10px 12px;border-bottom:1px solid var(--line);border-left:5px solid var(--green);cursor:pointer;display:grid;gap:3px}
+.it.moi{background:#fff6d6}.it.moi .nm::before{content:'● ';color:var(--red)}.it.sel.moi{background:#eaf3ef}
 .it.amber{border-left-color:var(--amber)}.it.red{border-left-color:var(--red)}.it.sel{background:#eaf3ef}.it.done{opacity:.5}
 .it .r1{display:flex;gap:6px;align-items:baseline}.it .nm{font-weight:700;font-size:14.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .it .tm{font-size:12px;color:var(--mute)}.it.red .tm{color:var(--red);font-weight:700}
@@ -222,12 +223,13 @@ function threadHtml(c){let truoc='';return c.thread.map(t=>{const ng=t.luc?ngayT
   if(t.qc)return moc+`<div class="bb me qcb">${qcHtml(t.qc)}${t.text?esc(t.text):''}</div>`;
   const gio=t.luc?`<span class="gio">${esc(new Date(t.luc).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}))}</span>`:'';
   return moc+`<div class="bb ${t.who==='shop'?'me':''} ${(t.imgs||[]).length&&!t.text?'anh':''}">${(t.imgs||[]).length?`<div class="bi">${t.imgs.map(u=>img(u)).join('')}</div>`:''}${esc(t.text||'')}${gio}</div>`}).join('')}
-function render(){
+function render(){giuCho();try{render0()}finally{traCho()}}
+function render0(){
   const chans=['Tất cả',...new Set(DATA.cards.map(c=>c.channel).filter(Boolean))];if(!chans.includes(FILTER))FILTER='Tất cả';
   $('#filters').innerHTML=chans.map(c=>`<button class="${c===FILTER?'on':''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
   document.querySelectorAll('#filters button').forEach(b=>b.onclick=()=>{FILTER=b.dataset.c;render()});
   const open=DATA.cards.filter(c=>!locked(c)).length;
-  $('#meta').textContent=`${open} khách chờ · quét lúc ${gio(DATA.updated)} · tồn kho lúc ${STOCK.lay_luc||'chưa có'}`;
+  $('#meta').textContent=`${open} khách chờ · quét lúc ${gio(DATA.updated)} · tồn kho lúc ${STOCK.lay_luc||'chưa có'} · trang cập nhật ${LAY?new Date(LAY).toLocaleTimeString('vi-VN'):'—'}`;
   const TAGS=[['all','Tất cả',c=>true],['cho','Chưa duyệt',c=>!c.decided],['lau','Chờ lâu',c=>!c.decided&&level(c)==='red'],['chot','Đã chốt',c=>!!c.order],['ngo','Chưa rõ SP',c=>c.chac==='ngo'||c.chac==='khong'],['xong','Đã duyệt',c=>!!c.decided]];
   const inChan=DATA.cards.filter(c=>FILTER==='Tất cả'||c.channel===FILTER);
   $('#tags').innerHTML=TAGS.map(t=>`<button class="${t[0]===TAG?'on':''}" data-t="${t[0]}">${t[1]} <i>${inChan.filter(t[2]).length}</i></button>`).join('');
@@ -240,11 +242,11 @@ function render(){
   if(!cards.length){$('#side').innerHTML='';$('#detail').innerHTML=`<div class="empty">${qn||TAG!=='all'?'Không tìm thấy khách nào khớp. Xóa ô tìm hoặc chọn "Tất cả".':'Không có khách nào chờ 🎉'}</div>`;return}
   if(!cards.some(c=>c.id===SEL))SEL=cards[0].id;
   // Cột trái: danh sách khách (bố cục hộp thư: trái là danh sách, phải là hội thoại + phần AI soạn)
-  $('#side').innerHTML=cards.map(c=>{const m=mins(c.customer_at);return `<div class="it ${level(c)} ${c.id===SEL?'sel':''} ${c.decided?'done':''}" data-sel="${esc(c.id)}">
+  $('#side').innerHTML=cards.map(c=>{const m=mins(c.customer_at);return `<div class="it ${level(c)} ${c.id===SEL?'sel':''} ${c.decided?'done':''} ${MOI.has(c.id)&&c.id!==SEL?'moi':''}" data-sel="${esc(c.id)}">
     <div class="r1"><span class="nm">${esc(c.customer)}</span><span class="tm">${waitTxt(m)}</span></div>
     <div class="pv">${esc(c.ask)}</div>
     <div class="bd"><span class="chan">${esc(c.channel)}</span>${c.order?'<span class="b ok">🧾 chốt</span>':''}${c.chac==='ngo'?'<span class="b am">? ngờ</span>':c.chac==='khong'?'<span class="b rd">✖ chưa rõ SP</span>':''}${c.sent?'<span class="b ok">✓ đã gửi</span>':c.skipped?'<span class="b am">⏭ người làm</span>':c.decided?'<span class="b ok">✓ đã duyệt</span>':c.redrafting?'<span class="b pp">⏳ soạn lại</span>':c.cho_soan?'<span class="b pp">✍ đang soạn</span>':''}</div></div>`}).join('');
-  document.querySelectorAll('#side .it').forEach(i=>i.onclick=()=>{SEL=i.dataset.sel;$('#list').classList.add('open');render();window.scrollTo(0,0)});
+  document.querySelectorAll('#side .it').forEach(i=>i.onclick=()=>{SEL=i.dataset.sel;MOI.delete(SEL);$('#list').classList.add('open');render();window.scrollTo(0,0)});
   $('#detail').innerHTML=cards.filter(c=>c.id===SEL).map(c=>{const m=mins(c.customer_at),ch=changed(c),lk=locked(c);return `<button class="back">← Danh sách khách</button>
   <div class="card ${level(c)} ${c.decided?'done':''}" id="c-${esc(c.id)}">
     <div class="top"><span class="name">${esc(c.customer)}</span><span class="chan">${esc(c.channel)}</span>
@@ -288,7 +290,7 @@ function render(){
     const body={action:'followup',card_id:id,loai:'hen_tay',ket_qua:w.querySelector('.kq').value,hen,ghi_chu:w.querySelector('.gc').value};
     b.disabled=true;try{const r=await api('/api/cham-khach',{method:'POST',body:JSON.stringify(body)});if(!r.ok){toast(r.j.error||'Chưa lưu được, thử lại');return}
       FU[id]=body;toast('Đã lưu kết quả và lịch chăm lại');render()}catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{b.disabled=false}});
-  const thEl=document.querySelector('#detail .th');if(thEl)thEl.scrollTop=thEl.scrollHeight;
+  const thEl=document.querySelector('#detail .th');if(thEl){const k=SEL+'|'+thEl.childElementCount;if(CUON.th&&CUON.th.k===k)thEl.scrollTop=CUON.th.top;else thEl.scrollTop=thEl.scrollHeight}
   const bk=document.querySelector('.back');if(bk)bk.onclick=()=>{$('#list').classList.remove('open')};
   document.querySelectorAll('button[data-a]').forEach(b=>b.onclick=()=>b.dataset.a==='focus'?focusEdit(b.dataset.id):decide(b.dataset.id,b.dataset.a,b));
   document.querySelectorAll('textarea[data-id]').forEach(t=>t.oninput=()=>DRAFT[t.dataset.id]=t.value);
@@ -331,13 +333,26 @@ async function decide(id,action,btn){
     if(action!=='redraft'){const nx=DATA.cards.find(x=>!locked(x)&&x.id!==id&&(FILTER==='Tất cả'||x.channel===FILTER));if(nx)SEL=nx.id}
     render()}
   catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{BUSY=false;btn.disabled=false}}
+
+// Tự cập nhật (CSKH nhờ 11/12): giữ chỗ cuộn, ô đang gõ và con trỏ khi vẽ lại trang.
+let MOI=new Set(),LAY=0,GO=0,CUON={};
+document.addEventListener('input',()=>{GO=Date.now()},true);
+function giuCho(){const sd=$('#sidewrap'),th=document.querySelector('#detail .th'),a=document.activeElement;
+  CUON={side:sd?sd.scrollTop:0,win:window.scrollY,th:th?{k:SEL+'|'+th.childElementCount,top:th.scrollTop}:null,
+    f:a&&a!==document.body&&a.matches&&a.matches('textarea[data-id],input.note,input.gc,select.kq,select.hen,#q')?{sel:a.id==='q'?'#q':`${a.tagName.toLowerCase()}${a.className?'.'+a.className.trim().split(/\s+/).join('.'):''}${a.dataset.id?`[data-id="${CSS.escape(a.dataset.id)}"]`:''}`,s:a.selectionStart,e:a.selectionEnd}:null}}
+function traCho(){const sd=$('#sidewrap');if(sd)sd.scrollTop=CUON.side;
+  if(CUON.f){const el=document.querySelector(CUON.f.sel);if(el&&!el.disabled){el.focus({preventScroll:true});try{if(CUON.f.s!=null)el.setSelectionRange(CUON.f.s,CUON.f.e)}catch(e){}}}
+  if(Math.abs(window.scrollY-CUON.win)>2)window.scrollTo(0,CUON.win)}
 async function load(force){if(!VE)return;
-  const a=document.activeElement;if(!force&&a&&['TEXTAREA','SELECT','INPUT'].includes(a.tagName)&&a.id!=='q'&&a.type!=='checkbox')return;
+  // Đang gõ dở (8 giây gần nhất) hoặc đang mở ô chọn thì chờ lượt sau; còn lại vẽ lại và giữ nguyên chỗ đang làm.
+  const a=document.activeElement;if(!force&&(BUSY||Date.now()-GO<8000||(a&&a.tagName==='SELECT')))return;
   let d;try{const r=await api('/api/cham-khach');if(!r.ok){$('#meta').textContent=r.j.error||'máy chủ lỗi';return}d=r.j}catch(e){if(e.message!=='401')$('#meta').textContent='mất kết nối máy chủ';return}
   TEN=d.ten||TEN;$('#me').textContent=TEN;CATALOG=d.catalog||[];COMBOS=d.combos||[];STOCK=d.stock||{ton:{}};FU=d.cham_lai||{};
   // thẻ đã có bản soạn mới (rev tăng) thì bỏ chỉnh sửa cũ của người duyệt
   for(const c of d.cards){const o=DATA.cards.find(x=>x.id===c.id);if(o&&((o.rev||0)!==(c.rev||0)||(o.cho_soan&&!c.cho_soan&&!(DRAFT[c.id]||'').trim()))){delete PRODS[c.id];delete NOTE[c.id];delete DRAFT[c.id];delete UPS[c.id]}}
-  DATA=d;try{render()}catch(e){console.error(e);$('#meta').textContent='lỗi hiển thị: '+e.message}
+  if(DATA.cards.length)for(const c of d.cards){const o=DATA.cards.find(x=>x.id===c.id);
+    if(!o||(o.rev||0)!==(c.rev||0)||!!o.decided!==!!c.decided||!!o.sent!==!!c.sent||!!o.redrafting!==!!c.redrafting||(o.cho_soan&&!c.cho_soan))MOI.add(c.id)}
+  LAY=Date.now();DATA=d;try{render()}catch(e){console.error(e);$('#meta').textContent='lỗi hiển thị: '+e.message}
 }
 function vao(){$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#me').textContent=TEN;load(true)}
 function dangXuat(msg){VE='';LS.removeItem('ck_ve');$('#app').classList.add('hide');$('#login').classList.remove('hide');DOI=false;$('#lmoi').classList.add('hide');$('#lbtn').textContent='Đăng nhập';
