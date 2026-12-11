@@ -143,7 +143,10 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
     if (!cauHinh.bat) return { da_soan: 0, bo_qua: "chưa bật soạn bằng API" };
     const { data, error } = await db().from("cham_khach_the").select("id, rev, du_lieu").eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true").order("tao_luc").limit(20);
     if (error) throw new Error(error.message);
-    const can = (data ?? []).filter((t) => now - Number((t.du_lieu as any)?.soan_api_dang ?? 0) > GIU_SOAN_MS).slice(0, TOI_DA_MOI_LUOT);
+    // Bỏ thẻ API đã từ chối soạn cho đúng tin khách này (để phòng Trực chat làm), không gọi lại tốn tiền.
+    const can = (data ?? [])
+      .filter((t) => now - Number((t.du_lieu as any)?.soan_api_dang ?? 0) > GIU_SOAN_MS && (t.du_lieu as any)?.soan_api_bo !== (t.du_lieu as any)?.pk_tin_cuoi)
+      .slice(0, TOI_DA_MOI_LUOT);
     if (!can.length) return { da_soan: 0 };
     for (const t of can) await db().from("cham_khach_the").update({ du_lieu: { ...(t.du_lieu as object), soan_api_dang: now } }).eq("id", t.id).eq("rev", t.rev);
     const he = phanHeThong(luat, danhMuc, combo);
@@ -154,13 +157,20 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
         const o = docKetQuaSoan(r.text);
         if (!o) throw new Error("AI trả không đúng khuôn");
         const draft = String(o.draft ?? "").trim();
+        if (!draft) {
+          // AI không soạn được (thiếu thông tin, ca khó): để thẻ vẫn "cần soạn" cho phòng Trực chat, ghi lý do, bỏ giữ thẻ.
+          const { data: cu } = await db().from("cham_khach_the").select("du_lieu").eq("id", t.id).maybeSingle();
+          const d0 = (cu?.du_lieu ?? du) as Record<string, unknown>;
+          await db().from("cham_khach_the").update({ du_lieu: { ...d0, soan_api_dang: 0, soan_api_bo: d0.pk_tin_cuoi ?? null, warn: String(o.warn ?? "").slice(0, 400), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, bo: true } } }).eq("id", t.id).eq("rev", t.rev).eq("trang_thai", "cho");
+          return 0;
+        }
         // Sản phẩm và ảnh chỉ nhận những gì có trong danh mục (không để mô hình bịa mã, bịa đường dẫn).
         const dm = new Map((danhMuc as any[]).map((k) => [String(k?.ma ?? ""), k]));
         const anhHopLe = new Set((danhMuc as any[]).flatMap((k) => (Array.isArray(k?.images) ? k.images : []).map(String)));
         const products = ((o.products ?? []) as any[]).map((p) => dm.get(String(p?.ma ?? ""))).filter(Boolean).map((k: any) => ({ ma: k.ma, ten: k.ten, gia: k.gia }));
         const images = ((o.images ?? []) as unknown[]).map(String).filter((u) => anhHopLe.has(u)).slice(0, 4);
         await ghiThe(
-          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: [o.warn, draft ? "" : "AI không soạn ca này, người làm"].filter(Boolean).join(" · "), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
+          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: String(o.warn ?? ""), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
           [],
           "may-api"
         );
