@@ -124,7 +124,9 @@ async function anhKhach(urls: string[]): Promise<Array<{ mime: string; b64: stri
 async function goiGemini(model: string, he: string, the: string, anh: Array<{ mime: string; b64: string }> = []): Promise<{ text: string; vao: number; ra: number }> {
   const khoa = process.env.GEMINI_API_KEY?.trim();
   if (!khoa) throw new Error("Máy chủ chưa có khóa Gemini (GEMINI_API_KEY)");
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  // Suy nghĩ mức thấp: đo 11/12 22:42–22:57 Gemini mất 22–24 giây/câu, phần lớn là suy nghĩ (~2.000 token ra).
+  // Mô hình không nhận tham số này (400) thì gọi lại không có nó.
+  const goi = (thapNghi: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": khoa },
     body: JSON.stringify({
@@ -133,10 +135,12 @@ async function goiGemini(model: string, he: string, the: string, anh: Array<{ mi
 
 ${the}` : the }] }],
       // Phần suy nghĩ của Gemini tính vào maxOutputTokens: 4000 từng làm cụt JSON (11/12 18:03).
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192 },
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, ...(thapNghi ? { thinkingConfig: { thinkingLevel: "low" } } : {}) },
     }),
     signal: AbortSignal.timeout(45_000),
   });
+  let res = await goi(true);
+  if (res.status === 400) res = await goi(false);
   const body: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Gemini HTTP ${res.status}: ${String(body?.error?.message ?? "").slice(0, 120)}`);
   const c = body?.candidates?.[0];
@@ -190,6 +194,7 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
         // Ảnh khách gửi trong mấy tin gần nhất (để nhận đúng mẫu khi khách gửi ảnh mẫu khác quảng cáo).
         const urlAnh = [...((du.customer_images ?? []) as string[]), ...((du.thread ?? []) as any[]).filter((x) => x.who === "khach").flatMap((x) => x.imgs ?? [])];
         const anh = cauHinh.model.startsWith("gemini-") ? await anhKhach([...new Set(urlAnh.map(String))]) : [];
+        const t0 = Date.now();
         let r = await goiAI(cauHinh.model, he, phanThe(du, ton), anh);
         let o = docKetQuaSoan(r.text);
         if (!o) {
@@ -203,7 +208,7 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
           // AI không soạn được (thiếu thông tin, ca khó): để thẻ vẫn "cần soạn" cho phòng Trực chat, ghi lý do, bỏ giữ thẻ.
           const { data: cu } = await db().from("cham_khach_the").select("du_lieu").eq("id", t.id).maybeSingle();
           const d0 = (cu?.du_lieu ?? du) as Record<string, unknown>;
-          await db().from("cham_khach_the").update({ du_lieu: { ...d0, soan_api_dang: 0, soan_api_bo: d0.pk_tin_cuoi ?? null, warn: String(o.warn ?? "").slice(0, 400), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, bo: true } } }).eq("id", t.id).eq("rev", t.rev).eq("trang_thai", "cho");
+          await db().from("cham_khach_the").update({ du_lieu: { ...d0, soan_api_dang: 0, soan_api_bo: d0.pk_tin_cuoi ?? null, warn: String(o.warn ?? "").slice(0, 400), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, ms: Date.now() - t0, bo: true } } }).eq("id", t.id).eq("rev", t.rev).eq("trang_thai", "cho");
           return 0;
         }
         // Sản phẩm và ảnh chỉ nhận những gì có trong danh mục (không để mô hình bịa mã, bịa đường dẫn).
@@ -212,7 +217,7 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
         const products = ((o.products ?? []) as any[]).map((p) => dm.get(String(p?.ma ?? ""))).filter(Boolean).map((k: any) => ({ ma: k.ma, ten: k.ten, gia: k.gia }));
         const images = ((o.images ?? []) as unknown[]).map(String).filter((u) => anhHopLe.has(u)).slice(0, 4);
         await ghiThe(
-          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: String(o.warn ?? ""), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
+          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: String(o.warn ?? ""), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, ms: Date.now() - t0 } }],
           [],
           "may-api"
         );
