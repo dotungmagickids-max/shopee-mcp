@@ -292,6 +292,21 @@ export async function ghiQuyetDinh(body: any, boi: string): Promise<{ ok: true; 
  * thẻ đã được người duyệt bấm (duyet/bo/da_gui) và rev không tăng → giữ nguyên, không ghi đè quyết định của người.
  * `dong` = id các thẻ rút khỏi bàn (khách đã được trả lời, hết cần). Thẻ đã duyệt chờ gửi thì không rút.
  */
+/**
+ * AI có được ghi đè thẻ đang có không. Hàm thuần.
+ * - rev nhỏ hơn: bản cũ → không.
+ * - cùng rev: chỉ khi thẻ còn chờ.
+ * - rev lớn hơn (soạn lại / khách hỏi tiếp): được, TRỪ thẻ máy chủ kéo từ Pancake đã rút, đã gửi, đã để người làm hay đã duyệt.
+ *   Vòng đời thẻ Pancake do máy chủ giữ: khách nhắn tiếp thì máy chủ tự mở lại. Không chặn thì bản AI soạn từ trước
+ *   sẽ mở lại thẻ khách đã được trả lời (11/12: sale trả lời 08:08, AI đẩy bản soạn cũ 08:15, thẻ nằm chờ đến 9h).
+ */
+export function aiDuocGhi(o: { rev: number; trang_thai: TrangThai; du_lieu?: Record<string, unknown> }, rev: number): boolean {
+  if (rev < o.rev) return false;
+  if (rev === o.rev) return o.trang_thai === "cho";
+  if (o.du_lieu?.nguon_tin === "pancake" && o.trang_thai !== "cho" && o.trang_thai !== "soan_lai") return false;
+  return true;
+}
+
 export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-ai") {
   const ids = cards.map((c) => c.id);
   const cu = new Map<string, { rev: number; trang_thai: TrangThai; du_lieu: Record<string, unknown> }>();
@@ -307,8 +322,7 @@ export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-
     const { id, rev: r0, ...duLieu } = c;
     const rev = Number.isInteger(r0) ? (r0 as number) : 0;
     const o = cu.get(id);
-    if (o && rev < o.rev) { giu.push(id); continue; }
-    if (o && rev === o.rev && o.trang_thai !== "cho") { giu.push(id); continue; }
+    if (o && !aiDuocGhi(o, rev)) { giu.push(id); continue; }
     ghi.push({ id, rev, kenh: chuoi(o?.du_lieu?.channel ?? duLieu.channel, 60) || null, trang_thai: "cho", du_lieu: gopTheAi(o?.du_lieu, duLieu), nguon, cap_nhat: now });
   }
   if (ghi.length) {
