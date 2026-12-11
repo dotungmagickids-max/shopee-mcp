@@ -132,7 +132,8 @@ async function goiGemini(model: string, he: string, the: string, anh: Array<{ mi
       contents: [{ role: "user", parts: [...anh.map((a) => ({ inlineData: { mimeType: a.mime, data: a.b64 } })), { text: anh.length ? `(${anh.length} ảnh đầu là ẢNH KHÁCH GỬI)
 
 ${the}` : the }] }],
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 4000 },
+      // Phần suy nghĩ của Gemini tính vào maxOutputTokens: 4000 từng làm cụt JSON (11/12 18:03).
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192 },
     }),
     signal: AbortSignal.timeout(45_000),
   });
@@ -189,9 +190,14 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
         // Ảnh khách gửi trong mấy tin gần nhất (để nhận đúng mẫu khi khách gửi ảnh mẫu khác quảng cáo).
         const urlAnh = [...((du.customer_images ?? []) as string[]), ...((du.thread ?? []) as any[]).filter((x) => x.who === "khach").flatMap((x) => x.imgs ?? [])];
         const anh = cauHinh.model.startsWith("gemini-") ? await anhKhach([...new Set(urlAnh.map(String))]) : [];
-        const r = await goiAI(cauHinh.model, he, phanThe(du, ton), anh);
-        const o = docKetQuaSoan(r.text);
-        if (!o) throw new Error("AI trả không đúng khuôn");
+        let r = await goiAI(cauHinh.model, he, phanThe(du, ton), anh);
+        let o = docKetQuaSoan(r.text);
+        if (!o) {
+          // Trả hỏng khuôn (thường do bị cắt): thử lại một lần rồi mới chuyển phòng Trực chat.
+          r = await goiAI(cauHinh.model, he, phanThe(du, ton), anh);
+          o = docKetQuaSoan(r.text);
+        }
+        if (!o) throw new Error(`AI trả không đúng khuôn (${r.ra} token ra, cuối: ${r.text.slice(-60).replace(/\s+/g, " ")})`);
         const draft = String(o.draft ?? "").trim();
         if (!draft) {
           // AI không soạn được (thiếu thông tin, ca khó): để thẻ vẫn "cần soạn" cho phòng Trực chat, ghi lý do, bỏ giữ thẻ.
