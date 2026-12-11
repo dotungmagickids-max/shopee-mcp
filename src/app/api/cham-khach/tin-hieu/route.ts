@@ -1,0 +1,32 @@
+import { db } from "@/lib/supabase";
+import { keoTin } from "@/lib/cham-khach-keo";
+
+/**
+ * Tín hiệu "có việc" cho phiên CSKH (chị Vân báo 11/12: soạn câu chậm; phiên chỉ thức theo lịch 1–3 phút).
+ * Phiên CSKH chạy một vòng chờ trên máy anh, hỏi địa chỉ này vài giây một lần và thức ngay khi có việc,
+ * thay vì chờ lịch. Mỗi lần hỏi cũng kéo tin Pancake mới (có giới hạn tần suất sẵn trong keoTin), nên tin khách
+ * vẫn vào bàn khi không ai mở trang.
+ *
+ * Chỉ trả SỐ ĐẾM, không trả tên, nội dung hay mã khách, nên không cần đăng nhập.
+ */
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 20;
+
+export async function GET() {
+  try {
+    await keoTin(Date.now(), 8_000);
+  } catch {
+    /* kéo lỗi vẫn trả số đếm hiện có */
+  }
+  const [qd, soan] = await Promise.all([
+    db().from("cham_khach_quyet_dinh").select("id", { count: "exact", head: true }).is("xu_ly_luc", null),
+    db().from("cham_khach_the").select("id", { count: "exact", head: true }).eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true"),
+  ]);
+  const body = {
+    quyet_dinh: qd.error ? null : qd.count ?? 0,
+    can_soan: soan.error ? null : soan.count ?? 0,
+    luc: new Date().toISOString(),
+  };
+  return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
