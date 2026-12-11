@@ -15,7 +15,7 @@ export const maxDuration = 20;
 
 export async function GET() {
   try {
-    await keoTin(Date.now(), 8_000);
+    await keoTin(Date.now(), 14_000);
   } catch {
     /* kéo lỗi vẫn trả số đếm hiện có */
   }
