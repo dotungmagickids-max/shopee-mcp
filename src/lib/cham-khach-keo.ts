@@ -8,6 +8,7 @@ import { db } from "./supabase";
 import { gioPancake, pageTokens, type PageKhoa } from "./cskh/pancake-chat";
 import type { TheRow, TrangThai } from "./cham-khach";
 import { docDonPos, HUY, ungVienHoiThoai, type DonPos } from "./cskh/data";
+import { donCu } from "./cham-khach-ton";
 
 const BASE = "https://pages.fm/api/public_api";
 /** Chỉ xét hội thoại có hoạt động trong ngần này giờ. */
@@ -290,6 +291,8 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
       if (error) throw new Error(error.message);
       const cu = new Map((cuRows ?? []).map((r) => [r.id, r as Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { id: string; cap_nhat: string }]));
       const tenQc = await docTenQc(doi.flatMap((h) => h.adIds));
+      // Số đơn cũ của khách (đơn POS khớp hội thoại), gắn sẵn vào thẻ để AI không phải tra.
+      const dc = await donCu(ids);
       for (const h of doi) {
         if (Date.now() - now > hanMs) break;
         const mb = await lay(`/v1/pages/${encodeURIComponent(p.id)}/conversations/${encodeURIComponent(h.id)}/messages`, { page_access_token: p.khoa }, "tin nhắn");
@@ -310,6 +313,8 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
           if (r.error) throw new Error(r.error.message);
           out.dong++;
         } else if (v.viec === "ghi") {
+          const d = dc.get(id);
+          v.du_lieu.don_cu = d ? { so: d.so, gan_nhat: d.gan_nhat, tu: "2026-11-20" } : { so: 0, tu: "2026-11-20" };
           const r = await db().from("cham_khach_the").upsert({ id, rev: v.rev, kenh: String(v.du_lieu.channel ?? p.ten), trang_thai: v.trang_thai, du_lieu: v.du_lieu, nguon: "pancake", cap_nhat: luc });
           if (r.error) throw new Error(r.error.message);
           if (cu.has(id)) out.cap_nhat++;
@@ -370,7 +375,7 @@ export async function docCanSoan(toiDa = 30) {
     const d = r.du_lieu as Record<string, unknown>;
     return {
       id: r.id, rev: r.rev, kenh: r.kenh, customer: d.customer, customer_at: d.customer_at, ask: d.ask, customer_images: d.customer_images, thread: d.thread,
-      page_id: d.page_id, conversation_id: d.conversation_id, quang_cao: d.quang_cao ?? null, cau_soan_cu: d.draft || null, san_pham_cu: d.products ?? null,
+      page_id: d.page_id, conversation_id: d.conversation_id, quang_cao: d.quang_cao ?? null, cau_soan_cu: d.draft || null, san_pham_cu: d.products ?? null, don_cu: d.don_cu ?? null,
     };
   });
 }
