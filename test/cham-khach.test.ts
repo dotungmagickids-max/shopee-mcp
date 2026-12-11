@@ -266,3 +266,29 @@ describe("bàn chăm khách: AI không mở lại thẻ Pancake đã rút", () =
     assert.equal(ck.aiDuocGhi({ rev: 1, trang_thai: "cho", du_lieu: pk }, 1), true);
   });
 });
+
+describe("bàn chăm khách: khách chỉ gửi sticker / like không mở lại thẻ", () => {
+  const page = "999";
+  const tinShop = { who: "shop" as const, text: "Dạ em lên đơn cho chị rồi ạ", imgs: [], luc: Date.parse("2026-12-11T02:00:00Z") };
+  it("tin sticker / like / thả cảm xúc của khách thành cam_xuc", () => {
+    const t1 = keo.tinChoThe({ id: "m1", inserted_at: "2026-12-11T02:01:00", from: { id: "kh" }, attachments: [{ type: "sticker", url: "https://scontent.xx.fbcdn.net/a.png" }] }, page);
+    const t2 = keo.tinChoThe({ id: "m2", inserted_at: "2026-12-11T02:01:00", from: { id: "kh" }, attachments: [{ type: "photo", url: "https://scontent.xx.fbcdn.net/v/t39.1997-6/39178562_1505197616293642_5411344281094848512_n.png" }] }, page);
+    const t3 = keo.tinChoThe({ id: "m3", inserted_at: "2026-12-11T02:01:00", from: { id: "kh" }, attachments: [{ type: "photo", url: "https://content.pancake.vn/2-2612/a.jpg" }] }, page);
+    assert.equal(t1?.cam_xuc, true);
+    assert.equal(t2?.cam_xuc, true);
+    assert.equal(t3?.cam_xuc, undefined);
+  });
+  it("shop trả lời rồi khách gửi like: thẻ đang chờ bị rút, thẻ đã đóng giữ nguyên", () => {
+    const like = { who: "khach" as const, text: "👍", imgs: [], luc: Date.parse("2026-12-11T02:01:00Z"), cam_xuc: true };
+    const h = { id: "999_1", capNhat: 0, ten: "K", adIds: [] };
+    assert.equal(keo.xuLyHoiThoai(h, [tinShop, like], { id: page, ten: "P" }, { rev: 1, trang_thai: "cho", du_lieu: {} }).viec, "dong");
+    assert.equal(keo.xuLyHoiThoai(h, [tinShop, like], { id: page, ten: "P" }, { rev: 1, trang_thai: "dong", du_lieu: {} }).viec, "bo_qua");
+  });
+  it("khách hỏi thật sau like: vẫn mở lại thẻ", () => {
+    const like = { who: "khach" as const, text: "👍", imgs: [], luc: Date.parse("2026-12-11T02:01:00Z"), cam_xuc: true };
+    const hoi = { who: "khach" as const, text: "bao giờ giao ạ", imgs: [], luc: Date.parse("2026-12-11T02:05:00Z") };
+    const v = keo.xuLyHoiThoai({ id: "999_1", capNhat: 0, ten: "K", adIds: [] }, [tinShop, like, hoi], { id: page, ten: "P" }, { rev: 1, trang_thai: "dong", du_lieu: {} });
+    assert.equal(v.viec, "ghi");
+    assert.equal((v as any).du_lieu.ask, "bao giờ giao ạ");
+  });
+});
