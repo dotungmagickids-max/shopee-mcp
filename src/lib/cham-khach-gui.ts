@@ -14,7 +14,6 @@
 import { db } from "./supabase";
 import { pageTokens, type PageKhoa } from "./cskh/pancake-chat";
 import { tinChoThe, type TinThe } from "./cham-khach-keo";
-import { danhDauXuLy } from "./cham-khach";
 
 const BASE = "https://pages.fm/api/public_api/v1";
 const ANH_TOI_DA = 480 * 1024;
@@ -91,6 +90,23 @@ async function ganThe(p: PageKhoa, cid: string, ten: string): Promise<boolean> {
   return true;
 }
 
+/** Giữ lệnh trước khi gửi: đánh dấu đang xử lý để AI không gửi trùng trong lúc máy chủ gửi. Trả false nếu đã có bên khác giữ. */
+async function giuLenh(qdId: number): Promise<boolean> {
+  const { data, error } = await db().from("cham_khach_quyet_dinh").update({ xu_ly_luc: new Date().toISOString(), ket_qua: "dang_gui_may_chu" }).eq("id", qdId).is("xu_ly_luc", null).select("id");
+  if (error) throw error;
+  return !!data?.length;
+}
+/** Trả lệnh lại cho AI (máy chủ không gửi được, chưa có gì tới khách). */
+async function traLenh(qdId: number) {
+  await db().from("cham_khach_quyet_dinh").update({ xu_ly_luc: null, ket_qua: null }).eq("id", qdId).eq("ket_qua", "dang_gui_may_chu");
+}
+/** Ghi kết quả cuối cho lệnh máy chủ đang giữ; gửi được thì thẻ thành Đã gửi. */
+async function xongLenh(qdId: number, theId: string, ketQua: string, daGui: boolean) {
+  const now = new Date().toISOString();
+  await db().from("cham_khach_quyet_dinh").update({ xu_ly_luc: now, ket_qua: ketQua.slice(0, 300) }).eq("id", qdId);
+  if (daGui) await db().from("cham_khach_the").update({ trang_thai: "da_gui", cap_nhat: now }).eq("id", theId).eq("trang_thai", "duyet");
+}
+
 export type KetQuaGui = { gui: "da_gui"; ghi_chu?: string } | { gui: "sale_da_tra_loi" } | { gui: "de_ai"; ly_do: string };
 
 /**
@@ -103,11 +119,16 @@ export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<s
   const cid = String(the.du_lieu.conversation_id);
   let daGuiAnh = false;
   try {
+    if (!(await giuLenh(qdId))) return { gui: "de_ai", ly_do: "lệnh đã có bên khác xử lý" };
+  } catch (err) {
+    return { gui: "de_ai", ly_do: err instanceof Error ? err.message : String(err) };
+  }
+  try {
     // Sale đã trả lời trên Pancake sau câu khách hỏi thì không gửi chồng.
     const mb = await goi(p, `/conversations/${encodeURIComponent(cid)}/messages`);
     const tin = ((mb?.messages ?? []) as any[]).map((m) => tinChoThe(m, p.id)).filter((t): t is TinThe => !!t);
     if (saleDaTraLoi(tin, String(the.du_lieu.customer_at ?? ""))) {
-      await danhDauXuLy([qdId], "loi: sale đã trả lời trên Pancake, máy chủ không gửi");
+      await xongLenh(qdId, the.id, "loi: sale đã trả lời trên Pancake, máy chủ không gửi", false);
       await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: new Date().toISOString() }).eq("id", the.id).eq("trang_thai", "duyet");
       return { gui: "sale_da_tra_loi" };
     }
@@ -125,9 +146,10 @@ export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<s
     const loi = err instanceof Error ? err.message : String(err);
     if (daGuiAnh) {
       // Ảnh đã tới khách mà chữ lỗi: đánh dấu đã xử lý để AI không gửi lại ảnh; người duyệt thấy lỗi trên trang.
-      await danhDauXuLy([qdId], `loi: máy chủ đã gửi ảnh, chưa gửi được chữ (${loi})`.slice(0, 300));
+      await xongLenh(qdId, the.id, `loi: máy chủ đã gửi ảnh, chưa gửi được chữ (${loi})`, false);
       return { gui: "de_ai", ly_do: `đã gửi ảnh, chữ lỗi: ${loi}` };
     }
+    await traLenh(qdId);
     return { gui: "de_ai", ly_do: loi };
   }
   let ghiChu: string | undefined;
@@ -139,6 +161,6 @@ export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<s
       ghiChu = `chưa gắn thẻ "${tag}": ${err instanceof Error ? err.message : String(err)}`;
     }
   }
-  await danhDauXuLy([qdId], `da_gui_may_chu${ghiChu ? `; ${ghiChu}` : ""}`.slice(0, 300));
+  await xongLenh(qdId, the.id, `da_gui_may_chu${ghiChu ? `; ${ghiChu}` : ""}`, true);
   return { gui: "da_gui", ...(ghiChu ? { ghi_chu: ghiChu } : {}) };
 }
