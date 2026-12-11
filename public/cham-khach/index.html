@@ -331,7 +331,7 @@ async function decide(id,action,btn){
     if(!r.ok){toast(r.j.error||'Chưa lưu được, thử lại');if(r.status===409||r.status===404)load(true);return}
     c.by=TEN;if(action==='redraft'){c.redrafting=true;c.redraft_products=body.products.join(', ')+(body.upsell.length?' + bán kèm '+body.upsell.join(', '):'')}
     else{c.decided=true;c.skipped=action==='skip'}
-    delete DRAFT[id];toast(action==='redraft'?'Đã gửi yêu cầu soạn lại':action==='skip'?'Đã để người làm':r.j.gui==='da_gui'?'✅ Đã gửi cho khách'+(r.j.ghi_chu?' ('+r.j.ghi_chu+')':''):r.j.gui==='sale_da_tra_loi'?'Sale đã trả lời khách trên Pancake, không gửi chồng':'Đã duyệt, AI sẽ gửi'+(r.j.ly_do?' ('+r.j.ly_do+')':''));
+    delete DRAFT[id];toast(action==='redraft'?'Đã gửi yêu cầu soạn lại':action==='skip'?'Đã để người làm':r.j.gui==='dang_gui'?'✅ Máy chủ đang gửi cho khách':r.j.gui==='da_gui'?'✅ Đã gửi cho khách'+(r.j.ghi_chu?' ('+r.j.ghi_chu+')':''):r.j.gui==='sale_da_tra_loi'?'Sale đã trả lời khách trên Pancake, không gửi chồng':r.j.gui==='khach_nhan_them'?'Khách vừa nhắn thêm, không gửi câu cũ. Đang soạn lại câu mới':'Đã duyệt, AI sẽ gửi'+(r.j.ly_do?' ('+r.j.ly_do+')':''));
     // chuyển sang khách chờ kế tiếp cho nhanh tay
     if(action!=='redraft'){const nx=DATA.cards.find(x=>!locked(x)&&x.id!==id&&(FILTER==='Tất cả'||x.channel===FILTER));if(nx)SEL=nx.id}
     render()}

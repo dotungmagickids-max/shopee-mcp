@@ -321,3 +321,27 @@ describe("bàn chăm khách: máy chủ gửi ngay và gắn sẵn tồn POS", a
     assert.deepEqual(kq, { QD26001: { be: { "140": 0 }, "đen": { "140": 5, "150": 2 } } });
   });
 });
+
+describe("bàn chăm khách: khách nhắn thêm thì không gửi câu cũ", async () => {
+  const gui = await import("../src/lib/cham-khach-gui");
+  const moc = "2026-12-11T03:05:00.000Z";
+  const k = (giay: number, cam = false) => ({ who: "khach" as const, text: "x", imgs: [], luc: Date.parse(moc) + giay * 1000, ...(cam ? { cam_xuc: true } : {}) });
+  it("tin khách mới sau pk_tin_cuoi: câu đã cũ", () => {
+    assert.equal(gui.khachNhanThem([k(0), k(27)], { pk_tin_cuoi: moc }), true);
+  });
+  it("chỉ tin cũ, hoặc khách chỉ thả like: vẫn gửi", () => {
+    assert.equal(gui.khachNhanThem([k(-60), k(0)], { pk_tin_cuoi: moc }), false);
+    assert.equal(gui.khachNhanThem([k(0), k(30, true)], { pk_tin_cuoi: moc }), false);
+  });
+  it("thẻ không có pk_tin_cuoi thì so với customer_at", () => {
+    assert.equal(gui.khachNhanThem([k(10)], { customer_at: moc }), true);
+  });
+});
+
+describe("bàn chăm khách: câu soạn cũ khi máy chủ đã kéo tin mới vào thẻ", async () => {
+  const gui = await import("../src/lib/cham-khach-gui");
+  it("pk_tin_cuoi đã là tin mới nhưng soan_cho còn tin cũ: câu đã cũ", () => {
+    const t = (s: string) => ({ who: "khach" as const, text: "x", imgs: [], luc: Date.parse(s) });
+    assert.equal(gui.khachNhanThem([t("2026-12-11T03:00:00Z"), t("2026-12-11T03:05:27Z")], { soan_cho: "2026-12-11T03:00:00.000Z", pk_tin_cuoi: "2026-12-11T03:05:27.000Z" }), true);
+  });
+});

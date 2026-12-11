@@ -368,7 +368,7 @@ export async function ghiKv(khoa: KhoaKv, duLieu: unknown) {
 
 /** Quyết định chưa xử lý (cũ trước), kèm thông tin gửi tin của thẻ (page, hội thoại) để AI gửi qua Pancake. */
 export async function docQuyetDinhCho(toiDa = 50) {
-  const { data, error } = await db().from("cham_khach_quyet_dinh").select("id, the_id, rev, hanh_dong, noi_dung, boi, luc").is("xu_ly_luc", null).order("luc").limit(toiDa);
+  const { data, error } = await db().from("cham_khach_quyet_dinh").select("id, the_id, rev, hanh_dong, noi_dung, boi, luc, ket_qua").is("xu_ly_luc", null).order("luc").limit(toiDa);
   if (error) throw error;
   const ids = [...new Set((data ?? []).map((d) => d.the_id))];
   const the = new Map<string, TheRow>();
