@@ -4,12 +4,16 @@
  *
  * TẮT mặc định. Bật bằng khối `soan_api` trong cham_khach_kv: {bat: true, model: "claude-sonnet-5-5"}.
  * Luật soạn câu lấy từ khối `luat_soan` ({text}) do phòng CSKH giữ (bản gọn của sổ tay, không có dữ liệu khách).
- * Khóa: CSKH_AI_API_KEY hoặc ANTHROPIC_API_KEY (đọc ở máy chủ, như phần chấm điểm CSKH).
+ * Mô hình: "gemini-…" (anh Tùng 11/12: "kết nối với api gemini"; khóa GEMINI_API_KEY trên Vercel, gói trả phí) hoặc "claude-…"
+ * (khóa CSKH_AI_API_KEY / ANTHROPIC_API_KEY). Mặc định Gemini Flash.
  * Lỗi hay tắt thì thẻ vẫn ở "cần soạn" để phòng Trực chat (AI trên máy) soạn như cũ.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./supabase";
 import { ghiThe } from "./cham-khach";
+
+/** Mô hình mặc định: Gemini Flash (anh Tùng 11/12/2026 chọn kết nối Gemini). Đổi bằng khối soan_api.model. */
+export const MODEL_MAC_DINH = "gemini-3.6-flash";
 
 export interface CauHinhSoan {
   bat: boolean;
@@ -37,7 +41,7 @@ export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string
   const by = new Map((data ?? []).map((r) => [r.khoa as string, r.du_lieu as any]));
   const c = (by.get("soan_api") ?? {}) as Partial<CauHinhSoan>;
   return {
-    cauHinh: { bat: c.bat === true, model: typeof c.model === "string" && /^claude-[a-z0-9-]+$/.test(c.model) ? c.model : "claude-sonnet-5-5" },
+    cauHinh: { bat: c.bat === true, model: typeof c.model === "string" && /^(claude|gemini)-[a-z0-9.-]+$/.test(c.model) ? c.model : MODEL_MAC_DINH },
     luat: String((by.get("luat_soan") ?? {}).text ?? ""),
     danhMuc: (by.get("danh_muc") ?? []) as unknown[],
     combo: (by.get("combo") ?? []) as unknown[],
@@ -85,6 +89,31 @@ export function docKetQuaSoan(text: string): Record<string, unknown> | null {
 const CO_DU_PHONG = /^claude-(opus-5|sonnet-5-5|fable-5)/;
 let khach: Anthropic | null = null;
 
+/** Gọi Gemini API (REST generateContent), trả chữ JSON. Lỗi thì ném (không kèm khóa). */
+async function goiGemini(model: string, he: string, the: string): Promise<{ text: string; vao: number; ra: number }> {
+  const khoa = process.env.GEMINI_API_KEY?.trim();
+  if (!khoa) throw new Error("Máy chủ chưa có khóa Gemini (GEMINI_API_KEY)");
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": khoa },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: he }] },
+      contents: [{ role: "user", parts: [{ text: the }] }],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 4000 },
+    }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  const body: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}: ${String(body?.error?.message ?? "").slice(0, 120)}`);
+  const c = body?.candidates?.[0];
+  if (!c) throw new Error(`Gemini không trả câu (${String(body?.promptFeedback?.blockReason ?? "không rõ")})`);
+  const text = ((c.content?.parts ?? []) as any[]).map((x) => String(x?.text ?? "")).join("");
+  const u = body?.usageMetadata ?? {};
+  return { text, vao: Number(u.promptTokenCount ?? 0) || 0, ra: (Number(u.candidatesTokenCount ?? 0) || 0) + (Number(u.thoughtsTokenCount ?? 0) || 0) };
+}
+
+const goiAI = (model: string, he: string, the: string) => (model.startsWith("gemini-") ? goiGemini(model, he, the) : goiClaude(model, he, the));
+
 async function goiClaude(model: string, he: string, the: string): Promise<{ text: string; vao: number; ra: number }> {
   const khoa = process.env.CSKH_AI_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim();
   if (!khoa) throw new Error("Máy chủ chưa có khóa Claude");
@@ -121,9 +150,9 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
     const kq = await Promise.all(
       can.map(async (t) => {
         const du = t.du_lieu as Record<string, any>;
-        const r = await goiClaude(cauHinh.model, he, phanThe(du, ton));
+        const r = await goiAI(cauHinh.model, he, phanThe(du, ton));
         const o = docKetQuaSoan(r.text);
-        if (!o) throw new Error("Claude trả không đúng khuôn");
+        if (!o) throw new Error("AI trả không đúng khuôn");
         const draft = String(o.draft ?? "").trim();
         // Sản phẩm và ảnh chỉ nhận những gì có trong danh mục (không để mô hình bịa mã, bịa đường dẫn).
         const dm = new Map((danhMuc as any[]).map((k) => [String(k?.ma ?? ""), k]));
@@ -139,7 +168,11 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
       }).map((p) => p.catch((err) => (err instanceof Error ? err.message : String(err))))
     );
     const loi = kq.filter((x) => typeof x === "string") as string[];
-    return { da_soan: kq.filter((x) => x === 1).length, ...(loi.length ? { loi: loi[0].slice(0, 200) } : {}) };
+    const out = { da_soan: kq.filter((x) => x === 1).length, ...(loi.length ? { loi: loi[0].slice(0, 200) } : {}) };
+    // Ghi kết quả lượt gần nhất vào trang_thai (soan_api_kq) để kiểm khi mới bật: có khóa chưa, lỗi gì.
+    const { data: tt } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "trang_thai").maybeSingle();
+    await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...((tt?.du_lieu ?? {}) as object), soan_api_kq: { ...out, model: cauHinh.model, luc: new Date().toISOString() } }, cap_nhat: new Date().toISOString() });
+    return out;
   } catch (err) {
     return { da_soan: 0, loi: (err instanceof Error ? err.message : String(err)).slice(0, 200) };
   }
