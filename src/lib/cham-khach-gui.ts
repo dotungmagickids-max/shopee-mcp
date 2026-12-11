@@ -108,8 +108,9 @@ async function giuLenh(qdId: number): Promise<boolean> {
   return !!data?.length;
 }
 /** Trả lệnh lại cho AI (máy chủ không gửi được, chưa có gì tới khách). */
-async function traLenh(qdId: number) {
-  await db().from("cham_khach_quyet_dinh").update({ xu_ly_luc: null, ket_qua: null }).eq("id", qdId).eq("ket_qua", "dang_gui_may_chu");
+async function traLenh(qdId: number, lyDo: string) {
+  // Ghi lý do vào ket_qua (xu_ly_luc vẫn trống nên AI vẫn thấy lệnh): để biết vì sao máy chủ không gửi được.
+  await db().from("cham_khach_quyet_dinh").update({ xu_ly_luc: null, ket_qua: `may_chu_chua_gui: ${lyDo}`.slice(0, 300) }).eq("id", qdId).eq("ket_qua", "dang_gui_may_chu");
 }
 /** Ghi kết quả cuối cho lệnh máy chủ đang giữ; gửi được thì thẻ thành Đã gửi. */
 async function xongLenh(qdId: number, theId: string, ketQua: string, daGui: boolean) {
@@ -182,7 +183,7 @@ export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<s
       await xongLenh(qdId, the.id, `loi: máy chủ đã gửi ảnh, chưa gửi được chữ (${loi})`, false);
       return { gui: "de_ai", ly_do: `đã gửi ảnh, chữ lỗi: ${loi}` };
     }
-    await traLenh(qdId);
+    await traLenh(qdId, loi);
     return { gui: "de_ai", ly_do: loi };
   }
   let ghiChu: string | undefined;
