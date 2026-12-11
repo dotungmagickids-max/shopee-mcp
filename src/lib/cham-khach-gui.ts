@@ -43,6 +43,17 @@ export function saleDaTraLoi(tin: TinThe[], customerAt: string): boolean {
   return !!cuoi && cuoi.who === "shop" && !cuoi.qc && cuoi.luc > hoi;
 }
 
+/**
+ * Khách nhắn thêm (tin thật, không tính sticker / like) sau tin cuối mà câu soạn đã dựa vào: câu đang duyệt đã cũ. Hàm thuần.
+ * Mốc = soan_cho (tin cuối lúc AI soạn), không có thì pk_tin_cuoi (tin cuối máy chủ thấy), rồi customer_at.
+ * Máy chủ kéo tin mới vào thẻ đang chờ thì pk_tin_cuoi đổi mà câu soạn chưa đổi, nên phải so với soan_cho.
+ */
+export function khachNhanThem(tin: TinThe[], duLieu: Record<string, unknown>): boolean {
+  const moc = Date.parse(String(duLieu.soan_cho ?? duLieu.pk_tin_cuoi ?? duLieu.customer_at ?? ""));
+  if (Number.isNaN(moc)) return false;
+  return tin.some((t) => t.who === "khach" && !t.cam_xuc && t.luc > moc + 1000);
+}
+
 async function goi(p: PageKhoa, duong: string, init: RequestInit = {}): Promise<any> {
   const res = await fetch(`${BASE}/pages/${encodeURIComponent(p.id)}${duong}${duong.includes("?") ? "&" : "?"}page_access_token=${encodeURIComponent(p.khoa)}`, {
     ...init,
@@ -107,7 +118,23 @@ async function xongLenh(qdId: number, theId: string, ketQua: string, daGui: bool
   if (daGui) await db().from("cham_khach_the").update({ trang_thai: "da_gui", cap_nhat: now }).eq("id", theId).eq("trang_thai", "duyet");
 }
 
-export type KetQuaGui = { gui: "da_gui"; ghi_chu?: string } | { gui: "sale_da_tra_loi" } | { gui: "de_ai"; ly_do: string };
+/** Thẻ đã duyệt mà câu đã cũ: đưa về chờ, cần soạn, và xóa dấu "đã xem" để lượt kéo sau đọc lại tin mới vào thẻ. */
+async function moLaiDeSoan(theId: string, page: string, cid: string) {
+  const { data: t } = await db().from("cham_khach_the").select("rev, du_lieu").eq("id", theId).maybeSingle();
+  if (t) {
+    const du = { ...((t.du_lieu ?? {}) as Record<string, unknown>), cho_soan: true, pk_tin_cuoi: null };
+    await db().from("cham_khach_the").update({ trang_thai: "cho", rev: Number(t.rev ?? 0) + 1, du_lieu: du, cap_nhat: new Date().toISOString() }).eq("id", theId).eq("trang_thai", "duyet");
+  }
+  const { data: kv } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "trang_thai").maybeSingle();
+  const tt = (kv?.du_lieu ?? {}) as Record<string, any>;
+  if (tt.da_xem && `${page}|${cid}` in tt.da_xem) {
+    const daXem = { ...tt.da_xem };
+    delete daXem[`${page}|${cid}`];
+    await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...tt, da_xem: daXem }, cap_nhat: new Date().toISOString() });
+  }
+}
+
+export type KetQuaGui = { gui: "da_gui"; ghi_chu?: string } | { gui: "sale_da_tra_loi" } | { gui: "khach_nhan_them" } | { gui: "de_ai"; ly_do: string };
 
 /**
  * Gửi ngay một quyết định send / edit_send vừa ghi. Không ném lỗi: lỗi thì trả `de_ai` và để nguyên quyết định cho AI.
@@ -131,6 +158,12 @@ export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<s
       await xongLenh(qdId, the.id, "loi: sale đã trả lời trên Pancake, máy chủ không gửi", false);
       await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: new Date().toISOString() }).eq("id", the.id).eq("trang_thai", "duyet");
       return { gui: "sale_da_tra_loi" };
+    }
+    // Khách vừa nhắn thêm sau tin câu soạn dựa vào: không gửi câu cũ, mở lại thẻ để AI soạn theo tin mới.
+    if (khachNhanThem(tin, the.du_lieu)) {
+      await xongLenh(qdId, the.id, "loi: khách vừa nhắn thêm, không gửi câu cũ, chờ soạn lại", false);
+      await moLaiDeSoan(the.id, p.id, cid);
+      return { gui: "khach_nhan_them" };
     }
     const anh = images.filter((u) => /^https:\/\//i.test(u)).slice(0, 10);
     const ids: string[] = [];
