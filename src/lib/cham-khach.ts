@@ -260,7 +260,10 @@ export async function docTrang() {
 }
 
 /** Người duyệt bấm nút: ghi quyết định kèm tên đăng nhập, đổi trạng thái thẻ (chỉ khi thẻ còn chờ và đúng rev). */
-export async function ghiQuyetDinh(body: any, boi: string): Promise<{ ok: true; hanh_dong: HanhDong } | { error: string; status: 400 | 404 | 409 }> {
+export async function ghiQuyetDinh(
+  body: any,
+  boi: string
+): Promise<{ ok: true; hanh_dong: HanhDong; qd_id: number; the: { id: string; du_lieu: Record<string, unknown> }; noi_dung: Record<string, unknown> } | { error: string; status: 400 | 404 | 409 }> {
   const id = chuoi(body?.card_id, 120);
   if (!id) return { error: "Thiếu mã thẻ", status: 400 };
   const { data: the, error } = await db().from("cham_khach_the").select("id, rev, trang_thai, du_lieu").eq("id", id).maybeSingle();
@@ -278,11 +281,13 @@ export async function ghiQuyetDinh(body: any, boi: string): Promise<{ ok: true; 
     .select("id");
   if (e2) throw e2;
   if (!doi?.length) return { error: "Thẻ này vừa có người khác xử lý", status: 409 };
-  const { error: e3 } = await db()
+  const { data: qd, error: e3 } = await db()
     .from("cham_khach_quyet_dinh")
-    .insert({ the_id: id, rev: (the as TheRow).rev, hanh_dong: q.hanh_dong, noi_dung: { ...q.noi_dung, snap: chupThe((the as TheRow).du_lieu) }, boi });
+    .insert({ the_id: id, rev: (the as TheRow).rev, hanh_dong: q.hanh_dong, noi_dung: { ...q.noi_dung, snap: chupThe((the as TheRow).du_lieu) }, boi })
+    .select("id")
+    .single();
   if (e3) throw e3;
-  return { ok: true, hanh_dong: q.hanh_dong };
+  return { ok: true, hanh_dong: q.hanh_dong, qd_id: Number(qd?.id), the: { id, du_lieu: ((the as TheRow).du_lieu ?? {}) as Record<string, unknown> }, noi_dung: q.noi_dung };
 }
 
 // ---------- AI ghi và đọc (công cụ MCP) ----------

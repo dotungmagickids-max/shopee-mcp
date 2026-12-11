@@ -170,7 +170,7 @@ export async function productCatalog(): Promise<{ codes: string[]; pairs: Array<
 }
 
 /** Đi qua mọi phân loại sản phẩm trên Pancake (100 dòng mỗi trang, 6 trang một lượt). Chỉ đọc. */
-async function eachVariation(fn: (v: any) => void): Promise<void> {
+export async function eachVariation(fn: (v: any) => void): Promise<void> {
   const add = (body: any) => {
     for (const v of body?.data ?? []) fn(v);
   };

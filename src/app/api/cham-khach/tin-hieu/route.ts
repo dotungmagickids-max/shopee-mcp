@@ -1,5 +1,7 @@
 import { db } from "@/lib/supabase";
+import { after } from "next/server";
 import { keoTin } from "@/lib/cham-khach-keo";
+import { lamMoiTon } from "@/lib/cham-khach-ton";
 
 /**
  * Tín hiệu "có việc" cho phiên CSKH (chị Vân báo 11/12: soạn câu chậm; phiên chỉ thức theo lịch 1–3 phút).
@@ -11,7 +13,7 @@ import { keoTin } from "@/lib/cham-khach-keo";
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 20;
+export const maxDuration = 60;
 
 export async function GET() {
   try {
@@ -23,6 +25,8 @@ export async function GET() {
     db().from("cham_khach_quyet_dinh").select("id", { count: "exact", head: true }).is("xu_ly_luc", null),
     db().from("cham_khach_the").select("id", { count: "exact", head: true }).eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true"),
   ]);
+  // Tồn kho POS cho Bàn: làm mới sau khi đã trả lời (10 phút một lần), không làm chậm tín hiệu.
+  after(() => lamMoiTon().then(() => undefined));
   const body = {
     quyet_dinh: qd.error ? null : qd.count ?? 0,
     can_soan: soan.error ? null : soan.count ?? 0,

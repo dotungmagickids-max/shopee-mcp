@@ -1,5 +1,6 @@
 import { docLuu, docTongKet, docTrang, ghiChamLai, ghiQuyetDinh } from "@/lib/cham-khach";
 import { keoTin } from "@/lib/cham-khach-keo";
+import { guiNgay } from "@/lib/cham-khach-gui";
 import { tenTuVe } from "@/lib/tai-khoan";
 
 export const runtime = "nodejs";
@@ -63,7 +64,13 @@ export async function POST(request: Request) {
     }
     const kq = await ghiQuyetDinh(body, ten);
     if ("error" in kq) return json({ error: kq.error }, kq.status);
-    return json(kq);
+    // Gửi / Sửa rồi gửi: máy chủ gửi ngay qua Pancake (anh Tùng chọn 11/12). Không gửi được thì để AI gửi như cũ.
+    if ((kq.hanh_dong === "send" || kq.hanh_dong === "edit_send") && Number.isFinite(kq.qd_id)) {
+      const anh = Array.isArray(kq.noi_dung.images) ? (kq.noi_dung.images as unknown[]).map(String) : [];
+      const g = await guiNgay(kq.qd_id, kq.the, String(kq.noi_dung.text ?? ""), anh);
+      return json({ ok: true, hanh_dong: kq.hanh_dong, ...g });
+    }
+    return json({ ok: true, hanh_dong: kq.hanh_dong });
   } catch (err) {
     return traLoi("ghi quyết định", err);
   }

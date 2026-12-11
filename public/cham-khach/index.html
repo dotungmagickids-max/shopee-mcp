@@ -248,7 +248,7 @@ function render0(){
   $('#side').innerHTML=cards.map(c=>{const m=mins(c.customer_at);return `<div class="it ${level(c)} ${c.id===SEL?'sel':''} ${c.decided?'done':''} ${MOI.has(c.id)&&c.id!==SEL?'moi':''}" data-sel="${esc(c.id)}">
     <div class="r1"><span class="nm">${esc(c.customer)}</span><span class="tm">${waitTxt(m)}</span></div>
     <div class="pv">${esc(c.ask)}</div>
-    <div class="bd"><span class="chan">${esc(c.channel)}</span>${c.order?'<span class="b ok">🧾 chốt</span>':''}${c.chac==='ngo'?'<span class="b am">? ngờ</span>':c.chac==='khong'?'<span class="b rd">✖ chưa rõ SP</span>':''}${c.sent?'<span class="b ok">✓ đã gửi</span>':c.skipped?'<span class="b am">⏭ người làm</span>':c.decided?'<span class="b ok">✓ đã duyệt</span>':c.redrafting?'<span class="b pp">⏳ soạn lại</span>':c.cho_soan?'<span class="b pp">✍ đang soạn</span>':''}</div></div>`}).join('');
+    <div class="bd"><span class="chan">${esc(c.channel)}</span>${c.order?'<span class="b ok">🧾 chốt</span>':''}${c.don_cu&&c.don_cu.so>0?`<span class="b ok">🛒 đã mua ${c.don_cu.so} đơn</span>`:''}${c.chac==='ngo'?'<span class="b am">? ngờ</span>':c.chac==='khong'?'<span class="b rd">✖ chưa rõ SP</span>':''}${c.sent?'<span class="b ok">✓ đã gửi</span>':c.skipped?'<span class="b am">⏭ người làm</span>':c.decided?'<span class="b ok">✓ đã duyệt</span>':c.redrafting?'<span class="b pp">⏳ soạn lại</span>':c.cho_soan?'<span class="b pp">✍ đang soạn</span>':''}</div></div>`}).join('');
   document.querySelectorAll('#side .it').forEach(i=>i.onclick=()=>{SEL=i.dataset.sel;MOI.delete(SEL);$('#list').classList.add('open');render();window.scrollTo(0,0)});
   $('#detail').innerHTML=cards.filter(c=>c.id===SEL).map(c=>{const m=mins(c.customer_at),ch=changed(c),lk=locked(c);return `<button class="back">← Danh sách khách</button>
   <div class="card ${level(c)} ${c.decided?'done':''}" id="c-${esc(c.id)}">
@@ -331,7 +331,7 @@ async function decide(id,action,btn){
     if(!r.ok){toast(r.j.error||'Chưa lưu được, thử lại');if(r.status===409||r.status===404)load(true);return}
     c.by=TEN;if(action==='redraft'){c.redrafting=true;c.redraft_products=body.products.join(', ')+(body.upsell.length?' + bán kèm '+body.upsell.join(', '):'')}
     else{c.decided=true;c.skipped=action==='skip'}
-    delete DRAFT[id];toast(action==='redraft'?'Đã gửi yêu cầu soạn lại':action==='skip'?'Đã để người làm':'Đã duyệt, Ngọc Anh sẽ gửi');
+    delete DRAFT[id];toast(action==='redraft'?'Đã gửi yêu cầu soạn lại':action==='skip'?'Đã để người làm':r.j.gui==='da_gui'?'✅ Đã gửi cho khách'+(r.j.ghi_chu?' ('+r.j.ghi_chu+')':''):r.j.gui==='sale_da_tra_loi'?'Sale đã trả lời khách trên Pancake, không gửi chồng':'Đã duyệt, AI sẽ gửi'+(r.j.ly_do?' ('+r.j.ly_do+')':''));
     // chuyển sang khách chờ kế tiếp cho nhanh tay
     if(action!=='redraft'){const nx=DATA.cards.find(x=>!locked(x)&&x.id!==id&&(FILTER==='Tất cả'||x.channel===FILTER));if(nx)SEL=nx.id}
     render()}

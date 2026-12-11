@@ -292,3 +292,32 @@ describe("bàn chăm khách: khách chỉ gửi sticker / like không mở lại
     assert.equal((v as any).du_lieu.ask, "bao giờ giao ạ");
   });
 });
+
+describe("bàn chăm khách: máy chủ gửi ngay và gắn sẵn tồn POS", async () => {
+  const gui = await import("../src/lib/cham-khach-gui");
+  const ton = await import("../src/lib/cham-khach-ton");
+  const pk = { nguon_tin: "pancake", page_id: "999", conversation_id: "999_1" };
+  const gio = (h: number) => Date.parse(`2026-12-11T${String((h - 7 + 24) % 24).padStart(2, "0")}:30:00Z`);
+  it("chỉ gửi ngay thẻ inbox Pancake có khóa, trong giờ 7h–22h", () => {
+    assert.equal(gui.lyDoKhongGui({ id: "999_1", du_lieu: pk }, true, gio(10)), null);
+    assert.match(String(gui.lyDoKhongGui({ id: "999_1", du_lieu: pk }, true, gio(22))), /ngoài giờ/);
+    assert.match(String(gui.lyDoKhongGui({ id: "999_1", du_lieu: pk }, true, gio(6))), /ngoài giờ/);
+    assert.match(String(gui.lyDoKhongGui({ id: "999_1", du_lieu: pk }, false, gio(10))), /khóa/);
+    assert.match(String(gui.lyDoKhongGui({ id: "spo_1", du_lieu: { page_id: "x", conversation_id: "y" } }, true, gio(10))), /không phải/);
+    assert.match(String(gui.lyDoKhongGui({ id: "mau-demo-01", du_lieu: pk }, true, gio(10))), /mẫu/);
+  });
+  it("sale đã nhắn sau câu khách hỏi thì không gửi chồng; like của khách không tính", () => {
+    const hoi = "2026-12-11T02:00:00.000Z";
+    const khach = { who: "khach" as const, text: "còn size ko", imgs: [], luc: Date.parse(hoi) };
+    const shop = { who: "shop" as const, text: "dạ còn ạ", imgs: [], luc: Date.parse(hoi) + 60_000 };
+    const like = { who: "khach" as const, text: "👍", imgs: [], luc: Date.parse(hoi) + 120_000, cam_xuc: true };
+    assert.equal(gui.saleDaTraLoi([khach], hoi), false);
+    assert.equal(gui.saleDaTraLoi([khach, shop], hoi), true);
+    assert.equal(gui.saleDaTraLoi([khach, shop, like], hoi), true);
+  });
+  it("tồn POS gộp theo mã → màu → size, âm thành 0, chỉ mã cần", () => {
+    const v = (ma: string, mau: string, size: string, q: number) => ({ product: { display_id: ma }, remain_quantity: q, fields: [{ name: "MÀU", value: mau }, { name: "SIZE SỐ", value: size }] });
+    const kq = ton.gopTon([v("QD26001", "BE", "140", -3), v("QD26001", "ĐEN", "140", 5), v("QD26001", "ĐEN", "150", 2), v("ADT1", "X", "1", 9)], new Set(["QD26001"]));
+    assert.deepEqual(kq, { QD26001: { be: { "140": 0 }, "đen": { "140": 5, "150": 2 } } });
+  });
+});
