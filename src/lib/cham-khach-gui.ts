@@ -168,7 +168,8 @@ export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<s
     }
     const anh = images.filter((u) => /^https:\/\//i.test(u)).slice(0, 10);
     const ids: string[] = [];
-    for (const u of anh) ids.push(await taiAnh(p, u));
+    // Tải ảnh song song: 5 ảnh tải lần lượt từng làm quá giờ (quyết định 133, 11/12 17:16).
+    ids.push(...(await Promise.all(anh.map((u) => taiAnh(p, u)))));
     const gui = (body: Record<string, unknown>) =>
       goi(p, `/conversations/${encodeURIComponent(cid)}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reply_inbox", ...body }) });
     if (ids.length) {

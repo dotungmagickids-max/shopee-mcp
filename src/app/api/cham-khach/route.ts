@@ -5,7 +5,7 @@ import { tenTuVe } from "@/lib/tai-khoan";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 // Trang /cham-khach nằm cùng máy chủ nên không mở CORS.
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
