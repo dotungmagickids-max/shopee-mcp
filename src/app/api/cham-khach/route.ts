@@ -1,11 +1,12 @@
 import { docLuu, docTongKet, docTrang, ghiChamLai, ghiQuyetDinh } from "@/lib/cham-khach";
 import { keoTin } from "@/lib/cham-khach-keo";
-import { guiNgay } from "@/lib/cham-khach-gui";
+import { after } from "next/server";
+import { guiNgay, nhanGuiNgay } from "@/lib/cham-khach-gui";
 import { tenTuVe } from "@/lib/tai-khoan";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 // Trang /cham-khach nằm cùng máy chủ nên không mở CORS.
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -67,8 +68,11 @@ export async function POST(request: Request) {
     // Gửi / Sửa rồi gửi: máy chủ gửi ngay qua Pancake (anh Tùng chọn 11/12). Không gửi được thì để AI gửi như cũ.
     if ((kq.hanh_dong === "send" || kq.hanh_dong === "edit_send") && Number.isFinite(kq.qd_id)) {
       const anh = Array.isArray(kq.noi_dung.images) ? (kq.noi_dung.images as unknown[]).map(String) : [];
-      const g = await guiNgay(kq.qd_id, kq.the, String(kq.noi_dung.text ?? ""), anh);
-      return json({ ok: true, hanh_dong: kq.hanh_dong, ...g });
+      const ly = await nhanGuiNgay(kq.qd_id, kq.the);
+      if (ly) return json({ ok: true, hanh_dong: kq.hanh_dong, gui: "de_ai", ly_do: ly });
+      // Gửi nền: Pancake có lúc mất cả phút khi gửi nhiều ảnh, không bắt trang chờ. Kết quả hiện trên thẻ (Đã gửi / lỗi).
+      after(() => guiNgay(kq.qd_id, kq.the, String(kq.noi_dung.text ?? ""), anh).then(() => undefined));
+      return json({ ok: true, hanh_dong: kq.hanh_dong, gui: "dang_gui" });
     }
     return json({ ok: true, hanh_dong: kq.hanh_dong });
   } catch (err) {

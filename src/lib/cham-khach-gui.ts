@@ -54,11 +54,11 @@ export function khachNhanThem(tin: TinThe[], duLieu: Record<string, unknown>): b
   return tin.some((t) => t.who === "khach" && !t.cam_xuc && t.luc > moc + 1000);
 }
 
-async function goi(p: PageKhoa, duong: string, init: RequestInit = {}): Promise<any> {
+async function goi(p: PageKhoa, duong: string, init: RequestInit = {}, hanMs = 10_000): Promise<any> {
   const res = await fetch(`${BASE}/pages/${encodeURIComponent(p.id)}${duong}${duong.includes("?") ? "&" : "?"}page_access_token=${encodeURIComponent(p.khoa)}`, {
     ...init,
     headers: { Accept: "application/json", ...(init.headers ?? {}) },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(hanMs),
   });
   const body: any = await res.json().catch(() => ({}));
   if (!res.ok || body?.success === false) throw new Error(`Pancake ${res.status}: ${String(body?.message ?? body?.error ?? "lỗi").slice(0, 160)}`);
@@ -140,17 +140,30 @@ export type KetQuaGui = { gui: "da_gui"; ghi_chu?: string } | { gui: "sale_da_tr
 /**
  * Gửi ngay một quyết định send / edit_send vừa ghi. Không ném lỗi: lỗi thì trả `de_ai` và để nguyên quyết định cho AI.
  */
-export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<string, unknown> }, text: string, images: string[], now = Date.now()): Promise<KetQuaGui> {
+/**
+ * Bước 1 (chạy ngay trong lượt bấm): kiểm gửi ngay được không và GIỮ lệnh để AI không gửi trùng.
+ * Trả null nếu máy chủ sẽ gửi (gọi guiNgay ở chế độ nền), hoặc lý do để AI gửi.
+ */
+export async function nhanGuiNgay(qdId: number, the: { id: string; du_lieu: Record<string, unknown> }, now = Date.now()): Promise<string | null> {
   const p = pageTokens().find((x) => x.id === String(the.du_lieu?.page_id ?? ""));
   const ly = lyDoKhongGui(the, !!p, now);
-  if (ly || !p) return { gui: "de_ai", ly_do: ly ?? "page chưa có khóa" };
+  if (ly) return ly;
+  try {
+    return (await giuLenh(qdId)) ? null : "lệnh đã có bên khác xử lý";
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** Bước 2 (chạy nền sau khi trang đã nhận trả lời): gửi lệnh đã giữ ở bước 1. Không ném lỗi. */
+export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<string, unknown> }, text: string, images: string[]): Promise<KetQuaGui> {
+  const p = pageTokens().find((x) => x.id === String(the.du_lieu?.page_id ?? ""));
+  if (!p) {
+    await traLenh(qdId, "page chưa có khóa");
+    return { gui: "de_ai", ly_do: "page chưa có khóa" };
+  }
   const cid = String(the.du_lieu.conversation_id);
   let daGuiAnh = false;
-  try {
-    if (!(await giuLenh(qdId))) return { gui: "de_ai", ly_do: "lệnh đã có bên khác xử lý" };
-  } catch (err) {
-    return { gui: "de_ai", ly_do: err instanceof Error ? err.message : String(err) };
-  }
   try {
     // Sale đã trả lời trên Pancake sau câu khách hỏi thì không gửi chồng.
     const mb = await goi(p, `/conversations/${encodeURIComponent(cid)}/messages`);
@@ -170,13 +183,30 @@ export async function guiNgay(qdId: number, the: { id: string; du_lieu: Record<s
     const ids: string[] = [];
     // Tải ảnh song song: 5 ảnh tải lần lượt từng làm quá giờ (quyết định 133, 11/12 17:16).
     ids.push(...(await Promise.all(anh.map((u) => taiAnh(p, u)))));
+    // Pancake rất chậm khi gửi nhiều ảnh một lần (11/12 17:22: 5 ảnh quá 30 giây không tới, 2 ảnh quá giờ nhưng vẫn tới).
+    // Nên: gửi ảnh từng lô 2, chờ lâu hơn; quá giờ thì mở lại hội thoại xem đã tới chưa trước khi coi là lỗi (tránh gửi trùng).
     const gui = (body: Record<string, unknown>) =>
-      goi(p, `/conversations/${encodeURIComponent(cid)}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reply_inbox", ...body }) });
-    if (ids.length) {
-      await gui({ content_ids: ids });
+      goi(p, `/conversations/${encodeURIComponent(cid)}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reply_inbox", ...body }) }, 40_000);
+    const daToi = async (tu: number, la: (t: TinThe) => boolean) => {
+      const mb = await goi(p, `/conversations/${encodeURIComponent(cid)}/messages`);
+      return ((mb?.messages ?? []) as any[]).map((m) => tinChoThe(m, p.id)).some((t) => !!t && t.who === "shop" && t.luc >= tu - 5_000 && la(t));
+    };
+    for (let i = 0; i < ids.length; i += 2) {
+      const tu = Date.now();
+      try {
+        await gui({ content_ids: ids.slice(i, i + 2) });
+      } catch (err) {
+        if (!(await daToi(tu, (t) => t.imgs.length > 0).catch(() => false))) throw err;
+      }
       daGuiAnh = true;
     }
-    await gui({ message: text });
+    const tuChu = Date.now();
+    try {
+      await gui({ message: text });
+    } catch (err) {
+      const dau = text.slice(0, 30);
+      if (!(await daToi(tuChu, (t) => t.text.includes(dau)).catch(() => false))) throw err;
+    }
   } catch (err) {
     const loi = err instanceof Error ? err.message : String(err);
     if (daGuiAnh) {
