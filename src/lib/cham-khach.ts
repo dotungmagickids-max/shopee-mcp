@@ -41,6 +41,15 @@ export function trangThaiSau(h: HanhDong): TrangThai {
  * Kiểm và làm gọn một quyết định từ trang. Câu gửi khác câu AI soạn thì tự thành edit_send (bài học).
  * Trả lỗi dạng chuỗi khi không hợp lệ.
  */
+/**
+ * Chỗ AI để trống chờ điền (vd "[ĐỘ DÀY]", "[GIÁ]", "[tên]") còn trong câu gửi khách. Trả chỗ đầu tiên, không có thì "". Hàm thuần.
+ * 11/12: chị Vân bấm Gửi một câu còn "[ĐỘ DÀY]/[GIÁ]" (quyết định 96).
+ */
+export function oTrong(text: string): string {
+  const m = text.match(/\[[^\]\n]{1,40}\]|\{[^}\n]{1,40}\}|\bXXX+\b|_{3,}/);
+  return m ? m[0] : "";
+}
+
 export function chuanQuyetDinh(body: any, the: Pick<TheRow, "rev" | "trang_thai" | "du_lieu">): { hanh_dong: HanhDong; noi_dung: Record<string, unknown> } | string {
   let h = body?.action as HanhDong;
   if (!HANH_DONG.includes(h)) return "Hành động không hợp lệ";
@@ -50,6 +59,8 @@ export function chuanQuyetDinh(body: any, the: Pick<TheRow, "rev" | "trang_thai"
   const text = chuoi(body?.text, 4000);
   if (h === "send" || h === "edit_send") {
     if (!text) return "Câu gửi đang trống";
+    const trong = oTrong(text);
+    if (trong) return `Câu còn chỗ để trống ${trong}: sửa thành chữ thật hoặc bấm Soạn lại rồi mới gửi`;
     h = text !== goc ? "edit_send" : "send";
     return { hanh_dong: h, noi_dung: { text, original: goc, images: mang(the.du_lieu?.images, 10, 600) } };
   }
@@ -398,7 +409,32 @@ export async function danhDauXuLy(ids: number[], ketQua: string) {
     const r = await db().from("cham_khach_the").update({ trang_thai: "da_gui", cap_nhat: now }).in("id", gui).eq("trang_thai", "duyet");
     if (r.error) throw r.error;
   }
+  // Gửi lỗi: thẻ không được nằm mãi ở "đã duyệt". Sale đã trả lời thì rút thẻ; lỗi khác thì đưa về chờ soạn lại (11/12, quyết định 96).
+  if (gui.length && /^loi/i.test(ketQua)) await sauLoiGui(gui, ketQua, now);
   return { da_danh_dau: data?.length ?? 0 };
+}
+
+/**
+ * Trạng thái thẻ sau khi gửi lỗi. Hàm thuần.
+ * - Sale đã trả lời: rút thẻ.
+ * - Facebook chặn nhắn (#10, khách chỉ bình luận, quá 24 giờ): AI không gửi được nữa → "Để người làm" (sale trả lời dưới bình luận / nhắn tay).
+ * - Lỗi khác (câu còn ô trống, Pancake lỗi…): về chờ để AI soạn lại.
+ */
+export function trangThaiSauLoi(ketQua: string): "dong" | "bo" | "cho" {
+  if (/sale|đã trả lời|da tra loi/i.test(ketQua)) return "dong";
+  if (/#10|#10900|bình luận|binh luan|24 ?giờ|24h/i.test(ketQua)) return "bo";
+  return "cho";
+}
+
+async function sauLoiGui(ids: string[], ketQua: string, now: string) {
+  const tt = trangThaiSauLoi(ketQua);
+  const { data, error } = await db().from("cham_khach_the").select("id, du_lieu").in("id", ids).eq("trang_thai", "duyet");
+  if (error) throw error;
+  for (const t of data ?? []) {
+    const du = tt === "cho" ? { ...((t.du_lieu ?? {}) as Record<string, unknown>), cho_soan: true, loi_gui: ketQua.slice(0, 200) } : t.du_lieu;
+    const r = await db().from("cham_khach_the").update({ trang_thai: tt, du_lieu: du, cap_nhat: now }).eq("id", t.id).eq("trang_thai", "duyet");
+    if (r.error) throw r.error;
+  }
 }
 
 /** Bài học: các lần người duyệt sửa câu hoặc bắt soạn lại, mới nhất trước. */
