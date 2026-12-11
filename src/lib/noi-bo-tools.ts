@@ -214,7 +214,8 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
         "skip: để người làm; redraft: soạn lại theo products / upsell / note rồi ghi lại thẻ với rev + 1), kèm page_id và conversation_id của thẻ. Thẻ có the_mau=true là thẻ mẫu, KHÔNG gửi cho khách. " +
         "phan=the: các thẻ đang trên bàn và trạng thái. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. " +
         "phan=can_soan: thẻ máy chủ đã kéo từ Pancake (tin khách mới, kèm hội thoại) đang chờ AI soạn câu — soạn rồi ghi lại bằng mk_cham_khach_ghi với đúng id và rev trả về " +
-        "(chỉ cần gửi phần AI soạn: products, chac, can_cu, size, draft, images, upsell, info, warn, tag_after, order, profile; hội thoại máy chủ tự giữ). Gọi phan này cũng làm máy chủ kéo tin mới một lượt. Chỉ đọc.",
+        "(chỉ cần gửi phần AI soạn: products, chac, can_cu, size, draft, images, upsell, info, warn, tag_after, order, profile; hội thoại máy chủ tự giữ). Gọi phan này cũng làm máy chủ kéo tin mới một lượt. " +
+        "phan=can_soan và phan=quyet_dinh trả kèm `ton_kho` {lay_luc, ton: mã → màu → size → số còn bán được} lấy từ POS 10 phút/lần: dùng để báo còn/hết size, không cần tra POS. Chỉ đọc.",
       inputSchema: {
         phan: z.enum(["quyet_dinh", "the", "bai_hoc", "can_soan"]).default("quyet_dinh"),
         so_ngay: z.coerce.number().int().min(1).max(60).default(7).describe("bai_hoc: số ngày gần nhất"),
@@ -224,12 +225,18 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
     },
     safe(async ({ phan, so_ngay, toi_da }: { phan: "quyet_dinh" | "the" | "bai_hoc" | "can_soan"; so_ngay: number; toi_da: number }) => {
       const ck = await import("./cham-khach");
+      // Tồn POS của Bàn (máy chủ làm mới 10 phút/lần): mã → màu → size → số còn bán được, để AI soạn không phải tra POS.
+      const tonBan = async () => {
+        const { data } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "ton").maybeSingle();
+        const d = (data?.du_lieu ?? {}) as { lay_luc?: string; ton?: unknown };
+        return { lay_luc: d.lay_luc ?? "", ton: d.ton ?? {} };
+      };
       if (phan === "can_soan") {
         const k = await import("./cham-khach-keo");
         const keo = await k.keoTin().catch((err) => ({ loi: [err instanceof Error ? err.message : String(err)] }));
-        return { keo, can_soan: await k.docCanSoan(toi_da) };
+        return { keo, can_soan: await k.docCanSoan(toi_da), ton_kho: await tonBan() };
       }
-      if (phan === "quyet_dinh") return { quyet_dinh: await ck.docQuyetDinhCho(toi_da) };
+      if (phan === "quyet_dinh") return { quyet_dinh: await ck.docQuyetDinhCho(toi_da), ton_kho: await tonBan() };
       if (phan === "bai_hoc") return { bai_hoc: await ck.docBaiHoc(so_ngay, toi_da) };
       const t = await ck.docTrang();
       return {
