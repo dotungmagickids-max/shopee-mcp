@@ -37,7 +37,7 @@ Bắt buộc:
 Trả về DUY NHẤT một khối JSON, không có chữ nào khác:
 {"draft": "câu trả lời", "products": [{"ma": "mã hàng khách hỏi"}], "size": "size đề xuất hoặc rỗng", "chac": "chac|ngo|khong (mức chắc chắn về sản phẩm khách hỏi)", "can_cu": "vì sao chọn sản phẩm/size", "images": ["đường dẫn ảnh lấy đúng từ DANH MỤC, tối đa 4"], "upsell_in_draft": ["mã bán kèm có nhắc trong câu"], "warn": "điều người duyệt cần xem, hoặc rỗng", "tag_after": "thẻ Pancake nên gắn sau khi gửi, vd Quan tâm / Cho size / Đợi chốt, hoặc rỗng"}`;
 
-export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string; danhMuc: unknown[]; combo: unknown[]; ton: Record<string, unknown> }> {
+export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string; danhMuc: unknown[]; combo: unknown[]; ton: Record<string, unknown>; giaPos: Record<string, number> }> {
   const { data } = await db().from("cham_khach_kv").select("khoa, du_lieu").in("khoa", ["soan_api", "luat_soan", "danh_muc", "combo", "ton"]);
   const by = new Map((data ?? []).map((r) => [r.khoa as string, r.du_lieu as any]));
   const c = (by.get("soan_api") ?? {}) as Partial<CauHinhSoan>;
@@ -47,6 +47,7 @@ export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string
     danhMuc: (by.get("danh_muc") ?? []) as unknown[],
     combo: (by.get("combo") ?? []) as unknown[],
     ton: ((by.get("ton") ?? {}).ton ?? {}) as Record<string, unknown>,
+    giaPos: ((by.get("ton") ?? {}).gia ?? {}) as Record<string, number>,
   };
 }
 
@@ -60,6 +61,34 @@ export function deAiMay(du: Record<string, any>, apiBat: boolean, now = Date.now
   const tin = Date.parse(String(du?.pk_tin_cuoi ?? ""));
   if (apiBat && !Number.isNaN(tin) && now - tin <= GIU_SOAN_MS && du?.soan_api_bo !== du?.pk_tin_cuoi) return false;
   return true;
+}
+
+/** Danh mục với giá thay bằng giá POS (bảng giá tạm, Kiều Giao giao 11/12). Hàm thuần. */
+export function danhMucGiaPos(danhMuc: any[], giaPos: Record<string, number>): any[] {
+  return danhMuc.map((k) => (giaPos[k?.ma] ? { ...k, gia: `${giaPos[k.ma]}K`, gia_so: giaPos[k.ma] } : k));
+}
+
+/** Các số tiền (nghìn đồng) có trong câu: "169K", "199k", "329 nghìn", "199.000đ". Hàm thuần. */
+export function giaTrongCau(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/(\d{2,4})(?:[.,](\d{3}))?\s*(k(?![a-zA-Z])|K(?![a-zA-Z])|nghìn|ngàn|đ|vnđ)/g)) {
+    const n = Number(m[1]);
+    out.push(m[2] ? Math.round((n * 1000 + Number(m[2])) / 1000) : n);
+  }
+  return out;
+}
+
+/**
+ * Giá trong câu có khớp bảng giá không. Hợp lệ: giá POS các mã, giá danh mục đã thay POS, các số có trong luật soạn câu
+ * (combo, giá từ 2 cái, mốc miễn ship), phí ship 30K, và tổng của tối đa 3 số hợp lệ (vd 169 + 30 = 199). Hàm thuần.
+ * Trả các số lệch (rỗng = khớp).
+ */
+export function giaLech(text: string, giaPos: Record<string, number>, danhMuc: any[], luat: string): number[] {
+  const goc = new Set<number>([30, 350, 500, ...Object.values(giaPos), ...danhMuc.map((k) => Number(k?.gia_so) || 0).filter(Boolean), ...giaTrongCau(luat)]);
+  const ds = [...goc];
+  const hop = new Set<number>(ds);
+  for (const a of ds) for (const b of ds) { hop.add(a + b); for (const c of ds) hop.add(a + b + c); }
+  return giaTrongCau(text).filter((n) => !hop.has(n));
 }
 
 /** Phần hệ thống: hướng dẫn cố định + luật shop + danh mục, combo (ít đổi, đặt mốc lưu đệm). Hàm thuần. */
@@ -177,7 +206,9 @@ async function goiClaude(model: string, he: string, the: string): Promise<{ text
  */
 export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; loi?: string; bo_qua?: string }> {
   try {
-    const { cauHinh, luat, danhMuc, combo, ton } = await docCauHinh();
+    const cfg = await docCauHinh();
+    const { cauHinh, luat, combo, ton, giaPos } = cfg;
+    const danhMuc = danhMucGiaPos(cfg.danhMuc as any[], giaPos);
     if (!cauHinh.bat) return { da_soan: 0, bo_qua: "chưa bật soạn bằng API" };
     const { data, error } = await db().from("cham_khach_the").select("id, rev, du_lieu").eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true").order("tao_luc").limit(20);
     if (error) throw new Error(error.message);
@@ -203,7 +234,13 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
           o = docKetQuaSoan(r.text);
         }
         if (!o) throw new Error(`AI trả không đúng khuôn (${r.ra} token ra, cuối: ${r.text.slice(-60).replace(/\s+/g, " ")})`);
-        const draft = String(o.draft ?? "").trim();
+        let draft = String(o.draft ?? "").trim();
+        // Giá lệch bảng giá POS: không lên thẻ, chuyển phòng Trực chat soạn kèm cảnh báo (Kiều Giao giao 11/12, việc 2).
+        const lech = draft ? giaLech(draft, giaPos, danhMuc as any[], luat) : [];
+        if (lech.length) {
+          o.warn = `Gemini ghi giá ${lech.map((n) => n + "K").join(", ")} không khớp bảng giá POS, đã chặn. ${String(o.warn ?? "")}`.trim();
+          draft = "";
+        }
         if (!draft) {
           // AI không soạn được (thiếu thông tin, ca khó): để thẻ vẫn "cần soạn" cho phòng Trực chat, ghi lý do, bỏ giữ thẻ.
           const { data: cu } = await db().from("cham_khach_the").select("du_lieu").eq("id", t.id).maybeSingle();
