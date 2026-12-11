@@ -2,6 +2,7 @@ import { db } from "@/lib/supabase";
 import { after } from "next/server";
 import { keoTin } from "@/lib/cham-khach-keo";
 import { lamMoiTon } from "@/lib/cham-khach-ton";
+import { soanCacThe } from "@/lib/cham-khach-soan";
 
 /**
  * Tín hiệu "có việc" cho phiên CSKH (chị Vân báo 11/12: soạn câu chậm; phiên chỉ thức theo lịch 1–3 phút).
@@ -27,6 +28,8 @@ export async function GET() {
   ]);
   // Tồn kho POS cho Bàn: làm mới sau khi đã trả lời (10 phút một lần), không làm chậm tín hiệu.
   after(() => lamMoiTon().then(() => undefined));
+  // Máy chủ tự soạn câu bằng API cho thẻ mới (chỉ khi đã bật trong cham_khach_kv soan_api).
+  after(() => soanCacThe().then(() => undefined));
   const body = {
     quyet_dinh: qd.error ? null : qd.count ?? 0,
     can_soan: soan.error ? null : soan.count ?? 0,

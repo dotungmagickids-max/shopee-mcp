@@ -9,7 +9,7 @@ import { db } from "./supabase";
 export type TrangThai = "cho" | "soan_lai" | "duyet" | "bo" | "da_gui" | "dong";
 export type HanhDong = "send" | "edit_send" | "skip" | "redraft";
 export const HANH_DONG: readonly HanhDong[] = ["send", "edit_send", "skip", "redraft"];
-export const KHOA_KV = ["ton", "danh_muc", "combo", "trang_thai"] as const;
+export const KHOA_KV = ["ton", "danh_muc", "combo", "trang_thai", "luat_soan", "soan_api"] as const;
 export type KhoaKv = (typeof KHOA_KV)[number];
 
 export interface TheRow {

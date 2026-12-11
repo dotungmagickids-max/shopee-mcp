@@ -345,3 +345,24 @@ describe("bàn chăm khách: câu soạn cũ khi máy chủ đã kéo tin mới 
     assert.equal(gui.khachNhanThem([t("2026-12-11T03:00:00Z"), t("2026-12-11T03:05:27Z")], { soan_cho: "2026-12-11T03:00:00.000Z", pk_tin_cuoi: "2026-12-11T03:05:27.000Z" }), true);
   });
 });
+
+describe("bàn chăm khách: máy chủ soạn câu bằng API", async () => {
+  const soan = await import("../src/lib/cham-khach-soan");
+  it("đọc khối JSON trong câu trả lời, bỏ chữ thừa", () => {
+    assert.equal(soan.docKetQuaSoan('Đây: {"draft":"Dạ 169K ạ","products":[]} xong')?.draft, "Dạ 169K ạ");
+    assert.equal(soan.docKetQuaSoan("không có json"), null);
+    assert.equal(soan.docKetQuaSoan('{"khong":"co draft"}'), null);
+  });
+  it("phần thẻ có đoạn chat, câu khách hỏi, tồn đúng mã liên quan, không lộ mã khác", () => {
+    const t = soan.phanThe({ channel: "Magic Kids", quang_cao: { ten: "QD26001-P01", ma: "QD26001" }, ask: "còn size 150 ko", thread: [{ who: "khach", text: "còn size 150 ko", luc: "2026-12-11T10:00:00Z" }], don_cu: { so: 2 } }, { QD26001: { be: { "150": 53 } }, ADT1: { x: { "1": 9 } } });
+    assert.match(t, /KHÁCH VỪA HỎI: còn size 150 ko/);
+    assert.match(t, /"QD26001"/);
+    assert.doesNotMatch(t, /ADT1/);
+    assert.match(t, /đã mua 2 đơn/);
+  });
+  it("phần hệ thống có luật shop và danh mục", () => {
+    const h = soan.phanHeThong("- miễn ship từ 500K", [{ ma: "QD26001", gia: "169K" }], []);
+    assert.match(h, /miễn ship từ 500K/);
+    assert.match(h, /QD26001/);
+  });
+});
