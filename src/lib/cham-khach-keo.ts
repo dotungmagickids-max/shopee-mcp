@@ -92,6 +92,8 @@ export interface TinThe {
   imgs: string[];
   luc: number;
   qc?: TheQc;
+  /** Tin khách chỉ có sticker / nút like / thả cảm xúc, không chữ: hiện trong đoạn chat nhưng không coi là câu hỏi cần trả lời. */
+  cam_xuc?: boolean;
 }
 
 /** Bỏ thẻ HTML nhưng GIỮ xuống dòng (Pancake hiện tin nhiều dòng; trang dùng white-space: pre-line). */
@@ -116,6 +118,14 @@ const chuoiDau = (...xs: unknown[]) => xs.find((x): x is string => typeof x === 
 const laHttps = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 600;
 
 /** Một tin Pancake → tin hiện trên thẻ (bong bóng). Tin đã gỡ hoặc rỗng thì null. */
+/** Nút like của Messenger là một ảnh cố định trên máy chủ ảnh Facebook. */
+const ANH_LIKE = /39178562_1505197616293642/;
+function laCamXuc(a: any): boolean {
+  const k = String(a?.type ?? "").toLowerCase();
+  if (/sticker|reaction|like/.test(k)) return true;
+  return /photo|image/.test(k) && ANH_LIKE.test(String(a?.url ?? a?.preview_url ?? a?.payload?.url ?? ""));
+}
+
 export function tinChoThe(m: any, page: string): TinThe | null {
   const luc = gioPancake(m?.inserted_at);
   if (!m?.id || !luc || m?.is_removed) return null;
@@ -142,6 +152,8 @@ export function tinChoThe(m: any, page: string): TinThe | null {
     };
     return { who: "shop", text, imgs, luc, qc };
   }
+  // Khách chỉ gửi sticker / like / thả cảm xúc (thường sau khi chốt đơn): không phải câu hỏi.
+  if (!laShop && !text && dk.length && dk.every(laCamXuc)) return { who, text: "👍", imgs: [], luc, cam_xuc: true };
   if (!text && !imgs.length) {
     if (!dk.length) return null;
     const kieu = String(dk[0]?.type ?? "").toLowerCase();
@@ -207,13 +219,15 @@ export function xuLyHoiThoai(
     }
   });
   const qcCuoi = theQc[theQc.length - 1]?.qc ?? null;
-  const cuoi = ds[ds.length - 1];
+  // Quyết định theo tin thật: bỏ qua tin khách chỉ có sticker / like ở cuối (vẫn hiện trong đoạn chat).
+  const that = ds.filter((t) => !t.cam_xuc);
+  const cuoi = that[that.length - 1];
   if (!cuoi) return { viec: "bo_qua" };
   if (cuoi.who === "shop") return cu && (cu.trang_thai === "cho" || cu.trang_thai === "soan_lai") ? { viec: "dong" } : { viec: "bo_qua" };
   if (cu?.trang_thai === "duyet") return { viec: "bo_qua" };
   // Các tin khách liền nhau ở cuối = câu khách đang hỏi.
   const duoi: TinThe[] = [];
-  for (let i = ds.length - 1; i >= 0 && ds[i].who === "khach"; i--) duoi.unshift(ds[i]);
+  for (let i = that.length - 1; i >= 0 && that[i].who === "khach"; i--) duoi.unshift(that[i]);
   const customer_at = new Date(duoi[0].luc).toISOString();
   const tinCuoiLuc = new Date(cuoi.luc).toISOString();
   const old = (cu?.du_lieu ?? {}) as Record<string, unknown>;
