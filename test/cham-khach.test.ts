@@ -381,3 +381,19 @@ describe("bàn chăm khách: thẻ nào để AI trên máy soạn khi đã bậ
     assert.equal(soan.deAiMay({ pk_tin_cuoi: pk, soan_api_bo: pk }, true, now), true);
   });
 });
+
+describe("bàn chăm khách: máy chủ gắn ảnh theo luật sau khi Gemini soạn", async () => {
+  const soan = await import("../src/lib/cham-khach-soan");
+  const dm = [{ ma: "ADT25002", images: ["https://content.pancake.vn/a1.jpg", "https://content.pancake.vn/a2.jpg"] }, { ma: "QD26001", images: ["https://content.pancake.vn/q1.jpg"] }];
+  it("mẫu nhắc trong câu mà thiếu ảnh thì thêm 1 ảnh; hỏi số đo thì kèm bảng size", () => {
+    const anh = soan.ganAnhTheoLuat("Áo 149K ạ, bé cao nặng bao nhiêu chị?", ["ADT25002", "QD26001"], [], dm);
+    assert.deepEqual(anh, ["https://content.pancake.vn/a1.jpg", "https://content.pancake.vn/q1.jpg", soan.ANH_BANG_SIZE]);
+  });
+  it("đã có ảnh của mẫu thì không thêm; shop đã gửi bảng size thì thôi", () => {
+    const anh = soan.ganAnhTheoLuat("Bé nặng bao nhiêu kg chị?", ["ADT25002"], ["https://content.pancake.vn/a2.jpg"], dm, [{ who: "shop", imgs: ["https://content.pancake.vn/2-2606/2026/6/2/b31b3830c424d1fde7291c745f6f3b47cc640de6.jpg"] }]);
+    assert.deepEqual(anh, ["https://content.pancake.vn/a2.jpg"]);
+  });
+  it("câu không hỏi số đo thì không kèm bảng size", () => {
+    assert.ok(!soan.ganAnhTheoLuat("Dạ em gửi đơn cho chị nha", [], [], dm).includes(soan.ANH_BANG_SIZE));
+  });
+});

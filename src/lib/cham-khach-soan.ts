@@ -62,6 +62,28 @@ export function deAiMay(du: Record<string, any>, apiBat: boolean, now = Date.now
   return true;
 }
 
+/** Ảnh bảng size Magickids (luật soạn câu mục bảng size). */
+export const ANH_BANG_SIZE = "https://content.pancake.vn/2-2606/2026/6/2/b31b3830c424d1fde7291c745f6f3b47cc640de6.jpg";
+
+/**
+ * Gắn ảnh theo luật, không trông vào việc AI nhớ (11/12: câu Gemini nhắc ADT25002 mà không có ảnh, hỏi số đo mà
+ * không kèm bảng size; chị Vân phải bấm Soạn lại). Hàm thuần.
+ * - Mỗi mẫu nhắc trong câu (sản phẩm khách hỏi + mẫu bán kèm có trong câu) có ít nhất 1 ảnh của mẫu đó (luật 13r).
+ * - Câu hỏi chiều cao / cân nặng / tư vấn size thì kèm ảnh bảng size, trừ khi shop đã gửi bảng size trong đoạn chat (13s).
+ * Tối đa 6 ảnh, ảnh AI chọn đứng trước.
+ */
+export function ganAnhTheoLuat(draft: string, maNhac: string[], images: string[], danhMuc: any[], thread: any[] = []): string[] {
+  const out = [...images];
+  for (const ma of [...new Set(maNhac)]) {
+    const anh = ((danhMuc.find((k) => k?.ma === ma)?.images ?? []) as unknown[]).map(String).filter(Boolean);
+    if (anh.length && !anh.some((u) => out.includes(u))) out.push(anh[0]);
+  }
+  const hoiSo = /chiều cao|cân nặng|cao bao nhiêu|nặng bao nhiêu|bao nhiêu (kg|cân)|số đo|bảng size/i.test(draft);
+  const daGuiBang = thread.some((t) => t?.who === "shop" && JSON.stringify(t).includes("b31b3830c424d1fde7291c745f6f3b47cc640de6"));
+  if (hoiSo && !daGuiBang && !out.includes(ANH_BANG_SIZE)) out.push(ANH_BANG_SIZE);
+  return [...new Set(out)].slice(0, 6);
+}
+
 /** Phần hệ thống: hướng dẫn cố định + luật shop + danh mục, combo (ít đổi, đặt mốc lưu đệm). Hàm thuần. */
 export function phanHeThong(luat: string, danhMuc: unknown[], combo: unknown[]): string {
   return `${HUONG_DAN}\n\nLUẬT CỦA SHOP:\n${luat || "(chưa có)"}\n\nDANH MỤC (mã, tên, giá, màu, ảnh, mã nên bán kèm):\n${JSON.stringify(danhMuc)}\n\nCOMBO:\n${JSON.stringify(combo)}`;
@@ -210,7 +232,9 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
         const dm = new Map((danhMuc as any[]).map((k) => [String(k?.ma ?? ""), k]));
         const anhHopLe = new Set((danhMuc as any[]).flatMap((k) => (Array.isArray(k?.images) ? k.images : []).map(String)));
         const products = ((o.products ?? []) as any[]).map((p) => dm.get(String(p?.ma ?? ""))).filter(Boolean).map((k: any) => ({ ma: k.ma, ten: k.ten, gia: k.gia }));
-        const images = ((o.images ?? []) as unknown[]).map(String).filter((u) => anhHopLe.has(u)).slice(0, 4);
+        const chon = ((o.images ?? []) as unknown[]).map(String).filter((u) => anhHopLe.has(u) || u === ANH_BANG_SIZE).slice(0, 4);
+        const maNhac = [...products.map((p) => p.ma), ...((o.upsell_in_draft ?? []) as unknown[]).map(String).filter((m) => dm.has(m))];
+        const images = ganAnhTheoLuat(draft, maNhac, chon, danhMuc as any[], (du.thread ?? []) as any[]);
         await ghiThe(
           [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: String(o.warn ?? ""), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
           [],
