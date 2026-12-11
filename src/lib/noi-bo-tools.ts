@@ -212,18 +212,20 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
       description:
         "Đọc Bàn chăm khách (/cham-khach). phan=quyet_dinh: các quyết định người duyệt đã bấm mà AI chưa xử lý (send / edit_send: gửi đúng `noi_dung.text` kèm `noi_dung.images`; " +
         "skip: để người làm; redraft: soạn lại theo products / upsell / note rồi ghi lại thẻ với rev + 1), kèm page_id và conversation_id của thẻ. Thẻ có the_mau=true là thẻ mẫu, KHÔNG gửi cho khách. " +
+        "phan=thong_ke: bảng đếm theo ngày, kênh, người bấm (gửi nguyên câu / sửa rồi gửi / soạn lại / để người làm, tính cả thẻ đã đóng) và thời gian từ tin khách tới câu soạn (trung vị, lâu nhất, % dưới 30 giây) trong `so_ngay` ngày. " +
         "phan=the: các thẻ đang trên bàn và trạng thái. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. " +
         "phan=can_soan: thẻ máy chủ đã kéo từ Pancake (tin khách mới, kèm hội thoại) đang chờ AI soạn câu — soạn rồi ghi lại bằng mk_cham_khach_ghi với đúng id và rev trả về " +
         "(chỉ cần gửi phần AI soạn: products, chac, can_cu, size, draft, images, upsell, info, warn, tag_after, order, profile; hội thoại máy chủ tự giữ). Gọi phan này cũng làm máy chủ kéo tin mới một lượt. Chỉ đọc.",
       inputSchema: {
-        phan: z.enum(["quyet_dinh", "the", "bai_hoc", "can_soan"]).default("quyet_dinh"),
-        so_ngay: z.coerce.number().int().min(1).max(60).default(7).describe("bai_hoc: số ngày gần nhất"),
+        phan: z.enum(["quyet_dinh", "the", "bai_hoc", "can_soan", "thong_ke"]).default("quyet_dinh"),
+        so_ngay: z.coerce.number().int().min(1).max(60).default(7).describe("bai_hoc, thong_ke: số ngày gần nhất (thong_ke: 1 = hôm nay)"),
         toi_da: z.coerce.number().int().min(1).max(200).default(50),
       },
       annotations: ro,
     },
-    safe(async ({ phan, so_ngay, toi_da }: { phan: "quyet_dinh" | "the" | "bai_hoc" | "can_soan"; so_ngay: number; toi_da: number }) => {
+    safe(async ({ phan, so_ngay, toi_da }: { phan: "quyet_dinh" | "the" | "bai_hoc" | "can_soan" | "thong_ke"; so_ngay: number; toi_da: number }) => {
       const ck = await import("./cham-khach");
+      if (phan === "thong_ke") return await ck.docTongKet(so_ngay, false);
       if (phan === "can_soan") {
         const k = await import("./cham-khach-keo");
         const keo = await k.keoTin().catch((err) => ({ loi: [err instanceof Error ? err.message : String(err)] }));

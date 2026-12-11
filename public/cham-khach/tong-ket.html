@@ -48,11 +48,11 @@ async function api(path,opt){const r=await fetch(path,{cache:'no-store',...opt,h
 const url=u=>/^https:\/\//i.test(u||'')?esc(u):'';
 
 let DAYS=7,MAU=new URLSearchParams(location.search).get('mau')==='1'||localStorage.getItem('ck_mau')==='1';
-const pct=(a,b)=>b?Math.round(a*100/b)+'%':'—',k=v=>v?v.toLocaleString('vi-VN')+'K':'0',mn=v=>v==null?'—':v+'p';
+const sg=v=>v==null?'—':v+' giây',pct=(a,b)=>b?Math.round(a*100/b)+'%':'—',k=v=>v?v.toLocaleString('vi-VN')+'K':'0',mn=v=>v==null?'—':v+'p';
 function kpi(l,v,s,warn){return `<div class="kpi ${warn?'warn':''}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s||''}</div></div>`}
 function table(rows,first){if(!rows.length)return '<div class="empty">Chưa có số.</div>';const mx=Math.max(1,...rows.map(r=>r.khach));
-  return `<table><tr><th>${first}</th><th class="barcell">Khách</th><th>Đã gửi</th><th>Nguyên câu</th><th>Người làm</th><th>Soạn lại</th><th>Chờ TB</th><th>Chốt</th><th>Doanh thu</th></tr>`+
-  rows.map(r=>`<tr><td>${esc(r.ngay?r.ngay.slice(8)+'/'+r.ngay.slice(5,7):r.ten)}</td><td class="barcell"><span class="bar" style="width:${Math.round(r.khach*80/mx)}px"></span>${r.khach}</td><td>${r.gui}</td><td>${pct(r.gui_nguyen,r.gui)}</td><td>${r.nguoi_lam}</td><td>${r.soan_lai}</td><td>${mn(r.cho_tb)}</td><td>${r.chot}</td><td>${k(r.doanh_thu)}</td></tr>`).join('')+'</table>'}
+  return `<table><tr><th>${first}</th><th class="barcell">Khách</th><th>Đã gửi</th><th>Nguyên câu</th><th>Sửa rồi gửi</th><th>Người làm</th><th>Soạn lại</th><th>Chờ TB</th><th>Chốt</th><th>Doanh thu</th></tr>`+
+  rows.map(r=>`<tr><td>${esc(r.ngay?r.ngay.slice(8)+'/'+r.ngay.slice(5,7):r.ten)}</td><td class="barcell"><span class="bar" style="width:${Math.round(r.khach*80/mx)}px"></span>${r.khach}</td><td>${r.gui}</td><td>${pct(r.gui_nguyen,r.gui)}</td><td>${r.sua}</td><td>${r.nguoi_lam}</td><td>${r.soan_lai}</td><td>${mn(r.cho_tb)}</td><td>${r.chot}</td><td>${k(r.doanh_thu)}</td></tr>`).join('')+'</table>'}
 async function load(){
   $('#seg').innerHTML=[[1,'Hôm nay'],[7,'7 ngày'],[30,'30 ngày']].map(x=>`<button class="${x[0]===DAYS?'on':''}" data-d="${x[0]}">${x[1]}</button>`).join('');
   document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{DAYS=+b.dataset.d;load()});
@@ -64,6 +64,7 @@ async function load(){
     +kpi('Gửi nguyên câu em soạn',pct(t.gui_nguyen,t.gui),`${t.gui_nguyen}/${t.gui} câu không phải sửa`)
     +kpi('Lần bắt soạn lại',t.soan_lai,`${d.sai_sp} khách em nhận sai sản phẩm`)
     +kpi('Chờ trung bình',mn(t.cho_tb),'trung vị '+mn(t.cho_trung_vi))
+    +kpi('Soạn câu (mục tiêu dưới 30 giây)',sg(d.soan&&d.soan.trung_vi_giay),d.soan&&d.soan.cau?`trung vị · lâu nhất ${sg(d.soan.lau_nhat_giay)} · ${d.soan.duoi_30s}% dưới 30 giây · ${d.soan.cau} câu`:'chưa đo',d.soan&&d.soan.trung_vi_giay>30)
     +kpi('Khách chốt',t.chot,'tỷ lệ '+pct(t.chot,t.khach))
     +kpi('Doanh thu đơn nháp',k(t.doanh_thu),'chưa đối chiếu POS');
   $('#ngay').innerHTML=table(d.ngay.slice().reverse(),'Ngày');

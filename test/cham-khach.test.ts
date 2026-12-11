@@ -381,3 +381,25 @@ describe("bàn chăm khách: thẻ nào để AI trên máy soạn khi đã bậ
     assert.equal(soan.deAiMay({ pk_tin_cuoi: pk, soan_api_bo: pk }, true, now), true);
   });
 });
+
+describe("bàn chăm khách: đo thời gian soạn câu", async () => {
+  const ck = await import("../src/lib/cham-khach");
+  it("ghi sổ đo theo ngày và nguồn, giữ 35 ngày", () => {
+    let so: any = {};
+    so = ck.themDoSoan(so, "2026-12-12", "may-api", [20, 25]);
+    so = ck.themDoSoan(so, "2026-12-12", "may-ai", [90]);
+    assert.deepEqual(so["2026-12-12"], { "may-api": [20, 25], "may-ai": [90] });
+    for (let i = 1; i <= 40; i++) so = ck.themDoSoan(so, `2026-10-${String(i).padStart(2, "0")}`, "may-api", [1]);
+    assert.equal(Object.keys(so).length, 35);
+    assert.ok(so["2026-12-12"]);
+  });
+  it("trung vị, lâu nhất, % dưới 30 giây trong khoảng ngày", () => {
+    const so = { "2026-12-12": { "may-api": [20, 25, 28], "may-ai": [90] }, "2026-12-01": { "may-api": [5] } };
+    const t = ck.tinhDoSoan(so, "2026-12-06", "2026-12-12");
+    assert.equal(t.cau, 4);
+    assert.equal(t.trung_vi_giay, 28);
+    assert.equal(t.lau_nhat_giay, 90);
+    assert.equal(t.duoi_30s, 75);
+    assert.equal(t.nguon.find((n) => n.ten === "Phòng Trực chat")?.cau, 1);
+  });
+});
