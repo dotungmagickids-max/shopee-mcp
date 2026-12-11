@@ -9,7 +9,8 @@ import { dauNgay, tinhNgay, tomTat, type DonKhop, type HoiThoai, type KetQuaNgay
 
 const NGAY = 86_400_000;
 const POS = "https://pos.pages.fm/api/v1";
-const HUY = new Set([6, 7]);
+/** Trạng thái đơn POS đã hủy. */
+export const HUY = new Set([6, 7]);
 const iso = (ms: number) => new Date(ms).toISOString();
 const loi = (e: { message: string } | null) => {
   if (e) throw new Error(e.message);
@@ -120,7 +121,7 @@ export function rutDon(o: any): DonPos | null {
   return { ma, trangThai: Number(o?.status ?? 0) || 0, taoLuc, hoiThoai: String(o?.conversation_id ?? ""), page: String(o?.page_id ?? ""), sdtBam: bamSdt(o?.bill_phone_number) };
 }
 
-async function docDonPos(tu: number, den: number): Promise<DonPos[]> {
+export async function docDonPos(tu: number, den: number): Promise<DonPos[]> {
   const key = process.env.PANCAKE_API_KEY?.trim();
   if (!key) throw new Error("Chưa đặt PANCAKE_API_KEY");
   const shop = process.env.PANCAKE_SHOP_ID?.trim() || "608127";

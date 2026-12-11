@@ -7,6 +7,7 @@
 import { db } from "./supabase";
 import { gioPancake, pageTokens, type PageKhoa } from "./cskh/pancake-chat";
 import type { TheRow, TrangThai } from "./cham-khach";
+import { docDonPos, HUY, ungVienHoiThoai, type DonPos } from "./cskh/data";
 
 const BASE = "https://pages.fm/api/public_api";
 /** Chỉ xét hội thoại có hoạt động trong ngần này giờ. */
@@ -18,6 +19,55 @@ export const GIAN_CACH_MS = 12_000;
 const SO_TIN = 12;
 /** Tăng số này khi đổi cách đọc tin (vd thêm thẻ quảng cáo): máy chủ đọc lại một lượt các hội thoại đang có thẻ. */
 export const PHIEN_BAN_DOC = 3;
+/** Đối chiếu đơn POS để rút thẻ khách đã lên đơn: tối đa một lần mỗi ngần này mili giây. */
+export const GIAN_CACH_DON_MS = 120_000;
+/** Đơn tạo trước câu khách hỏi tối đa ngần này giờ vẫn tính (khách lên đơn xong nhắn "cảm ơn", "ok"). */
+export const DON_TRUOC_GIO = 6;
+
+/**
+ * Thẻ đang chờ mà khách ĐÃ CÓ ĐƠN trên Pancake POS (sale lên đơn mà không nhắn lại trong hội thoại): rút khỏi bàn.
+ * Khớp bằng mã hội thoại trên đơn (đơn tạo từ Pancake chat mang conversation_id). Đơn hủy không tính.
+ * Mỗi đơn chỉ rút thẻ một lần (`don_rut`): khách nhắn tiếp sau khi đã rút thì thẻ mở lại và ở lại trên bàn. Hàm thuần.
+ */
+export function theCoDon(the: Array<{ id: string; du_lieu: Record<string, unknown> }>, dons: DonPos[]): Array<{ id: string; ma: string }> {
+  const theo = new Map<string, DonPos[]>();
+  for (const d of dons) {
+    if (!d.hoiThoai || HUY.has(d.trangThai)) continue;
+    for (const k of ungVienHoiThoai(d.hoiThoai, d.page)) theo.set(k, [...(theo.get(k) ?? []), d]);
+  }
+  const out: Array<{ id: string; ma: string }> = [];
+  for (const t of the) {
+    const hoi = Date.parse(String(t.du_lieu?.customer_at ?? ""));
+    const page = String(t.du_lieu?.page_id ?? "");
+    const ung = [t.id, ...(page && !t.id.startsWith(page + "_") ? [`${page}_${t.id}`] : [])];
+    const ds = ung.flatMap((k) => theo.get(k) ?? []).filter((d) => !Number.isNaN(hoi) && d.taoLuc >= hoi - DON_TRUOC_GIO * 3600_000 && d.ma !== t.du_lieu?.don_rut);
+    if (!ds.length) continue;
+    out.push({ id: t.id, ma: ds.sort((a, b) => b.taoLuc - a.taoLuc)[0].ma });
+  }
+  return out;
+}
+
+/** Rút các thẻ đang chờ mà khách đã có đơn POS. Ghi `don_rut` (mã đơn) vào thẻ. Lỗi thì trả chuỗi, không ném. */
+async function rutTheCoDon(now: number): Promise<{ rut: number; loi?: string }> {
+  try {
+    const { data, error } = await db().from("cham_khach_the").select("id, du_lieu").in("trang_thai", ["cho", "soan_lai"]).limit(300);
+    if (error) throw new Error(error.message);
+    const the = (data ?? []) as Array<{ id: string; du_lieu: Record<string, unknown> }>;
+    const gio = the.map((t) => Date.parse(String(t.du_lieu?.customer_at ?? ""))).filter((x) => !Number.isNaN(x));
+    if (!gio.length) return { rut: 0 };
+    const tu = Math.max(Math.min(...gio) - DON_TRUOC_GIO * 3600_000, now - 3 * 86400_000);
+    const rut = theCoDon(the, await docDonPos(tu, now + 60_000));
+    const luc = new Date(now).toISOString();
+    for (const r of rut) {
+      const t = the.find((x) => x.id === r.id)!;
+      const u = await db().from("cham_khach_the").update({ trang_thai: "dong", du_lieu: { ...t.du_lieu, don_rut: r.ma, dong_vi: "co_don" }, cap_nhat: luc }).eq("id", r.id).in("trang_thai", ["cho", "soan_lai"]);
+      if (u.error) throw new Error(u.error.message);
+    }
+    return { rut: rut.length };
+  } catch (err) {
+    return { rut: 0, loi: `đối chiếu đơn: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200) };
+  }
+}
 
 async function lay(duong: string, thamSo: Record<string, string>, nhan: string): Promise<any> {
   const res = await fetch(`${BASE}${duong}?${new URLSearchParams(thamSo)}`, { method: "GET", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
@@ -175,6 +225,8 @@ export function xuLyHoiThoai(
   const du_lieu: Record<string, unknown> = {
     ...(moLai ? {} : old),
     ...(aiDaSoan ? { soan_cho: tinCuoiLuc } : {}),
+    // Đơn đã dùng để rút thẻ: giữ khi thẻ mở lại, để khách nhắn tiếp thì thẻ ở lại trên bàn.
+    ...(old.don_rut ? { don_rut: old.don_rut } : {}),
     customer: h.ten,
     channel: (!moLai && typeof old.channel === "string" && old.channel) || p.ten,
     page_id: p.id,
@@ -252,10 +304,19 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
       out.loi.push(`${p.ten}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200));
     }
   }
+  // Khách đã có đơn trên Pancake POS (sale lên đơn không nhắn lại): rút thẻ. Tối đa 2 phút một lần.
+  let donLuc = Number(trangThai.don_luc ?? 0);
+  if (now - donLuc >= GIAN_CACH_DON_MS && Date.now() - now < hanMs) {
+    donLuc = now;
+    const r = await rutTheCoDon(now);
+    out.dong += r.rut;
+    (out as Record<string, unknown>).co_don = r.rut;
+    if (r.loi) out.loi.push(r.loi);
+  }
   // Giữ sổ "đã xem" gọn: chỉ hội thoại còn trong cửa sổ.
   for (const k of Object.keys(daXem)) if (daXem[k] < tu) delete daXem[k];
   const luc = new Date().toISOString();
-  await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now, da_xem: daXem, da_xem_v: PHIEN_BAN_DOC, updated: luc, keo_loi: out.loi.length ? out.loi : undefined }, cap_nhat: luc });
+  await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now, don_luc: donLuc, da_xem: daXem, da_xem_v: PHIEN_BAN_DOC, updated: luc, keo_loi: out.loi.length ? out.loi : undefined }, cap_nhat: luc });
   return out;
 }
 

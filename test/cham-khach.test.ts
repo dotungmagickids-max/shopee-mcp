@@ -219,3 +219,31 @@ describe("bàn chăm khách: thẻ quảng cáo trong đoạn chat, giữ xuốn
     assert.deepEqual([t("video"), t("audio"), t("file")], ["[video]", "[ghi âm]", "[tệp đính kèm]"]);
   });
 });
+
+describe("bàn chăm khách: rút thẻ khách đã có đơn trên Pancake POS", () => {
+  const hoi = "2026-12-11T00:30:00.000Z";
+  const the = (id: string, du: Record<string, unknown> = {}) => ({ id, du_lieu: { customer_at: hoi, page_id: "999", ...du } });
+  const don = (ma: string, hoiThoai: string, luc: string, trangThai = 0) => ({ ma, trangThai, taoLuc: Date.parse(luc), hoiThoai, page: "999", sdtBam: "" });
+  it("đơn tạo sau câu khách hỏi, cùng mã hội thoại: rút thẻ", () => {
+    assert.deepEqual(keo.theCoDon([the("999_100")], [don("9001", "999_100", "2026-12-11T01:08:31Z")]), [{ id: "999_100", ma: "9001" }]);
+  });
+  it("mã hội thoại trên đơn thiếu tiền tố page vẫn khớp", () => {
+    assert.equal(keo.theCoDon([the("999_111")], [don("1", "111", "2026-12-11T01:00:00Z")]).length, 1);
+  });
+  it("đơn hủy, đơn của hội thoại khác, đơn quá cũ: giữ thẻ", () => {
+    const ds = [don("2", "999_111", "2026-12-11T01:00:00Z", 6), don("3", "999_222", "2026-12-11T01:00:00Z"), don("4", "999_111", "2026-12-10T10:00:00Z")];
+    assert.deepEqual(keo.theCoDon([the("999_111")], ds), []);
+  });
+  it("đơn trước câu hỏi trong 6 giờ (khách nhắn cảm ơn sau khi lên đơn): rút thẻ", () => {
+    assert.equal(keo.theCoDon([the("999_111")], [don("5", "999_111", "2026-12-11T00:00:00Z")]).length, 1);
+  });
+  it("đơn đã dùng để rút thẻ một lần: khách nhắn tiếp thì thẻ ở lại", () => {
+    assert.deepEqual(keo.theCoDon([the("999_111", { don_rut: "5" })], [don("5", "999_111", "2026-12-11T00:00:00Z")]), []);
+  });
+  it("thẻ mở lại vẫn giữ mã đơn đã rút", () => {
+    const tin = [{ who: "khach" as const, text: "bao giờ giao ạ", imgs: [], luc: Date.parse("2026-12-11T02:00:00Z") }];
+    const v = keo.xuLyHoiThoai({ id: "999_111", capNhat: 0, ten: "K", adIds: [] }, tin, { id: "999", ten: "Magic Kids" }, { rev: 1, trang_thai: "dong", du_lieu: { don_rut: "5", draft: "x" } });
+    assert.equal(v.viec, "ghi");
+    assert.equal((v as any).du_lieu.don_rut, "5");
+  });
+});
