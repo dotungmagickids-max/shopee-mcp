@@ -247,3 +247,22 @@ describe("bàn chăm khách: rút thẻ khách đã có đơn trên Pancake POS"
     assert.equal((v as any).du_lieu.don_rut, "5");
   });
 });
+
+describe("bàn chăm khách: AI không mở lại thẻ Pancake đã rút", () => {
+  const pk = { nguon_tin: "pancake" };
+  it("thẻ Pancake đã rút / đã gửi / để người làm / đã duyệt: AI ghi rev mới vẫn giữ nguyên", () => {
+    for (const tt of ["dong", "da_gui", "bo", "duyet"] as const) assert.equal(ck.aiDuocGhi({ rev: 0, trang_thai: tt, du_lieu: pk }, 1), false, tt);
+  });
+  it("thẻ Pancake đang chờ hoặc chờ soạn lại: AI ghi rev mới được", () => {
+    assert.equal(ck.aiDuocGhi({ rev: 0, trang_thai: "cho", du_lieu: pk }, 1), true);
+    assert.equal(ck.aiDuocGhi({ rev: 1, trang_thai: "soan_lai", du_lieu: pk }, 2), true);
+  });
+  it("thẻ AI tự tạo (kênh khác) đã đóng: khách hỏi tiếp thì AI mở lại bằng rev mới", () => {
+    assert.equal(ck.aiDuocGhi({ rev: 1, trang_thai: "dong", du_lieu: {} }, 2), true);
+  });
+  it("rev cũ hoặc cùng rev mà thẻ đã xử lý: giữ nguyên", () => {
+    assert.equal(ck.aiDuocGhi({ rev: 2, trang_thai: "cho", du_lieu: {} }, 1), false);
+    assert.equal(ck.aiDuocGhi({ rev: 1, trang_thai: "duyet", du_lieu: {} }, 1), false);
+    assert.equal(ck.aiDuocGhi({ rev: 1, trang_thai: "cho", du_lieu: pk }, 1), true);
+  });
+});
