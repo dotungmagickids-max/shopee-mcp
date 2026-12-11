@@ -383,3 +383,49 @@ export async function docCanSoan(toiDa = 30) {
     };
   });
 }
+
+/**
+ * Webhook Pancake (anh Tùng 11/12/2026: "thử làm webhook pancake"): khi Pancake báo có tin mới trong một hội thoại INBOX,
+ * đọc ngay hội thoại đó thành thẻ (giống một vòng của keoTin cho đúng 1 hội thoại), không chờ lượt kéo.
+ * Trả việc đã làm. Ném lỗi để route ghi lại; route luôn trả 200 cho Pancake.
+ */
+export async function keoMotHoiThoai(pageId: string, hoiThoai: any): Promise<{ viec: string; id?: string }> {
+  const p = pageTokens().find((x) => x.id === pageId);
+  if (!p) return { viec: "bo_qua: page chưa có khóa" };
+  const h0 = rutHoiThoaiMoi(hoiThoai);
+  if (!h0) return { viec: "bo_qua: không phải hội thoại inbox" };
+  const h = { ...h0, capNhat: h0.capNhat || Date.now() };
+  const id = idThe(p.id, h.id);
+  const [{ data: cuRow, error }, mb, tenQc, dc] = await Promise.all([
+    db().from("cham_khach_the").select("id, rev, trang_thai, du_lieu, cap_nhat").eq("id", id).maybeSingle(),
+    lay(`/v1/pages/${encodeURIComponent(p.id)}/conversations/${encodeURIComponent(h.id)}/messages`, { page_access_token: p.khoa }, "tin nhắn"),
+    docTenQc(h.adIds),
+    donCu([id]),
+  ]);
+  if (error) throw new Error(error.message);
+  const cu = (cuRow ?? null) as (Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { cap_nhat?: string }) | null;
+  // Hội thoại webhook có thể không kèm ad_ids: giữ quảng cáo đã biết của thẻ.
+  const tin = ((mb?.messages ?? []) as any[]).map((m) => tinChoThe(m, p.id)).filter((t): t is TinThe => !!t);
+  // Hội thoại trong webhook có thể thiếu tên khách: lấy tên từ tin của khách, không có thì giữ tên trên thẻ.
+  if (!String(hoiThoai?.from?.name ?? "").trim()) {
+    const tenTin = ((mb?.messages ?? []) as any[]).map((m) => m?.from).find((f) => f && String(f.id ?? "") !== p.id && !f.admin_name && String(f.name ?? "").trim())?.name;
+    const ten = String(tenTin ?? (cu?.du_lieu as any)?.customer ?? "").trim();
+    if (ten) h.ten = ten.slice(0, 80);
+  }
+  const v = xuLyHoiThoai(h, tin, p, cu, tenQc);
+  const luc = new Date().toISOString();
+  if (v.viec === "dong") {
+    const r = await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: luc }).eq("id", id).in("trang_thai", ["cho", "soan_lai"]);
+    if (r.error) throw new Error(r.error.message);
+    return { viec: "dong", id };
+  }
+  if (v.viec === "ghi") {
+    const d = dc.get(id);
+    v.du_lieu.don_cu = d ? { so: d.so, gan_nhat: d.gan_nhat, tu: "2026-11-20" } : { so: 0, tu: "2026-11-20" };
+    if (!v.du_lieu.quang_cao && (cu?.du_lieu as any)?.quang_cao) v.du_lieu.quang_cao = (cu?.du_lieu as any).quang_cao;
+    const r = await db().from("cham_khach_the").upsert({ id, rev: v.rev, kenh: String(v.du_lieu.channel ?? p.ten), trang_thai: v.trang_thai, du_lieu: v.du_lieu, nguon: "pancake", cap_nhat: luc });
+    if (r.error) throw new Error(r.error.message);
+    return { viec: cu ? "cap_nhat" : "moi", id };
+  }
+  return { viec: "bo_qua", id };
+}
