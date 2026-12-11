@@ -1,0 +1,146 @@
+/**
+ * Bàn chăm khách: MÁY CHỦ TỰ SOẠN CÂU bằng Claude API ngay khi tin khách vào bàn (anh Tùng 11/12/2026: AI trên máy soạn
+ * ~1 phút/khách là chậm, "nếu phương án dùng API thì khả năng nhanh hơn"). Người vẫn duyệt từng câu trước khi gửi.
+ *
+ * TẮT mặc định. Bật bằng khối `soan_api` trong cham_khach_kv: {bat: true, model: "claude-sonnet-5-5"}.
+ * Luật soạn câu lấy từ khối `luat_soan` ({text}) do phòng CSKH giữ (bản gọn của sổ tay, không có dữ liệu khách).
+ * Khóa: CSKH_AI_API_KEY hoặc ANTHROPIC_API_KEY (đọc ở máy chủ, như phần chấm điểm CSKH).
+ * Lỗi hay tắt thì thẻ vẫn ở "cần soạn" để phòng Trực chat (AI trên máy) soạn như cũ.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { db } from "./supabase";
+import { ghiThe } from "./cham-khach";
+
+export interface CauHinhSoan {
+  bat: boolean;
+  model: string;
+}
+
+/** Thẻ đang có lượt soạn API chạy trong ngần này mili giây thì lượt khác (và phòng Trực chat) bỏ qua. */
+export const GIU_SOAN_MS = 90_000;
+const TOI_DA_MOI_LUOT = 4;
+
+const HUONG_DAN = `Em là nhân viên sale chat của shop quần áo trẻ em Magickids (bé 7–13 tuổi). Em soạn MỘT câu trả lời cho tin nhắn khách trên Facebook. Người của shop sẽ đọc, sửa nếu cần, rồi mới gửi.
+
+Bắt buộc:
+- Viết tiếng Việt tự nhiên như người thật nhắn tin, xưng "em", gọi khách "chị" (hoặc "anh" nếu khách là nam rõ ràng). Ngắn gọn, đọc vừa màn hình điện thoại.
+- Chỉ dùng giá, màu, size, tồn kho có trong DANH MỤC và TỒN KHO bên dưới. Không bịa số. Không hứa giảm giá, tặng quà, miễn ship ngoài chính sách.
+- Tuyệt đối không để chỗ trống chờ điền như [GIÁ], [tên], XXX. Thiếu thông tin thì hỏi khách hoặc ghi vào "warn".
+- Kết thúc bằng một câu hỏi hoặc lời mời để khách trả lời tiếp.
+- Ca khiếu nại, đổi trả, sỉ/cộng tác viên, câu hỏi ngoài kiến thức: không tự trả lời, để "draft" rỗng và ghi lý do vào "warn".
+
+Trả về DUY NHẤT một khối JSON, không có chữ nào khác:
+{"draft": "câu trả lời", "products": [{"ma": "mã hàng khách hỏi"}], "size": "size đề xuất hoặc rỗng", "chac": "chac|ngo|khong (mức chắc chắn về sản phẩm khách hỏi)", "can_cu": "vì sao chọn sản phẩm/size", "images": ["đường dẫn ảnh lấy đúng từ DANH MỤC, tối đa 4"], "upsell_in_draft": ["mã bán kèm có nhắc trong câu"], "warn": "điều người duyệt cần xem, hoặc rỗng", "tag_after": "thẻ Pancake nên gắn sau khi gửi, vd Quan tâm / Cho size / Đợi chốt, hoặc rỗng"}`;
+
+export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string; danhMuc: unknown[]; combo: unknown[]; ton: Record<string, unknown> }> {
+  const { data } = await db().from("cham_khach_kv").select("khoa, du_lieu").in("khoa", ["soan_api", "luat_soan", "danh_muc", "combo", "ton"]);
+  const by = new Map((data ?? []).map((r) => [r.khoa as string, r.du_lieu as any]));
+  const c = (by.get("soan_api") ?? {}) as Partial<CauHinhSoan>;
+  return {
+    cauHinh: { bat: c.bat === true, model: typeof c.model === "string" && /^claude-[a-z0-9-]+$/.test(c.model) ? c.model : "claude-sonnet-5-5" },
+    luat: String((by.get("luat_soan") ?? {}).text ?? ""),
+    danhMuc: (by.get("danh_muc") ?? []) as unknown[],
+    combo: (by.get("combo") ?? []) as unknown[],
+    ton: ((by.get("ton") ?? {}).ton ?? {}) as Record<string, unknown>,
+  };
+}
+
+/** Phần hệ thống: hướng dẫn cố định + luật shop + danh mục, combo (ít đổi, đặt mốc lưu đệm). Hàm thuần. */
+export function phanHeThong(luat: string, danhMuc: unknown[], combo: unknown[]): string {
+  return `${HUONG_DAN}\n\nLUẬT CỦA SHOP:\n${luat || "(chưa có)"}\n\nDANH MỤC (mã, tên, giá, màu, ảnh, mã nên bán kèm):\n${JSON.stringify(danhMuc)}\n\nCOMBO:\n${JSON.stringify(combo)}`;
+}
+
+/** Phần riêng của thẻ: hội thoại, câu khách hỏi, quảng cáo khách bấm, đơn cũ, tồn các mã liên quan. Hàm thuần. */
+export function phanThe(du: Record<string, any>, ton: Record<string, unknown>): string {
+  const ma = new Set<string>();
+  if (du.quang_cao?.ma) ma.add(String(du.quang_cao.ma));
+  for (const p of du.products ?? []) if (p?.ma) ma.add(String(p.ma));
+  const tonLienQuan = Object.fromEntries([...ma].filter((m) => ton[m]).map((m) => [m, ton[m]]));
+  const dong = ((du.thread ?? []) as any[]).map((t) => `${t.who === "shop" ? "SHOP" : "KHÁCH"}${t.luc ? ` (${String(t.luc).slice(11, 16)})` : ""}: ${t.qc ? `[bấm quảng cáo ${t.qc.ten || ""} mã ${t.qc.ma || "?"}] ` : ""}${t.text || ""}${(t.imgs ?? []).length ? ` [${t.imgs.length} ảnh]` : ""}`);
+  return [
+    `Kênh: ${du.channel ?? ""}`,
+    du.quang_cao ? `Khách bấm quảng cáo: ${du.quang_cao.ten ?? ""} (mã ${du.quang_cao.ma ?? "?"})` : "",
+    du.don_cu?.so ? `Khách cũ: đã mua ${du.don_cu.so} đơn` : "Khách mới hoặc chưa có đơn từ 20/11",
+    `TỒN KHO các mã liên quan (mã → màu → size → số còn bán):\n${JSON.stringify(tonLienQuan)}`,
+    `ĐOẠN CHAT (cũ trước, mới sau):\n${dong.join("\n")}`,
+    `KHÁCH VỪA HỎI: ${du.ask ?? ""}`,
+    "Soạn câu trả lời cho tin khách vừa hỏi.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Lấy khối JSON trong câu trả lời của mô hình. Hàm thuần. */
+export function docKetQuaSoan(text: string): Record<string, unknown> | null {
+  const i = text.indexOf("{"), j = text.lastIndexOf("}");
+  if (i < 0 || j <= i) return null;
+  try {
+    const o = JSON.parse(text.slice(i, j + 1));
+    return o && typeof o === "object" && typeof o.draft === "string" ? o : null;
+  } catch {
+    return null;
+  }
+}
+
+const CO_DU_PHONG = /^claude-(opus-5|sonnet-5-5|fable-5)/;
+let khach: Anthropic | null = null;
+
+async function goiClaude(model: string, he: string, the: string): Promise<{ text: string; vao: number; ra: number }> {
+  const khoa = process.env.CSKH_AI_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim();
+  if (!khoa) throw new Error("Máy chủ chưa có khóa Claude");
+  khach ??= new Anthropic({ apiKey: khoa });
+  const chung = {
+    model,
+    max_tokens: 4000,
+    output_config: { effort: "low" as const },
+    system: [{ type: "text" as const, text: he, cache_control: { type: "ephemeral" as const } }],
+    messages: [{ role: "user" as const, content: the }],
+  };
+  const msg = CO_DU_PHONG.test(model) ? await khach.beta.messages.create({ ...chung, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }) : await khach.messages.create(chung);
+  if (msg.stop_reason === "refusal") throw new Error("Claude từ chối soạn câu này");
+  let text = "";
+  for (const b of msg.content) if (b.type === "text") text += b.text;
+  const u = msg.usage;
+  return { text, vao: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), ra: u.output_tokens ?? 0 };
+}
+
+/**
+ * Soạn các thẻ đang cần soạn (tối đa 4 một lượt). Không ném lỗi. Trả số thẻ đã soạn, lỗi nếu có.
+ * Giữ thẻ bằng `soan_api_dang` trong du_lieu để hai lượt cùng lúc không soạn trùng.
+ */
+export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; loi?: string; bo_qua?: string }> {
+  try {
+    const { cauHinh, luat, danhMuc, combo, ton } = await docCauHinh();
+    if (!cauHinh.bat) return { da_soan: 0, bo_qua: "chưa bật soạn bằng API" };
+    const { data, error } = await db().from("cham_khach_the").select("id, rev, du_lieu").eq("trang_thai", "cho").eq("du_lieu->>cho_soan", "true").order("tao_luc").limit(20);
+    if (error) throw new Error(error.message);
+    const can = (data ?? []).filter((t) => now - Number((t.du_lieu as any)?.soan_api_dang ?? 0) > GIU_SOAN_MS).slice(0, TOI_DA_MOI_LUOT);
+    if (!can.length) return { da_soan: 0 };
+    for (const t of can) await db().from("cham_khach_the").update({ du_lieu: { ...(t.du_lieu as object), soan_api_dang: now } }).eq("id", t.id).eq("rev", t.rev);
+    const he = phanHeThong(luat, danhMuc, combo);
+    const kq = await Promise.all(
+      can.map(async (t) => {
+        const du = t.du_lieu as Record<string, any>;
+        const r = await goiClaude(cauHinh.model, he, phanThe(du, ton));
+        const o = docKetQuaSoan(r.text);
+        if (!o) throw new Error("Claude trả không đúng khuôn");
+        const draft = String(o.draft ?? "").trim();
+        // Sản phẩm và ảnh chỉ nhận những gì có trong danh mục (không để mô hình bịa mã, bịa đường dẫn).
+        const dm = new Map((danhMuc as any[]).map((k) => [String(k?.ma ?? ""), k]));
+        const anhHopLe = new Set((danhMuc as any[]).flatMap((k) => (Array.isArray(k?.images) ? k.images : []).map(String)));
+        const products = ((o.products ?? []) as any[]).map((p) => dm.get(String(p?.ma ?? ""))).filter(Boolean).map((k: any) => ({ ma: k.ma, ten: k.ten, gia: k.gia }));
+        const images = ((o.images ?? []) as unknown[]).map(String).filter((u) => anhHopLe.has(u)).slice(0, 4);
+        await ghiThe(
+          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: [o.warn, draft ? "" : "AI không soạn ca này, người làm"].filter(Boolean).join(" · "), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
+          [],
+          "may-api"
+        );
+        return 1;
+      }).map((p) => p.catch((err) => (err instanceof Error ? err.message : String(err))))
+    );
+    const loi = kq.filter((x) => typeof x === "string") as string[];
+    return { da_soan: kq.filter((x) => x === 1).length, ...(loi.length ? { loi: loi[0].slice(0, 200) } : {}) };
+  } catch (err) {
+    return { da_soan: 0, loi: (err instanceof Error ? err.message : String(err)).slice(0, 200) };
+  }
+}

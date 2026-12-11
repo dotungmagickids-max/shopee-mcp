@@ -261,17 +261,19 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
           ton: z.object({ lay_luc: z.string().max(40).default(""), ton: z.record(z.string(), z.record(z.string(), z.record(z.string(), z.coerce.number()))) }).optional(),
           danh_muc: z.array(z.object({ ma: z.string().trim().min(1).max(40) }).passthrough()).max(300).optional(),
           combo: z.array(z.object({ id: z.string().trim().min(1).max(40) }).passthrough()).max(30).optional(),
+          luat_soan: z.string().trim().min(200).max(20000).optional().describe("Bộ luật soạn câu gọn (bản LUAT-SOAN-CAU.md của phòng CSKH) để máy chủ tự soạn câu bằng API. Không ghi tên, SĐT, mã hội thoại của khách. Thay cả khối khi truyền."),
           cham_lai: z.array(z.object({ the_id: z.string().trim().min(1).max(120), loai: z.string().regex(/^[a-z0-9_]{1,40}$/).default("hen_tay") }).passthrough()).max(200).optional(),
         },
         annotations: rw,
       },
-      safe(async (a: { the: { id: string; rev: number }[]; dong: string[]; ton?: unknown; danh_muc?: unknown; combo?: unknown; cham_lai?: Record<string, unknown>[] }) => {
+      safe(async (a: { the: { id: string; rev: number }[]; dong: string[]; ton?: unknown; danh_muc?: unknown; combo?: unknown; luat_soan?: string; cham_lai?: Record<string, unknown>[] }) => {
         const ck = await import("./cham-khach");
         for (const t of a.the) if (JSON.stringify(t).length > 20_000) throw new Error(`Thẻ ${t.id} quá lớn (trên 20.000 ký tự)`);
         const out: Record<string, unknown> = {};
         if (a.ton) { await ck.ghiKv("ton", a.ton); out.ton = "đã ghi"; }
         if (a.danh_muc) { await ck.ghiKv("danh_muc", a.danh_muc); out.danh_muc = "đã ghi"; }
         if (a.combo) { await ck.ghiKv("combo", a.combo); out.combo = "đã ghi"; }
+        if (a.luat_soan) { await ck.ghiKv("luat_soan", { text: a.luat_soan, cap_nhat: new Date().toISOString() }); out.luat_soan = "đã ghi"; }
         if (a.the.length || a.dong.length) Object.assign(out, await ck.ghiThe(a.the, a.dong));
         if (a.cham_lai?.length) {
           const loi: string[] = [];

@@ -2,6 +2,7 @@ import { docLuu, docTongKet, docTrang, ghiChamLai, ghiQuyetDinh } from "@/lib/ch
 import { keoTin } from "@/lib/cham-khach-keo";
 import { after } from "next/server";
 import { guiNgay, nhanGuiNgay } from "@/lib/cham-khach-gui";
+import { soanCacThe } from "@/lib/cham-khach-soan";
 import { tenTuVe } from "@/lib/tai-khoan";
 
 export const runtime = "nodejs";
@@ -40,7 +41,11 @@ export async function GET(request: Request) {
     }
     if (sp.get("phan") === "luu") return json({ ten, ...(await docLuu()) });
     // ?phan=keo: máy chủ kéo tin khách mới từ Pancake thành thẻ (chỉ đọc Pancake, không dùng AI); trang gọi nền mỗi 15 giây.
-    if (sp.get("phan") === "keo") return json({ ten, keo: await keoTin() });
+    if (sp.get("phan") === "keo") {
+      const keo = await keoTin();
+      after(() => soanCacThe().then(() => undefined));
+      return json({ ten, keo });
+    }
     return json({ ten, ...(await docTrang()) });
   } catch (err) {
     return traLoi("đọc", err);
