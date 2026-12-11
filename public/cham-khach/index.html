@@ -172,7 +172,10 @@ const $=s=>document.querySelector(s);const KQ={can_nhac:'Đang cân nhắc',chot
 const LS=localStorage;let VE=LS.getItem('ck_ve')||'',TEN=LS.getItem('ck_ten')||'',BUSY=false,DOI=false;
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 const url=u=>/^https:\/\//i.test(u||'')?esc(u):'';
-const img=(u,cls)=>url(u)?`<img src="${url(u)}" loading="lazy" alt=""${cls?' class="'+cls+'"':''}>`:'';
+// Ảnh Pancake / Facebook là ảnh gốc 300–400 KB: hiện bản thu nhỏ qua máy chủ (/api/anh-nho, CDN giữ), bấm vào mới mở ảnh gốc.
+const NHO=/^https:\/\/(content\.pancake\.vn|scontent[\w.-]*\.fbcdn\.net|[\w-]+\.xx\.fbcdn\.net)\//i;
+const nho=u=>NHO.test(u)?'/api/anh-nho?w=240&u='+encodeURIComponent(u):u;
+const img=(u,cls)=>url(u)?`<img src="${esc(nho(u))}" data-goc="${url(u)}" loading="lazy" decoding="async" alt=""${cls?' class="'+cls+'"':''} onerror="if(this.src!==this.dataset.goc)this.src=this.dataset.goc">`:'';
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3200)}
 const gio=t=>{if(!t)return '—';const d=new Date(t);return isNaN(d)?String(t):d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})};
 const waitTxt=m=>m===null?'':m<60?m+'p':Math.floor(m/60)+'g'+(m%60?m%60+'p':'');
@@ -307,7 +310,7 @@ function render0(){
   document.querySelectorAll('input.note').forEach(n=>n.oninput=()=>{NOTE[n.dataset.id]=n.value;
     const c=DATA.cards.find(x=>x.id===n.dataset.id),card=n.closest('.card');
     card.querySelector('.redo-btn').disabled=!changed(c);const s=card.querySelector('.btn.send');if(s)s.disabled=changed(c)});
-  document.querySelectorAll('.imgs img,.th img').forEach(i=>i.onclick=()=>{const z=$('#zoom');z.querySelector('img').src=i.src;z.style.display='flex'});
+  document.querySelectorAll('.imgs img,.th img').forEach(i=>i.onclick=()=>{const z=$('#zoom');z.querySelector('img').src=i.dataset.goc||i.src;z.style.display='flex'});
 }
 function focusEdit(id){const t=document.querySelector(`textarea[data-id="${CSS.escape(id)}"]`);t.focus();t.setSelectionRange(t.value.length,t.value.length);t.scrollIntoView({block:'center'})}
 function setProd(id,ma,add){
@@ -335,7 +338,7 @@ async function decide(id,action,btn){
   catch(e){if(e.message!=='401')toast('Mất kết nối, thử lại')}finally{BUSY=false;btn.disabled=false}}
 
 // Tự cập nhật (CSKH nhờ 11/12): giữ chỗ cuộn, ô đang gõ và con trỏ khi vẽ lại trang.
-let MOI=new Set(),LAY=0,GO=0,CUON={};
+let MOI=new Set(),LAY=0,GO=0,CUON={},KY='',VE_LUC=0;
 document.addEventListener('input',()=>{GO=Date.now()},true);
 function giuCho(){const sd=$('#sidewrap'),th=document.querySelector('#detail .th'),a=document.activeElement;
   CUON={side:sd?sd.scrollTop:0,win:window.scrollY,th:th?{k:SEL+'|'+th.childElementCount,top:th.scrollTop}:null,
@@ -352,7 +355,8 @@ async function load(force){if(!VE)return;
   for(const c of d.cards){const o=DATA.cards.find(x=>x.id===c.id);if(o&&((o.rev||0)!==(c.rev||0)||(o.cho_soan&&!c.cho_soan&&!(DRAFT[c.id]||'').trim()))){delete PRODS[c.id];delete NOTE[c.id];delete DRAFT[c.id];delete UPS[c.id]}}
   if(DATA.cards.length)for(const c of d.cards){const o=DATA.cards.find(x=>x.id===c.id);
     if(!o||(o.rev||0)!==(c.rev||0)||!!o.decided!==!!c.decided||!!o.sent!==!!c.sent||!!o.redrafting!==!!c.redrafting||(o.cho_soan&&!c.cho_soan))MOI.add(c.id)}
-  LAY=Date.now();DATA=d;try{render()}catch(e){console.error(e);$('#meta').textContent='lỗi hiển thị: '+e.message}
+  LAY=Date.now();const ky=JSON.stringify(d);if(!force&&ky===KY&&Date.now()-VE_LUC<60000){const m=$('#meta');if(m)m.textContent=m.textContent.replace(/trang cập nhật [^·]*$/,'trang cập nhật '+new Date(LAY).toLocaleTimeString('vi-VN'));return}
+  KY=ky;VE_LUC=Date.now();DATA=d;try{render()}catch(e){console.error(e);$('#meta').textContent='lỗi hiển thị: '+e.message}
 }
 function vao(){$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#me').textContent=TEN;load(true)}
 function dangXuat(msg){VE='';LS.removeItem('ck_ve');$('#app').classList.add('hide');$('#login').classList.remove('hide');DOI=false;$('#lmoi').classList.add('hide');$('#lbtn').textContent='Đăng nhập';
