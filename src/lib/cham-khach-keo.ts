@@ -275,7 +275,10 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
 
   const tu = now - CUA_SO_GIO * 3600_000;
   const out = { moi: 0, cap_nhat: 0, dong: 0, da_doc: 0, loi: [] as string[], dinh_kem_la: {} as Record<string, string[]> };
-  for (const p of pages) {
+  // Luân phiên page đọc trước: page đông khách (Magic Kids) không ăn hết thời gian của lượt, page sau vẫn tới lượt.
+  const vong = (Number(trangThai.vong ?? 0) || 0) % pages.length;
+  const thuTu = [...pages.slice(vong), ...pages.slice(0, vong)];
+  for (const p of thuTu) {
     if (Date.now() - now > hanMs) break;
     try {
       const body = await lay(`/v2/pages/${encodeURIComponent(p.id)}/conversations`, { page_access_token: p.khoa, since: String(Math.floor(tu / 1000)), until: String(Math.ceil(now / 1000) + 60), order_by: "updated_at" }, `hội thoại ${p.ten}`);
@@ -330,7 +333,7 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
   // Giữ sổ "đã xem" gọn: chỉ hội thoại còn trong cửa sổ.
   for (const k of Object.keys(daXem)) if (daXem[k] < tu) delete daXem[k];
   const luc = new Date().toISOString();
-  await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now, don_luc: donLuc, da_xem: daXem, da_xem_v: PHIEN_BAN_DOC, updated: luc, keo_loi: out.loi.length ? out.loi : undefined }, cap_nhat: luc });
+  await db().from("cham_khach_kv").upsert({ khoa: "trang_thai", du_lieu: { ...trangThai, keo_luc: now, vong: vong + 1, don_luc: donLuc, da_xem: daXem, da_xem_v: PHIEN_BAN_DOC, updated: luc, keo_loi: out.loi.length ? out.loi : undefined }, cap_nhat: luc });
   return out;
 }
 
