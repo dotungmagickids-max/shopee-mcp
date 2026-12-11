@@ -34,6 +34,23 @@ export function gopTon(ds: any[], can: Set<string>): Record<string, Record<strin
   return out;
 }
 
+/**
+ * Giá bán POS theo mã (nghìn đồng): giá bán lẻ (retail_price) phổ biến nhất của các phân loại. Hàm thuần.
+ * Dùng làm bảng giá cho máy chủ soạn câu (Kiều Giao giao 11/12, việc 2) cho tới khi có bảng giá anh duyệt (#861).
+ */
+export function giaTheoMa(ds: any[], can: Set<string>): Record<string, number> {
+  const dem = new Map<string, Map<number, number>>();
+  for (const v of ds) {
+    const ma = normSku(v?.product?.display_id);
+    const g = Math.round((Number(v?.retail_price ?? 0) || 0) / 1000);
+    if (!ma || !can.has(ma) || g <= 0) continue;
+    const m = dem.get(ma) ?? new Map<number, number>();
+    m.set(g, (m.get(g) ?? 0) + 1);
+    dem.set(ma, m);
+  }
+  return Object.fromEntries([...dem].map(([ma, m]) => [ma, [...m].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0]]));
+}
+
 /** Làm mới khối tồn của Bàn từ POS nếu đã quá 10 phút. Không ném lỗi. */
 export async function lamMoiTon(now = Date.now()): Promise<{ bo_qua?: string; ma?: number; loi?: string }> {
   try {
@@ -60,7 +77,8 @@ export async function lamMoiTon(now = Date.now()): Promise<{ bo_qua?: string; ma
     const layLuc = `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())} ${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)} (POS)`;
     const cu = (by.get("ton") ?? {}) as { ton?: Record<string, unknown> };
     // Mã POS không trả (vd mã mới chưa lên POS) thì giữ số cũ.
-    await db().from("cham_khach_kv").upsert({ khoa: "ton", du_lieu: { lay_luc: layLuc, ton: { ...(cu.ton ?? {}), ...ton } }, cap_nhat: new Date().toISOString() });
+    const gia = giaTheoMa(ds, can);
+    await db().from("cham_khach_kv").upsert({ khoa: "ton", du_lieu: { lay_luc: layLuc, ton: { ...(cu.ton ?? {}), ...ton }, gia: { ...((cu as any).gia ?? {}), ...gia } }, cap_nhat: new Date().toISOString() });
     return { ma: Object.keys(ton).length };
   } catch (err) {
     return { loi: (err instanceof Error ? err.message : String(err)).slice(0, 200) };

@@ -381,3 +381,25 @@ describe("bàn chăm khách: thẻ nào để AI trên máy soạn khi đã bậ
     assert.equal(soan.deAiMay({ pk_tin_cuoi: pk, soan_api_bo: pk }, true, now), true);
   });
 });
+
+describe("bàn chăm khách: chặn giá lệch bảng giá POS trong câu Gemini", async () => {
+  const soan = await import("../src/lib/cham-khach-soan");
+  const ton = await import("../src/lib/cham-khach-ton");
+  const giaPos = { BD26005: 199, QD26001: 169 };
+  const dm = soan.danhMucGiaPos([{ ma: "BD26005", gia: "189K", gia_so: 189 }, { ma: "QD26001", gia: "169K", gia_so: 169 }], giaPos);
+  it("danh mục lấy giá POS thay giá cũ", () => {
+    assert.equal(dm[0].gia, "199K");
+  });
+  it("đọc giá trong câu", () => {
+    assert.deepEqual(soan.giaTrongCau("Bộ 199K, ship 30k, tổng 229.000đ ạ"), [199, 30, 229]);
+  });
+  it("giá cũ 189K bị chặn; giá POS, tổng có ship, combo trong luật thì qua", () => {
+    assert.deepEqual(soan.giaLech("Bộ nỉ 189K ạ", giaPos, dm, ""), [189]);
+    assert.deepEqual(soan.giaLech("Bộ nỉ 199K + 30K ship = 229K ạ", giaPos, dm, ""), []);
+    assert.deepEqual(soan.giaLech("Combo 329K ạ", giaPos, dm, "- 1 quần + 1 áo tổ ong = 329K."), []);
+  });
+  it("giá POS theo mã: giá phổ biến nhất của các phân loại", () => {
+    const v = (ma: string, g: number) => ({ product: { display_id: ma }, retail_price: g });
+    assert.deepEqual(ton.giaTheoMa([v("BD26005", 199000), v("BD26005", 199000), v("BD26005", 189000), v("X", 1)], new Set(["BD26005"])), { BD26005: 199 });
+  });
+});
