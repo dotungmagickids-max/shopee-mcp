@@ -50,6 +50,18 @@ export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string
   };
 }
 
+/**
+ * Thẻ cần soạn này có để AI trên máy (phòng Trực chat) soạn không. Hàm thuần.
+ * Không, khi: máy chủ đang soạn API (dưới 90 giây), hoặc API đang bật và tin khách còn mới (dưới 90 giây) mà API
+ * chưa bỏ thẻ này — máy chủ sẽ soạn trong vài giây. Thẻ API đã bỏ (soan_api_bo = tin khách) thì để phòng soạn.
+ */
+export function deAiMay(du: Record<string, any>, apiBat: boolean, now = Date.now()): boolean {
+  if (now - Number(du?.soan_api_dang ?? 0) <= GIU_SOAN_MS) return false;
+  const tin = Date.parse(String(du?.pk_tin_cuoi ?? ""));
+  if (apiBat && !Number.isNaN(tin) && now - tin <= GIU_SOAN_MS && du?.soan_api_bo !== du?.pk_tin_cuoi) return false;
+  return true;
+}
+
 /** Phần hệ thống: hướng dẫn cố định + luật shop + danh mục, combo (ít đổi, đặt mốc lưu đệm). Hàm thuần. */
 export function phanHeThong(luat: string, danhMuc: unknown[], combo: unknown[]): string {
   return `${HUONG_DAN}\n\nLUẬT CỦA SHOP:\n${luat || "(chưa có)"}\n\nDANH MỤC (mã, tên, giá, màu, ảnh, mã nên bán kèm):\n${JSON.stringify(danhMuc)}\n\nCOMBO:\n${JSON.stringify(combo)}`;

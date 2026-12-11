@@ -366,3 +366,18 @@ describe("bàn chăm khách: máy chủ soạn câu bằng API", async () => {
     assert.match(h, /QD26001/);
   });
 });
+
+describe("bàn chăm khách: thẻ nào để AI trên máy soạn khi đã bật API", async () => {
+  const soan = await import("../src/lib/cham-khach-soan");
+  const now = Date.parse("2026-12-11T11:00:00Z");
+  const pk = "2026-12-11T10:59:30.000Z";
+  it("API đang soạn hoặc tin còn mới: AI trên máy không soạn", () => {
+    assert.equal(soan.deAiMay({ soan_api_dang: now - 10_000, pk_tin_cuoi: pk }, true, now), false);
+    assert.equal(soan.deAiMay({ pk_tin_cuoi: pk }, true, now), false);
+  });
+  it("API tắt, tin đã cũ, hoặc API đã bỏ thẻ: AI trên máy soạn", () => {
+    assert.equal(soan.deAiMay({ pk_tin_cuoi: pk }, false, now), true);
+    assert.equal(soan.deAiMay({ pk_tin_cuoi: "2026-12-11T10:50:00.000Z" }, true, now), true);
+    assert.equal(soan.deAiMay({ pk_tin_cuoi: pk, soan_api_bo: pk }, true, now), true);
+  });
+});
