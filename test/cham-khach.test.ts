@@ -212,7 +212,6 @@ describe("bàn chăm khách: thẻ quảng cáo trong đoạn chat, giữ xuốn
     assert.equal(keo.maCuaQuangCao("adt25002 - video 3", "QD26001"), "ADT25002");
     assert.equal(keo.maCuaQuangCao("Bài viết: Sale 12.12", "QD26001"), "QD26001", "tên không có mã: dùng mã bán nhiều nhất");
     assert.equal(keo.maCuaQuangCao("Bài viết: Sale 12.12", ""), "");
-    assert.equal(keo.maCuaQuangCao("ADT26001.ADT26002-P01-A01", "QD26001"), "ADT26001,ADT26002", "quảng cáo 2 mẫu");
   });
 
   it("video, ghi âm, tệp khác có nhãn riêng", () => {

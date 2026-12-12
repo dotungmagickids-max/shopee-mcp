@@ -72,7 +72,7 @@ export function phanHeThong(luat: string, danhMuc: unknown[], combo: unknown[]):
 /** Phần riêng của thẻ: hội thoại, câu khách hỏi, quảng cáo khách bấm, đơn cũ, tồn các mã liên quan. Hàm thuần. */
 export function phanThe(du: Record<string, any>, ton: Record<string, unknown>): string {
   const ma = new Set<string>();
-  for (const m of String(du.quang_cao?.ma ?? "").split(",")) if (m.trim()) ma.add(m.trim());
+  if (du.quang_cao?.ma) ma.add(String(du.quang_cao.ma));
   for (const p of du.products ?? []) if (p?.ma) ma.add(String(p.ma));
   const tonLienQuan = Object.fromEntries([...ma].filter((m) => ton[m]).map((m) => [m, ton[m]]));
   const dong = ((du.thread ?? []) as any[]).map((t) => `${t.who === "shop" ? "SHOP" : "KHÁCH"}${t.luc ? ` (${String(t.luc).slice(11, 16)})` : ""}: ${t.qc ? `[bấm quảng cáo ${t.qc.ten || ""} mã ${t.qc.ma || "?"}] ` : ""}${t.text || ""}${(t.imgs ?? []).length ? ` [${t.imgs.length} ảnh]` : ""}`);
