@@ -437,7 +437,8 @@ export function createMcpServer(ctx: ApiKeyContext): McpServer {
     },
     safe(async ({ shop_id, order_sn_list }) =>
       callEndpoint("order.get_order_detail", shop_id, {
-        order_sn_list,
+        // Shopee nhận danh sách mã đơn dạng chuỗi nối bằng dấu phẩy; gửi mảng thì chỉ trả đơn đầu tiên (Thu Hà báo 12/12).
+        order_sn_list: order_sn_list.join(","),
         response_optional_fields: [
           "buyer_user_id",
           "buyer_username",
