@@ -212,7 +212,7 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
       description:
         "Đọc Bàn chăm khách (/cham-khach). phan=quyet_dinh: các quyết định người duyệt đã bấm mà AI chưa xử lý (send / edit_send: gửi đúng `noi_dung.text` kèm `noi_dung.images`; " +
         "skip: để người làm; redraft: soạn lại theo products / upsell / note rồi ghi lại thẻ với rev + 1), kèm page_id và conversation_id của thẻ. Thẻ có the_mau=true là thẻ mẫu, KHÔNG gửi cho khách. " +
-        "phan=thong_ke: bảng đếm theo ngày, kênh, người bấm (gửi nguyên câu / sửa rồi gửi / soạn lại / để người làm, tính cả thẻ đã đóng) và thời gian từ tin khách tới câu soạn (trung vị, lâu nhất, % dưới 30 giây) trong `so_ngay` ngày. " +
+        "phan=thong_ke: bảng đếm theo ngày, kênh, người bấm (gửi nguyên câu / sửa rồi gửi / soạn lại / để người làm, tính cả thẻ đã đóng) và thời gian từ tin khách tới câu soạn (trung vị, lâu nhất, % dưới 30 giây), và het_size: khách hỏi size không có theo mã × size, trong `so_ngay` ngày. " +
         "phan=the: các thẻ đang trên bàn và trạng thái. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. " +
         "phan=can_soan: thẻ máy chủ đã kéo từ Pancake (tin khách mới, kèm hội thoại) đang chờ AI soạn câu — soạn rồi ghi lại bằng mk_cham_khach_ghi với đúng id và rev trả về " +
         "(chỉ cần gửi phần AI soạn: products, chac, can_cu, size, draft, images, upsell, info, warn, tag_after, order, profile; hội thoại máy chủ tự giữ). Gọi phan này cũng làm máy chủ kéo tin mới một lượt. Chỉ đọc.",
@@ -252,7 +252,8 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
         description:
           "Ghi thẻ chăm khách lên Bàn chăm khách (/cham-khach) để người duyệt bấm Gửi / Soạn lại / Để người làm. Chỉ ghi sổ phần mềm, KHÔNG gửi tin cho khách. " +
           "`the`: danh sách thẻ, mỗi thẻ có id (ổn định theo cuộc chat), rev (tăng 1 mỗi lần soạn lại) và các trường như bản thử: customer, channel, customer_at (ISO), ask, customer_images[], post{title,url}, " +
-          "products[{ma,ten,gia,ton}], chac (chac|ngo|khong), can_cu, size, upsell[], upsell_in_draft[], info, warn, images[], draft, tag_after, hot, page_id, conversation_id, content_ids. " +
+          "products[{ma,ten,gia,ton}], chac (chac|ngo|khong), can_cu, size, upsell[], upsell_in_draft[], info, warn, images[], draft, tag_after, hot, page_id, conversation_id, content_ids, " +
+          "het_size[{ma,mau,size}] (khách hỏi màu × size mà tồn bằng 0 hoặc mã không có size đó; để đếm cho quyết định tái). " +
           "Thẻ người duyệt đã bấm mà rev không tăng thì giữ nguyên (trả về trong giu_nguyen). `dong`: id thẻ rút khỏi bàn (khách đã được trả lời). " +
           "`ton` {lay_luc, ton:{mã:{màu:{size:số}}}}, `danh_muc` [...], `combo` [...]: thay cả khối khi truyền. " +
           "`cham_lai`: các dòng lịch chăm lại theo quy trình (trang /cham-khach/luu), mỗi dòng {the_id, loai (bao_gia_im | nhan_hang | hen_tay | mã loại mới), hen (YYYY-MM-DD), ghi_chu, ket_qua, trang_thai (cho | xong), " +
