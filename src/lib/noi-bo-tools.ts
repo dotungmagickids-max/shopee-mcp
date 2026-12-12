@@ -213,7 +213,7 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
         "Đọc Bàn chăm khách (/cham-khach). phan=quyet_dinh: các quyết định người duyệt đã bấm mà AI chưa xử lý (send / edit_send: gửi đúng `noi_dung.text` kèm `noi_dung.images`; " +
         "skip: để người làm; redraft: soạn lại theo products / upsell / note rồi ghi lại thẻ với rev + 1), kèm page_id và conversation_id của thẻ. Thẻ có the_mau=true là thẻ mẫu, KHÔNG gửi cho khách. " +
         "phan=thong_ke: bảng đếm theo ngày, kênh, người bấm (gửi nguyên câu / sửa rồi gửi / soạn lại / để người làm, tính cả thẻ đã đóng) và thời gian từ tin khách tới câu soạn (trung vị, lâu nhất, % dưới 30 giây), và het_size: khách hỏi size không có theo mã × size, trong `so_ngay` ngày. " +
-        "phan=the: các thẻ đang trên bàn và trạng thái. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. " +
+        "phan=the: các thẻ đang trên bàn và trạng thái, kèm products, quang_cao (ad_id, tên, mã), draft, warn, may_soan (máy chủ Gemini soạn) để soát trước khi người duyệt bấm. phan=bai_hoc: các lần người duyệt sửa câu hoặc bắt soạn lại trong `so_ngay` ngày. " +
         "phan=can_soan: thẻ máy chủ đã kéo từ Pancake (tin khách mới, kèm hội thoại) đang chờ AI soạn câu — soạn rồi ghi lại bằng mk_cham_khach_ghi với đúng id và rev trả về " +
         "(chỉ cần gửi phần AI soạn: products, chac, can_cu, size, draft, images, upsell, info, warn, tag_after, order, profile; hội thoại máy chủ tự giữ). Gọi phan này cũng làm máy chủ kéo tin mới một lượt. Chỉ đọc.",
       inputSchema: {
@@ -238,6 +238,8 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
         cap_nhat: t.updated,
         the: (t.cards as Record<string, unknown>[]).slice(0, toi_da).map((c) => ({
           id: c.id, rev: c.rev, kenh: c.channel, khach: c.customer, cho_duyet: !c.decided && !c.redrafting, dang_cho_soan_lai: c.redrafting, da_duyet: c.decided, da_gui: c.sent, de_nguoi_lam: c.skipped, nguoi_bam: c.by ?? null,
+          // Để Trực chat soát thẻ máy chủ (Gemini) soạn sẵn trước khi người duyệt bấm (Ngọc Anh, Trực chat đề nghị 12/12).
+          may_soan: !!(c as any).soan_api, products: c.products ?? null, quang_cao: c.quang_cao ?? null, draft: c.draft ?? null, warn: c.warn || null,
         })),
       };
     })
