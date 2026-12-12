@@ -266,7 +266,17 @@ export function xuLyHoiThoai(
  * Kéo một lượt. Trả tóm tắt; không ném lỗi vì một page hỏng (ghi vào `loi`).
  * Chống kéo dồn: ghi giờ kéo vào cham_khach_kv('trang_thai') trước khi kéo; chưa đủ GIAN_CACH_MS thì bỏ qua.
  */
+/**
+ * Bàn chăm khách tạm dừng (anh Tùng chốt 12/12/2026): khối soan_api có tam_dung = true thì máy chủ không kéo tin
+ * từ Pancake (cả đường 6 giây lẫn webhook) và không soạn câu. Bật lại: đặt tam_dung = false.
+ */
+export async function banTamDung(): Promise<boolean> {
+  const { data } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "soan_api").maybeSingle();
+  return (data?.du_lieu as any)?.tam_dung === true;
+}
+
 export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
+  if (await banTamDung()) return { bo_qua: "Bàn chăm khách đang tạm dừng" };
   const pages = pageTokens();
   if (!pages.length) return { bo_qua: "Chưa đặt PANCAKE_PAGE_TOKENS trên máy chủ" };
   const { data: tt } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "trang_thai").maybeSingle();
@@ -413,6 +423,7 @@ export async function docCanSoan(toiDa = 30) {
  * Trả việc đã làm. Ném lỗi để route ghi lại; route luôn trả 200 cho Pancake.
  */
 export async function keoMotHoiThoai(pageId: string, hoiThoai: any): Promise<{ viec: string; id?: string }> {
+  if (await banTamDung()) return { viec: "bo_qua: Bàn chăm khách đang tạm dừng" };
   const p = pageTokens().find((x) => x.id === pageId);
   if (!p) return { viec: "bo_qua: page chưa có khóa" };
   const h0 = rutHoiThoaiMoi(hoiThoai);
