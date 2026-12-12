@@ -349,7 +349,10 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
  * nên chỉ dùng khi tên quảng cáo không có mã.
  */
 export function maCuaQuangCao(ten: string, maBanNhieu: string): string {
-  return /^[A-Z]{2,4}\d{5}(?![0-9])/.exec(ten.trim().toUpperCase())?.[0] ?? maBanNhieu;
+  // Quảng cáo nhiều mẫu ghi các mã nối bằng dấu chấm / cộng / phẩy ở đầu tên, vd "ADT26001.ADT26002-P01-A01"
+  // (Ngọc Anh đề nghị 12/12): lấy đủ các mã, nối bằng dấu phẩy.
+  const dau = /^[A-Z]{2,4}\d{5}(?![0-9])(?:\s*[.+,]\s*[A-Z]{2,4}\d{5}(?![0-9]))*/.exec(ten.trim().toUpperCase())?.[0];
+  return dau ? [...new Set(dau.split(/\s*[.+,]\s*/))].join(",") : maBanNhieu;
 }
 
 /** Tên quảng cáo và mã sản phẩm theo mã quảng cáo, từ bảng số quảng cáo Facebook (fb_ad_daily). Lỗi thì trả rỗng. */
