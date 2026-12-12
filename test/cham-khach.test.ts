@@ -424,3 +424,12 @@ describe("bàn chăm khách: đếm khách hỏi size không có", async () => {
     assert.equal((o.het_size as unknown[]).length, 1);
   });
 });
+
+describe("bàn chăm khách: điền mã quảng cáo cho thẻ cũ", async () => {
+  const k = await import("../src/lib/cham-khach-keo");
+  it("thẻ có ad_id mà thiếu mã thì điền theo bảng tra", () => {
+    const m = new Map([["111", { ten: "QD26036-P01-A01", ma: "QD26036" }]]);
+    assert.deepEqual(k.dienQcCu({ ad_id: "111", ten: "", ma: "" }, m), { ad_id: "111", ten: "QD26036-P01-A01", ma: "QD26036" });
+    assert.equal(k.dienQcCu(null, m), null);
+  });
+});
