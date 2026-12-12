@@ -30,12 +30,14 @@ Bắt buộc:
 - Viết tiếng Việt tự nhiên như người thật nhắn tin, xưng "em", gọi khách "chị" (hoặc "anh" nếu khách là nam rõ ràng). Ngắn gọn, đọc vừa màn hình điện thoại.
 - Xác định đúng mẫu khách đang hỏi theo thứ tự: (1) ẢNH KHÁCH GỬI (so với ảnh trong DANH MỤC), (2) mẫu shop đã báo giá / gửi ảnh trước đó trong đoạn chat, (3) cuối cùng mới đến quảng cáo khách bấm. Quảng cáo có thể là mẫu khác mẫu khách đang hỏi. Không chắc thì "chac": "ngo" và hỏi lại khách.
 - Chỉ dùng giá, màu, size, tồn kho có trong DANH MỤC và TỒN KHO bên dưới. Không bịa số. Không hứa giảm giá, tặng quà, miễn ship ngoài chính sách.
+- Khách đến từ quảng cáo mà QUẢNG CÁO KHÁCH BẤM không ghi mã hàng (ma rỗng), và ảnh khách gửi cũng không chỉ rõ mã: không đoán theo chữ (vd "vải gió"); để "chac" = "ngo" và ghi "warn": "Chưa rõ quảng cáo khách bấm là mã nào, kiểm trước khi gửi".
 - Tuyệt đối không để chỗ trống chờ điền như [GIÁ], [tên], XXX. Thiếu thông tin thì hỏi khách hoặc ghi vào "warn".
 - Kết thúc bằng một câu hỏi hoặc lời mời để khách trả lời tiếp.
 - Ca khiếu nại, đổi trả, sỉ/cộng tác viên, câu hỏi ngoài kiến thức: không tự trả lời, để "draft" rỗng và ghi lý do vào "warn".
 
 Trả về DUY NHẤT một khối JSON, không có chữ nào khác:
-{"draft": "câu trả lời", "products": [{"ma": "mã hàng khách hỏi"}], "size": "size đề xuất hoặc rỗng", "chac": "chac|ngo|khong (mức chắc chắn về sản phẩm khách hỏi)", "can_cu": "vì sao chọn sản phẩm/size", "images": ["đường dẫn ảnh lấy đúng từ DANH MỤC, tối đa 4"], "upsell_in_draft": ["mã bán kèm có nhắc trong câu"], "warn": "điều người duyệt cần xem, hoặc rỗng", "tag_after": "thẻ Pancake nên gắn sau khi gửi, vd Quan tâm / Cho size / Đợi chốt, hoặc rỗng"}`;
+{"draft": "câu trả lời", "products": [{"ma": "mã hàng khách hỏi"}], "size": "size đề xuất hoặc rỗng", "chac": "chac|ngo|khong (mức chắc chắn về sản phẩm khách hỏi)", "can_cu": "vì sao chọn sản phẩm/size", "images": ["đường dẫn ảnh lấy đúng từ DANH MỤC, tối đa 4"], "upsell_in_draft": ["mã bán kèm có nhắc trong câu"], "warn": "điều người duyệt cần xem, hoặc rỗng", "tag_after": "thẻ Pancake nên gắn sau khi gửi, vd Quan tâm / Cho size / Đợi chốt, hoặc rỗng", "het_size": [{"ma": "mã", "mau": "màu hoặc rỗng", "size": "size"}]}
+"het_size": chỉ ghi khi khách hỏi/muốn một màu × size mà TỒN bằng 0 hoặc mã không có size đó; không có thì để [].`;
 
 export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string; danhMuc: unknown[]; combo: unknown[]; ton: Record<string, unknown> }> {
   const { data } = await db().from("cham_khach_kv").select("khoa, du_lieu").in("khoa", ["soan_api", "luat_soan", "danh_muc", "combo", "ton"]);
@@ -92,7 +94,7 @@ export function phanHeThong(luat: string, danhMuc: unknown[], combo: unknown[]):
 /** Phần riêng của thẻ: hội thoại, câu khách hỏi, quảng cáo khách bấm, đơn cũ, tồn các mã liên quan. Hàm thuần. */
 export function phanThe(du: Record<string, any>, ton: Record<string, unknown>): string {
   const ma = new Set<string>();
-  if (du.quang_cao?.ma) ma.add(String(du.quang_cao.ma));
+  for (const m of String(du.quang_cao?.ma ?? "").split(",")) if (m.trim()) ma.add(m.trim());
   for (const p of du.products ?? []) if (p?.ma) ma.add(String(p.ma));
   const tonLienQuan = Object.fromEntries([...ma].filter((m) => ton[m]).map((m) => [m, ton[m]]));
   const dong = ((du.thread ?? []) as any[]).map((t) => `${t.who === "shop" ? "SHOP" : "KHÁCH"}${t.luc ? ` (${String(t.luc).slice(11, 16)})` : ""}: ${t.qc ? `[bấm quảng cáo ${t.qc.ten || ""} mã ${t.qc.ma || "?"}] ` : ""}${t.text || ""}${(t.imgs ?? []).length ? ` [${t.imgs.length} ảnh]` : ""}`);
@@ -146,7 +148,9 @@ async function anhKhach(urls: string[]): Promise<Array<{ mime: string; b64: stri
 async function goiGemini(model: string, he: string, the: string, anh: Array<{ mime: string; b64: string }> = []): Promise<{ text: string; vao: number; ra: number }> {
   const khoa = process.env.GEMINI_API_KEY?.trim();
   if (!khoa) throw new Error("Máy chủ chưa có khóa Gemini (GEMINI_API_KEY)");
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  // Suy nghĩ mức thấp: đo 11/12 22:42–22:57 Gemini mất 22–24 giây/câu, phần lớn là suy nghĩ (~2.000 token ra).
+  // Mô hình không nhận tham số này (400) thì gọi lại không có nó.
+  const goi = (thapNghi: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": khoa },
     body: JSON.stringify({
@@ -155,10 +159,12 @@ async function goiGemini(model: string, he: string, the: string, anh: Array<{ mi
 
 ${the}` : the }] }],
       // Phần suy nghĩ của Gemini tính vào maxOutputTokens: 4000 từng làm cụt JSON (11/12 18:03).
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192 },
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, ...(thapNghi ? { thinkingConfig: { thinkingLevel: "low" } } : {}) },
     }),
     signal: AbortSignal.timeout(45_000),
   });
+  let res = await goi(true);
+  if (res.status === 400) res = await goi(false);
   const body: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Gemini HTTP ${res.status}: ${String(body?.error?.message ?? "").slice(0, 120)}`);
   const c = body?.candidates?.[0];
@@ -212,6 +218,7 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
         // Ảnh khách gửi trong mấy tin gần nhất (để nhận đúng mẫu khi khách gửi ảnh mẫu khác quảng cáo).
         const urlAnh = [...((du.customer_images ?? []) as string[]), ...((du.thread ?? []) as any[]).filter((x) => x.who === "khach").flatMap((x) => x.imgs ?? [])];
         const anh = cauHinh.model.startsWith("gemini-") ? await anhKhach([...new Set(urlAnh.map(String))]) : [];
+        const t0 = Date.now();
         let r = await goiAI(cauHinh.model, he, phanThe(du, ton), anh);
         let o = docKetQuaSoan(r.text);
         if (!o) {
@@ -225,7 +232,7 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
           // AI không soạn được (thiếu thông tin, ca khó): để thẻ vẫn "cần soạn" cho phòng Trực chat, ghi lý do, bỏ giữ thẻ.
           const { data: cu } = await db().from("cham_khach_the").select("du_lieu").eq("id", t.id).maybeSingle();
           const d0 = (cu?.du_lieu ?? du) as Record<string, unknown>;
-          await db().from("cham_khach_the").update({ du_lieu: { ...d0, soan_api_dang: 0, soan_api_bo: d0.pk_tin_cuoi ?? null, warn: String(o.warn ?? "").slice(0, 400), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, bo: true } } }).eq("id", t.id).eq("rev", t.rev).eq("trang_thai", "cho");
+          await db().from("cham_khach_the").update({ du_lieu: { ...d0, soan_api_dang: 0, soan_api_bo: d0.pk_tin_cuoi ?? null, warn: String(o.warn ?? "").slice(0, 400), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, ms: Date.now() - t0, bo: true } } }).eq("id", t.id).eq("rev", t.rev).eq("trang_thai", "cho");
           return 0;
         }
         // Sản phẩm và ảnh chỉ nhận những gì có trong danh mục (không để mô hình bịa mã, bịa đường dẫn).
@@ -236,7 +243,7 @@ export async function soanCacThe(now = Date.now()): Promise<{ da_soan: number; l
         const maNhac = [...products.map((p) => p.ma), ...((o.upsell_in_draft ?? []) as unknown[]).map(String).filter((m) => dm.has(m))];
         const images = ganAnhTheoLuat(draft, maNhac, chon, danhMuc as any[], (du.thread ?? []) as any[]);
         await ghiThe(
-          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: String(o.warn ?? ""), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra } }],
+          [{ id: t.id, rev: t.rev, ...o, products, images, draft, warn: String(o.warn ?? ""), soan_api: { model: cauHinh.model, luc: new Date().toISOString(), token_vao: r.vao, token_ra: r.ra, ms: Date.now() - t0 } }],
           [],
           "may-api"
         );

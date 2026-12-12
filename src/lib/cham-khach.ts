@@ -19,6 +19,8 @@ export interface TheRow {
   trang_thai: TrangThai;
   du_lieu: Record<string, unknown>;
   cap_nhat: string;
+  /** Ai ghi câu soạn gần nhất: 'may-api' (máy chủ Gemini) hay 'may-ai' (phòng Trực chat / CSKH). */
+  nguon?: string | null;
 }
 
 export interface TheVao {
@@ -68,6 +70,7 @@ export function theRaTrang(r: TheRow, qd?: { hanh_dong: string; noi_dung: any; b
   c.sent = r.trang_thai === "da_gui";
   c.skipped = r.trang_thai === "bo";
   c.redrafting = r.trang_thai === "soan_lai";
+  c.nguon_soan = r.nguon ?? null;
   if (qd) {
     c.by = qd.boi;
     if (r.trang_thai === "soan_lai") {
@@ -228,8 +231,8 @@ function tomTatKhach(dl: Record<string, unknown>) {
 export async function docTrang() {
   const tu = new Date(Date.now() - GIO_XONG_MS).toISOString();
   const [mo, xong, kv] = await Promise.all([
-    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat").in("trang_thai", ["cho", "soan_lai", "duyet"]).order("tao_luc").limit(300),
-    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat").in("trang_thai", ["bo", "da_gui"]).gte("cap_nhat", tu).order("cap_nhat", { ascending: false }).limit(40),
+    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat, nguon").in("trang_thai", ["cho", "soan_lai", "duyet"]).order("tao_luc").limit(300),
+    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat, nguon").in("trang_thai", ["bo", "da_gui"]).gte("cap_nhat", tu).order("cap_nhat", { ascending: false }).limit(40),
     db().from("cham_khach_kv").select("khoa, du_lieu, cap_nhat"),
   ]);
   const loi = mo.error ?? xong.error ?? kv.error;
@@ -323,11 +326,15 @@ export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-
   const now = new Date().toISOString();
   const ghi: Record<string, unknown>[] = [];
   const giu: string[] = [];
+  const doSoan: number[] = [];
   for (const c of cards) {
     const { id, rev: r0, ...duLieu } = c;
     const rev = Number.isInteger(r0) ? (r0 as number) : 0;
     const o = cu.get(id);
     if (o && !aiDuocGhi(o, rev)) { giu.push(id); continue; }
+    // Đo thời gian soạn (Kiều Giao giao 11/12, việc 6): từ tin khách mới nhất tới lúc câu soạn lên thẻ.
+    const tinKhach = Date.parse(String(o?.du_lieu?.pk_tin_cuoi ?? ""));
+    if (o?.du_lieu?.cho_soan === true && String(duLieu.draft ?? "").trim() && Number.isFinite(tinKhach)) doSoan.push(Math.max(0, Math.round((Date.parse(now) - tinKhach) / 1000)));
     ghi.push({ id, rev, kenh: chuoi(o?.du_lieu?.channel ?? duLieu.channel, 60) || null, trang_thai: "cho", du_lieu: gopTheAi(o?.du_lieu, duLieu), nguon, cap_nhat: now });
   }
   if (ghi.length) {
@@ -341,8 +348,71 @@ export async function ghiThe(cards: TheVao[], dong: string[] = [], nguon = "may-
     daDong = data?.length ?? 0;
   }
   const { data: tt } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "trang_thai").maybeSingle();
-  await ghiKv("trang_thai", { ...((tt?.du_lieu ?? {}) as Record<string, unknown>), updated: now });
+  const tt0 = (tt?.du_lieu ?? {}) as Record<string, unknown>;
+  await ghiKv("trang_thai", { ...tt0, updated: now, ...(doSoan.length ? { soan_do: themDoSoan(tt0.soan_do, ngayVN(now), nguon, doSoan) } : {}) });
   return { da_ghi: ghi.length, giu_nguyen: giu, da_dong: daDong };
+}
+
+/** Sổ đo thời gian soạn: { ngày: { nguồn: [giây…] } }, giữ 35 ngày, tối đa 1.000 số mỗi nguồn mỗi ngày. Hàm thuần. */
+export function themDoSoan(cu: unknown, ngay: string, nguon: string, giay: number[]): Record<string, Record<string, number[]>> {
+  const so = { ...((cu && typeof cu === "object" ? cu : {}) as Record<string, Record<string, number[]>>) };
+  const d = { ...(so[ngay] ?? {}) };
+  d[nguon] = [...(d[nguon] ?? []), ...giay].slice(-1000);
+  so[ngay] = d;
+  return Object.fromEntries(Object.entries(so).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 35));
+}
+
+/** Thống kê thời gian soạn trong khoảng ngày: số câu, trung vị, lâu nhất, % dưới 30 giây; theo ngày và theo nguồn. Hàm thuần. */
+export function tinhDoSoan(so: unknown, tu: string, den: string) {
+  const tom = (ds: number[]) => {
+    const x = [...ds].sort((a, b) => a - b);
+    return { cau: x.length, trung_vi_giay: x.length ? x[Math.floor(x.length / 2)] : null, lau_nhat_giay: x.length ? x[x.length - 1] : null, duoi_30s: x.length ? Math.round((x.filter((v) => v < 30).length * 100) / x.length) : null };
+  };
+  const tat: number[] = [];
+  const theoNguon = new Map<string, number[]>();
+  const ngay: Array<{ ngay: string } & ReturnType<typeof tom>> = [];
+  for (const [n, d] of Object.entries((so && typeof so === "object" ? so : {}) as Record<string, Record<string, number[]>>)) {
+    if (n < tu || n > den) continue;
+    const moiNgay: number[] = [];
+    for (const [ng, ds] of Object.entries(d ?? {})) {
+      const v = (Array.isArray(ds) ? ds : []).filter((x) => Number.isFinite(x));
+      moiNgay.push(...v);
+      theoNguon.set(ng, [...(theoNguon.get(ng) ?? []), ...v]);
+    }
+    tat.push(...moiNgay);
+    ngay.push({ ngay: n, ...tom(moiNgay) });
+  }
+  const TEN: Record<string, string> = { "may-api": "Máy chủ (Gemini)", "may-ai": "Phòng Trực chat" };
+  return { muc_tieu_giay: 30, ...tom(tat), ngay: ngay.sort((a, b) => b.ngay.localeCompare(a.ngay)), nguon: [...theoNguon].map(([k, v]) => ({ ten: TEN[k] ?? k, ...tom(v) })) };
+}
+
+/** Gộp danh sách {ma, mau, size} khách hỏi mà hết/không có, bỏ trùng, tối đa 20. Hàm thuần. */
+export function gopHetSize(cu: unknown, moi: unknown): Array<{ ma: string; mau: string; size: string }> {
+  const out = new Map<string, { ma: string; mau: string; size: string }>();
+  for (const x of [...(Array.isArray(cu) ? cu : []), ...(Array.isArray(moi) ? moi : [])]) {
+    const ma = chuoi((x as any)?.ma, 20).toUpperCase().replace(/\s/g, "");
+    const size = chuoi((x as any)?.size, 20).trim();
+    if (!ma || !size) continue;
+    const mau = chuoi((x as any)?.mau, 40).trim();
+    out.set(`${ma}|${mau.toLowerCase()}|${size}`, { ma, mau, size });
+  }
+  return [...out.values()].slice(0, 20);
+}
+
+/** Đếm khách hỏi size không có theo mã × size (mỗi hội thoại tính 1), từ thẻ cập nhật trong khoảng ngày. Hàm thuần. */
+export function demHetSize(the: Array<{ du_lieu: any }>): Array<{ ma: string; size: string; khach: number; mau: Record<string, number> }> {
+  const m = new Map<string, { ma: string; size: string; khach: number; mau: Record<string, number> }>();
+  for (const t of the) {
+    const da = new Set<string>();
+    for (const x of gopHetSize(t?.du_lieu?.het_size, [])) {
+      const k = `${x.ma}|${x.size}`;
+      const r = m.get(k) ?? { ma: x.ma, size: x.size, khach: 0, mau: {} };
+      if (!da.has(k)) { r.khach++; da.add(k); }
+      if (x.mau) r.mau[x.mau] = (r.mau[x.mau] ?? 0) + 1;
+      m.set(k, r);
+    }
+  }
+  return [...m.values()].sort((a, b) => b.khach - a.khach || a.ma.localeCompare(b.ma));
 }
 
 /** Các trường máy chủ kéo từ Pancake: AI ghi thẻ không được ghi đè. */
@@ -357,6 +427,8 @@ export function gopTheAi(cu: Record<string, unknown> | undefined, moi: Record<st
   const out: Record<string, unknown> = { ...cu, ...moi };
   for (const k of TRUONG_MAY_CHU) out[k] = cu[k];
   out.cho_soan = false;
+  // "Khách hỏi size không có" cộng dồn qua các lần soạn của cùng hội thoại (Ngọc Anh đề nghị 12/12, Kiều Trinh cần để quyết tái).
+  out.het_size = gopHetSize(cu.het_size, moi.het_size);
   out.soan_cho = cu.pk_tin_cuoi;
   return out;
 }
@@ -419,6 +491,8 @@ export async function docTongKet(days: number, mau: boolean) {
     db().from("cham_khach_the").select("id, du_lieu").in("trang_thai", ["cho", "soan_lai"]).limit(500),
     db().from("cham_khach_cham_lai").select("the_id, hen, trang_thai").eq("trang_thai", "cho").limit(2000),
   ]);
+  const { data: ttDo } = await db().from("cham_khach_kv").select("du_lieu").eq("khoa", "trang_thai").maybeSingle();
+  const { data: hs } = await db().from("cham_khach_the").select("id, du_lieu").gte("cap_nhat", tu).not("du_lieu->het_size", "is", null).limit(3000);
   const loi = qd.error ?? ban.error;
   if (loi) throw loi;
   const t = tinhTongKet((qd.data ?? []) as QdRow[], days, mau, now);
@@ -428,6 +502,8 @@ export async function docTongKet(days: number, mau: boolean) {
     ...t,
     ban: { dang_cho: cho.length, cho_tren_15p: cho.filter((w) => w > 15).length, cho_lau_nhat: cho.length ? Math.max(...cho) : null },
     cham_lai: { den_han: lich.filter((n) => n != null && n <= 0).length, sap_toi: lich.filter((n) => n != null && n > 0).length },
+    het_size: demHetSize((hs ?? []).filter((c) => mau || !String(c.id).startsWith("mau-"))),
+    soan: tinhDoSoan((ttDo?.du_lieu as any)?.soan_do, t.tu, t.den),
     tinh_luc: new Date(now).toISOString(),
   };
 }

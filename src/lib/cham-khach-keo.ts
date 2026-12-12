@@ -255,7 +255,7 @@ export function xuLyHoiThoai(
     customer_images: duoi.flatMap((t) => t.imgs).slice(0, 6),
     thread: ds.slice(-SO_TIN).map((t) => ({ who: t.who, text: t.text, imgs: t.imgs, luc: new Date(t.luc).toISOString(), ...(t.qc ? { qc: t.qc } : {}) })),
     // Quảng cáo khách bấm gần nhất (để người duyệt và AI biết khách đang hỏi mẫu nào).
-    quang_cao: qcCuoi && (qcCuoi.ten || qcCuoi.ma || qcCuoi.url) ? qcCuoi : (old.quang_cao ?? null),
+    quang_cao: qcCuoi && (qcCuoi.ten || qcCuoi.ma || qcCuoi.url) ? qcCuoi : dienQcCu(old.quang_cao, tenQc),
     cho_soan: choSoan,
   };
   if (typeof du_lieu.draft !== "string") du_lieu.draft = "";
@@ -307,7 +307,7 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
             out.dinh_kem_la[k] = [...Object.keys(a ?? {}), ...Object.keys(a?.payload ?? {}).map((x) => `payload.${x}`)].slice(0, 40);
           }
         const id = idThe(p.id, h.id);
-        const v = xuLyHoiThoai(h, tin, p, cu.get(id) ?? null, tenQc);
+        const v = xuLyHoiThoai(h, tin, p, cu.get(id) ?? null, await boSungTenQc(tenQc, tin));
         const luc = new Date().toISOString();
         if (v.viec === "dong") {
           const r = await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: luc }).eq("id", id).in("trang_thai", ["cho", "soan_lai"]);
@@ -349,10 +349,25 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
  * nên chỉ dùng khi tên quảng cáo không có mã.
  */
 export function maCuaQuangCao(ten: string, maBanNhieu: string): string {
-  return /^[A-Z]{2,4}\d{5}(?![0-9])/.exec(ten.trim().toUpperCase())?.[0] ?? maBanNhieu;
+  // Quảng cáo nhiều mẫu ghi các mã nối bằng dấu chấm / cộng / phẩy ở đầu tên, vd "ADT26001.ADT26002-P01-A01"
+  // (Ngọc Anh đề nghị 12/12): lấy đủ các mã, nối bằng dấu phẩy.
+  const dau = /^[A-Z]{2,4}\d{5}(?![0-9])(?:\s*[.+,]\s*[A-Z]{2,4}\d{5}(?![0-9]))*/.exec(ten.trim().toUpperCase())?.[0];
+  return dau ? [...new Set(dau.split(/\s*[.+,]\s*/))].join(",") : maBanNhieu;
 }
 
 /** Tên quảng cáo và mã sản phẩm theo mã quảng cáo, từ bảng số quảng cáo Facebook (fb_ad_daily). Lỗi thì trả rỗng. */
+/**
+ * Bổ sung tên quảng cáo cho các mã quảng cáo nằm trong tin nhắn (thẻ quảng cáo) mà chưa có trong bảng tra.
+ * Hội thoại đến qua webhook thường không kèm ad_ids ở cấp hội thoại, nên trước đây máy không biết khách đến từ mã nào
+ * (Ngọc Anh báo 12/12: khách từ QC QD26036 bị soạn QD26001 + QD26002).
+ */
+async function boSungTenQc(tenQc: Map<string, TenQc>, tin: TinThe[], them: string[] = []): Promise<Map<string, TenQc>> {
+  const thieu = [...new Set([...tin.map((t) => t.qc?.ad_id ?? ""), ...them].filter((x) => x && !tenQc.has(x)))];
+  if (!thieu.length) return tenQc;
+  const moi = await docTenQc(thieu);
+  return new Map([...tenQc, ...moi]);
+}
+
 async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
   const out = new Map<string, TenQc>();
   const ids = [...new Set(adIds.filter(Boolean))].slice(0, 200);
@@ -366,6 +381,14 @@ async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
   }
   for (const v of out.values()) v.ma = maCuaQuangCao(v.ten, v.ma);
   return out;
+}
+
+/** Quảng cáo đã lưu trên thẻ mà còn thiếu tên/mã: điền theo bảng tra nếu có. Hàm thuần. */
+export function dienQcCu(qc: any, tenQc: Map<string, TenQc>): any {
+  if (!qc || typeof qc !== "object") return qc ?? null;
+  const n = qc.ad_id ? tenQc.get(String(qc.ad_id)) : undefined;
+  if (!n || (qc.ma && qc.ten)) return qc;
+  return { ...qc, ten: qc.ten || n.ten, ma: qc.ma || n.ma };
 }
 
 /** Thẻ đang chờ AI soạn câu (cho phiên CSKH): tin khách mới mà chưa có câu soạn cho tin đó. Cũ trước. */
@@ -382,4 +405,51 @@ export async function docCanSoan(toiDa = 30) {
       page_id: d.page_id, conversation_id: d.conversation_id, quang_cao: d.quang_cao ?? null, cau_soan_cu: d.draft || null, san_pham_cu: d.products ?? null, don_cu: d.don_cu ?? null,
     };
   });
+}
+
+/**
+ * Webhook Pancake (anh Tùng 11/12/2026: "thử làm webhook pancake"): khi Pancake báo có tin mới trong một hội thoại INBOX,
+ * đọc ngay hội thoại đó thành thẻ (giống một vòng của keoTin cho đúng 1 hội thoại), không chờ lượt kéo.
+ * Trả việc đã làm. Ném lỗi để route ghi lại; route luôn trả 200 cho Pancake.
+ */
+export async function keoMotHoiThoai(pageId: string, hoiThoai: any): Promise<{ viec: string; id?: string }> {
+  const p = pageTokens().find((x) => x.id === pageId);
+  if (!p) return { viec: "bo_qua: page chưa có khóa" };
+  const h0 = rutHoiThoaiMoi(hoiThoai);
+  if (!h0) return { viec: "bo_qua: không phải hội thoại inbox" };
+  const h = { ...h0, capNhat: h0.capNhat || Date.now() };
+  const id = idThe(p.id, h.id);
+  const [{ data: cuRow, error }, mb, tenQc, dc] = await Promise.all([
+    db().from("cham_khach_the").select("id, rev, trang_thai, du_lieu, cap_nhat").eq("id", id).maybeSingle(),
+    lay(`/v1/pages/${encodeURIComponent(p.id)}/conversations/${encodeURIComponent(h.id)}/messages`, { page_access_token: p.khoa }, "tin nhắn"),
+    docTenQc(h.adIds),
+    donCu([id]),
+  ]);
+  if (error) throw new Error(error.message);
+  const cu = (cuRow ?? null) as (Pick<TheRow, "rev" | "trang_thai" | "du_lieu"> & { cap_nhat?: string }) | null;
+  // Hội thoại webhook có thể không kèm ad_ids: giữ quảng cáo đã biết của thẻ.
+  const tin = ((mb?.messages ?? []) as any[]).map((m) => tinChoThe(m, p.id)).filter((t): t is TinThe => !!t);
+  // Hội thoại trong webhook có thể thiếu tên khách: lấy tên từ tin của khách, không có thì giữ tên trên thẻ.
+  if (!String(hoiThoai?.from?.name ?? "").trim()) {
+    const tenTin = ((mb?.messages ?? []) as any[]).map((m) => m?.from).find((f) => f && String(f.id ?? "") !== p.id && !f.admin_name && String(f.name ?? "").trim())?.name;
+    const ten = String(tenTin ?? (cu?.du_lieu as any)?.customer ?? "").trim();
+    if (ten) h.ten = ten.slice(0, 80);
+  }
+  const qcCu = String(((cu?.du_lieu as any)?.quang_cao?.ad_id) ?? "");
+  const v = xuLyHoiThoai(h, tin, p, cu, await boSungTenQc(tenQc, tin, qcCu ? [qcCu] : []));
+  const luc = new Date().toISOString();
+  if (v.viec === "dong") {
+    const r = await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: luc }).eq("id", id).in("trang_thai", ["cho", "soan_lai"]);
+    if (r.error) throw new Error(r.error.message);
+    return { viec: "dong", id };
+  }
+  if (v.viec === "ghi") {
+    const d = dc.get(id);
+    v.du_lieu.don_cu = d ? { so: d.so, gan_nhat: d.gan_nhat, tu: "2026-11-20" } : { so: 0, tu: "2026-11-20" };
+    if (!v.du_lieu.quang_cao && (cu?.du_lieu as any)?.quang_cao) v.du_lieu.quang_cao = (cu?.du_lieu as any).quang_cao;
+    const r = await db().from("cham_khach_the").upsert({ id, rev: v.rev, kenh: String(v.du_lieu.channel ?? p.ten), trang_thai: v.trang_thai, du_lieu: v.du_lieu, nguon: "pancake", cap_nhat: luc });
+    if (r.error) throw new Error(r.error.message);
+    return { viec: cu ? "cap_nhat" : "moi", id };
+  }
+  return { viec: "bo_qua", id };
 }

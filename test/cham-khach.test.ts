@@ -212,6 +212,7 @@ describe("bàn chăm khách: thẻ quảng cáo trong đoạn chat, giữ xuốn
     assert.equal(keo.maCuaQuangCao("adt25002 - video 3", "QD26001"), "ADT25002");
     assert.equal(keo.maCuaQuangCao("Bài viết: Sale 12.12", "QD26001"), "QD26001", "tên không có mã: dùng mã bán nhiều nhất");
     assert.equal(keo.maCuaQuangCao("Bài viết: Sale 12.12", ""), "");
+    assert.equal(keo.maCuaQuangCao("ADT26001.ADT26002-P01-A01", "QD26001"), "ADT26001,ADT26002", "quảng cáo 2 mẫu");
   });
 
   it("video, ghi âm, tệp khác có nhãn riêng", () => {
@@ -395,5 +396,57 @@ describe("bàn chăm khách: máy chủ gắn ảnh theo luật sau khi Gemini s
   });
   it("câu không hỏi số đo thì không kèm bảng size", () => {
     assert.ok(!soan.ganAnhTheoLuat("Dạ em gửi đơn cho chị nha", [], [], dm).includes(soan.ANH_BANG_SIZE));
+  });
+});
+
+describe("bàn chăm khách: đo thời gian soạn câu", async () => {
+  const ck = await import("../src/lib/cham-khach");
+  it("ghi sổ đo theo ngày và nguồn, giữ 35 ngày", () => {
+    let so: any = {};
+    so = ck.themDoSoan(so, "2026-12-12", "may-api", [20, 25]);
+    so = ck.themDoSoan(so, "2026-12-12", "may-ai", [90]);
+    assert.deepEqual(so["2026-12-12"], { "may-api": [20, 25], "may-ai": [90] });
+    for (let i = 1; i <= 40; i++) so = ck.themDoSoan(so, `2026-10-${String(i).padStart(2, "0")}`, "may-api", [1]);
+    assert.equal(Object.keys(so).length, 35);
+    assert.ok(so["2026-12-12"]);
+  });
+  it("trung vị, lâu nhất, % dưới 30 giây trong khoảng ngày", () => {
+    const so = { "2026-12-12": { "may-api": [20, 25, 28], "may-ai": [90] }, "2026-12-01": { "may-api": [5] } };
+    const t = ck.tinhDoSoan(so, "2026-12-06", "2026-12-12");
+    assert.equal(t.cau, 4);
+    assert.equal(t.trung_vi_giay, 28);
+    assert.equal(t.lau_nhat_giay, 90);
+    assert.equal(t.duoi_30s, 75);
+    assert.equal(t.nguon.find((n) => n.ten === "Phòng Trực chat")?.cau, 1);
+  });
+});
+
+describe("bàn chăm khách: đếm khách hỏi size không có", async () => {
+  const ck = await import("../src/lib/cham-khach");
+  it("gộp qua các lần soạn, bỏ trùng", () => {
+    const g = ck.gopHetSize([{ ma: "qd26001", mau: "Đen", size: "130" }], [{ ma: "QD26001", mau: "đen", size: "130" }, { ma: "QD26001", size: "120" }, { ma: "", size: "1" }]);
+    assert.equal(g.length, 2);
+    assert.equal(g[0].ma, "QD26001");
+  });
+  it("đếm theo mã × size, mỗi hội thoại 1 khách", () => {
+    const d = ck.demHetSize([
+      { du_lieu: { het_size: [{ ma: "QD26001", mau: "Đen", size: "130" }, { ma: "QD26001", mau: "Xám", size: "130" }] } },
+      { du_lieu: { het_size: [{ ma: "QD26001", mau: "Đen", size: "130" }] } },
+      { du_lieu: {} },
+    ]);
+    assert.deepEqual(d[0], { ma: "QD26001", size: "130", khach: 2, mau: { "Đen": 2, "Xám": 1 } });
+  });
+  it("thẻ Pancake giữ het_size cũ khi AI ghi lần sau", () => {
+    const o = ck.gopTheAi({ nguon_tin: "pancake", het_size: [{ ma: "QD26001", size: "130" }] }, { draft: "x", het_size: [] });
+    assert.equal((o.het_size as unknown[]).length, 1);
+  });
+});
+
+describe("bàn chăm khách: điền mã quảng cáo cho thẻ cũ", async () => {
+  const k = await import("../src/lib/cham-khach-keo");
+  it("thẻ có ad_id mà thiếu mã thì điền theo bảng tra", () => {
+    const m = new Map([["111", { ten: "QD26036-P01-A01", ma: "QD26036" }]]);
+    assert.deepEqual(k.dienQcCu({ ad_id: "111", ten: "", ma: "" }, m), { ad_id: "111", ten: "QD26036-P01-A01", ma: "QD26036" });
+    assert.equal(k.dienQcCu(null, m), null);
   });
 });
