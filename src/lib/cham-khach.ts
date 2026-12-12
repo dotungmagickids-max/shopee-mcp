@@ -19,6 +19,8 @@ export interface TheRow {
   trang_thai: TrangThai;
   du_lieu: Record<string, unknown>;
   cap_nhat: string;
+  /** Ai ghi câu soạn gần nhất: 'may-api' (máy chủ Gemini) hay 'may-ai' (phòng Trực chat / CSKH). */
+  nguon?: string | null;
 }
 
 export interface TheVao {
@@ -68,6 +70,7 @@ export function theRaTrang(r: TheRow, qd?: { hanh_dong: string; noi_dung: any; b
   c.sent = r.trang_thai === "da_gui";
   c.skipped = r.trang_thai === "bo";
   c.redrafting = r.trang_thai === "soan_lai";
+  c.nguon_soan = r.nguon ?? null;
   if (qd) {
     c.by = qd.boi;
     if (r.trang_thai === "soan_lai") {
@@ -228,8 +231,8 @@ function tomTatKhach(dl: Record<string, unknown>) {
 export async function docTrang() {
   const tu = new Date(Date.now() - GIO_XONG_MS).toISOString();
   const [mo, xong, kv] = await Promise.all([
-    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat").in("trang_thai", ["cho", "soan_lai", "duyet"]).order("tao_luc").limit(300),
-    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat").in("trang_thai", ["bo", "da_gui"]).gte("cap_nhat", tu).order("cap_nhat", { ascending: false }).limit(40),
+    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat, nguon").in("trang_thai", ["cho", "soan_lai", "duyet"]).order("tao_luc").limit(300),
+    db().from("cham_khach_the").select("id, rev, kenh, trang_thai, du_lieu, cap_nhat, nguon").in("trang_thai", ["bo", "da_gui"]).gte("cap_nhat", tu).order("cap_nhat", { ascending: false }).limit(40),
     db().from("cham_khach_kv").select("khoa, du_lieu, cap_nhat"),
   ]);
   const loi = mo.error ?? xong.error ?? kv.error;
