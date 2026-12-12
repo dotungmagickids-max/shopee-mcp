@@ -35,7 +35,8 @@ Bắt buộc:
 - Ca khiếu nại, đổi trả, sỉ/cộng tác viên, câu hỏi ngoài kiến thức: không tự trả lời, để "draft" rỗng và ghi lý do vào "warn".
 
 Trả về DUY NHẤT một khối JSON, không có chữ nào khác:
-{"draft": "câu trả lời", "products": [{"ma": "mã hàng khách hỏi"}], "size": "size đề xuất hoặc rỗng", "chac": "chac|ngo|khong (mức chắc chắn về sản phẩm khách hỏi)", "can_cu": "vì sao chọn sản phẩm/size", "images": ["đường dẫn ảnh lấy đúng từ DANH MỤC, tối đa 4"], "upsell_in_draft": ["mã bán kèm có nhắc trong câu"], "warn": "điều người duyệt cần xem, hoặc rỗng", "tag_after": "thẻ Pancake nên gắn sau khi gửi, vd Quan tâm / Cho size / Đợi chốt, hoặc rỗng"}`;
+{"draft": "câu trả lời", "products": [{"ma": "mã hàng khách hỏi"}], "size": "size đề xuất hoặc rỗng", "chac": "chac|ngo|khong (mức chắc chắn về sản phẩm khách hỏi)", "can_cu": "vì sao chọn sản phẩm/size", "images": ["đường dẫn ảnh lấy đúng từ DANH MỤC, tối đa 4"], "upsell_in_draft": ["mã bán kèm có nhắc trong câu"], "warn": "điều người duyệt cần xem, hoặc rỗng", "tag_after": "thẻ Pancake nên gắn sau khi gửi, vd Quan tâm / Cho size / Đợi chốt, hoặc rỗng", "het_size": [{"ma": "mã", "mau": "màu hoặc rỗng", "size": "size"}]}
+"het_size": chỉ ghi khi khách hỏi/muốn một màu × size mà TỒN bằng 0 hoặc mã không có size đó; không có thì để [].`;
 
 export async function docCauHinh(): Promise<{ cauHinh: CauHinhSoan; luat: string; danhMuc: unknown[]; combo: unknown[]; ton: Record<string, unknown> }> {
   const { data } = await db().from("cham_khach_kv").select("khoa, du_lieu").in("khoa", ["soan_api", "luat_soan", "danh_muc", "combo", "ton"]);

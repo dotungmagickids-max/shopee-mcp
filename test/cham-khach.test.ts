@@ -403,3 +403,24 @@ describe("bàn chăm khách: đo thời gian soạn câu", async () => {
     assert.equal(t.nguon.find((n) => n.ten === "Phòng Trực chat")?.cau, 1);
   });
 });
+
+describe("bàn chăm khách: đếm khách hỏi size không có", async () => {
+  const ck = await import("../src/lib/cham-khach");
+  it("gộp qua các lần soạn, bỏ trùng", () => {
+    const g = ck.gopHetSize([{ ma: "qd26001", mau: "Đen", size: "130" }], [{ ma: "QD26001", mau: "đen", size: "130" }, { ma: "QD26001", size: "120" }, { ma: "", size: "1" }]);
+    assert.equal(g.length, 2);
+    assert.equal(g[0].ma, "QD26001");
+  });
+  it("đếm theo mã × size, mỗi hội thoại 1 khách", () => {
+    const d = ck.demHetSize([
+      { du_lieu: { het_size: [{ ma: "QD26001", mau: "Đen", size: "130" }, { ma: "QD26001", mau: "Xám", size: "130" }] } },
+      { du_lieu: { het_size: [{ ma: "QD26001", mau: "Đen", size: "130" }] } },
+      { du_lieu: {} },
+    ]);
+    assert.deepEqual(d[0], { ma: "QD26001", size: "130", khach: 2, mau: { "Đen": 2, "Xám": 1 } });
+  });
+  it("thẻ Pancake giữ het_size cũ khi AI ghi lần sau", () => {
+    const o = ck.gopTheAi({ nguon_tin: "pancake", het_size: [{ ma: "QD26001", size: "130" }] }, { draft: "x", het_size: [] });
+    assert.equal((o.het_size as unknown[]).length, 1);
+  });
+});
