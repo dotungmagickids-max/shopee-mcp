@@ -239,7 +239,7 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
         the: (t.cards as Record<string, unknown>[]).slice(0, toi_da).map((c) => ({
           id: c.id, rev: c.rev, kenh: c.channel, khach: c.customer, cho_duyet: !c.decided && !c.redrafting, dang_cho_soan_lai: c.redrafting, da_duyet: c.decided, da_gui: c.sent, de_nguoi_lam: c.skipped, nguoi_bam: c.by ?? null,
           // Để Trực chat soát thẻ máy chủ (Gemini) soạn sẵn trước khi người duyệt bấm (Ngọc Anh, Trực chat đề nghị 12/12).
-          may_soan: !!(c as any).soan_api, products: c.products ?? null, quang_cao: c.quang_cao ?? null, draft: c.draft ?? null, warn: c.warn || null,
+          may_soan: (c as any).nguon_soan === "may-api", products: c.products ?? null, quang_cao: c.quang_cao ?? null, draft: c.draft ?? null, warn: c.warn || null,
         })),
       };
     })
