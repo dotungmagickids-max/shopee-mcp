@@ -255,7 +255,7 @@ export function xuLyHoiThoai(
     customer_images: duoi.flatMap((t) => t.imgs).slice(0, 6),
     thread: ds.slice(-SO_TIN).map((t) => ({ who: t.who, text: t.text, imgs: t.imgs, luc: new Date(t.luc).toISOString(), ...(t.qc ? { qc: t.qc } : {}) })),
     // Quảng cáo khách bấm gần nhất (để người duyệt và AI biết khách đang hỏi mẫu nào).
-    quang_cao: qcCuoi && (qcCuoi.ten || qcCuoi.ma || qcCuoi.url) ? qcCuoi : (old.quang_cao ?? null),
+    quang_cao: qcCuoi && (qcCuoi.ten || qcCuoi.ma || qcCuoi.url) ? qcCuoi : dienQcCu(old.quang_cao, tenQc),
     cho_soan: choSoan,
   };
   if (typeof du_lieu.draft !== "string") du_lieu.draft = "";
@@ -307,7 +307,7 @@ export async function keoTin(now: number = Date.now(), hanMs = 20_000) {
             out.dinh_kem_la[k] = [...Object.keys(a ?? {}), ...Object.keys(a?.payload ?? {}).map((x) => `payload.${x}`)].slice(0, 40);
           }
         const id = idThe(p.id, h.id);
-        const v = xuLyHoiThoai(h, tin, p, cu.get(id) ?? null, tenQc);
+        const v = xuLyHoiThoai(h, tin, p, cu.get(id) ?? null, await boSungTenQc(tenQc, tin));
         const luc = new Date().toISOString();
         if (v.viec === "dong") {
           const r = await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: luc }).eq("id", id).in("trang_thai", ["cho", "soan_lai"]);
@@ -353,6 +353,18 @@ export function maCuaQuangCao(ten: string, maBanNhieu: string): string {
 }
 
 /** Tên quảng cáo và mã sản phẩm theo mã quảng cáo, từ bảng số quảng cáo Facebook (fb_ad_daily). Lỗi thì trả rỗng. */
+/**
+ * Bổ sung tên quảng cáo cho các mã quảng cáo nằm trong tin nhắn (thẻ quảng cáo) mà chưa có trong bảng tra.
+ * Hội thoại đến qua webhook thường không kèm ad_ids ở cấp hội thoại, nên trước đây máy không biết khách đến từ mã nào
+ * (Ngọc Anh báo 12/12: khách từ QC QD26036 bị soạn QD26001 + QD26002).
+ */
+async function boSungTenQc(tenQc: Map<string, TenQc>, tin: TinThe[], them: string[] = []): Promise<Map<string, TenQc>> {
+  const thieu = [...new Set([...tin.map((t) => t.qc?.ad_id ?? ""), ...them].filter((x) => x && !tenQc.has(x)))];
+  if (!thieu.length) return tenQc;
+  const moi = await docTenQc(thieu);
+  return new Map([...tenQc, ...moi]);
+}
+
 async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
   const out = new Map<string, TenQc>();
   const ids = [...new Set(adIds.filter(Boolean))].slice(0, 200);
@@ -366,6 +378,14 @@ async function docTenQc(adIds: string[]): Promise<Map<string, TenQc>> {
   }
   for (const v of out.values()) v.ma = maCuaQuangCao(v.ten, v.ma);
   return out;
+}
+
+/** Quảng cáo đã lưu trên thẻ mà còn thiếu tên/mã: điền theo bảng tra nếu có. Hàm thuần. */
+export function dienQcCu(qc: any, tenQc: Map<string, TenQc>): any {
+  if (!qc || typeof qc !== "object") return qc ?? null;
+  const n = qc.ad_id ? tenQc.get(String(qc.ad_id)) : undefined;
+  if (!n || (qc.ma && qc.ten)) return qc;
+  return { ...qc, ten: qc.ten || n.ten, ma: qc.ma || n.ma };
 }
 
 /** Thẻ đang chờ AI soạn câu (cho phiên CSKH): tin khách mới mà chưa có câu soạn cho tin đó. Cũ trước. */
@@ -412,7 +432,8 @@ export async function keoMotHoiThoai(pageId: string, hoiThoai: any): Promise<{ v
     const ten = String(tenTin ?? (cu?.du_lieu as any)?.customer ?? "").trim();
     if (ten) h.ten = ten.slice(0, 80);
   }
-  const v = xuLyHoiThoai(h, tin, p, cu, tenQc);
+  const qcCu = String(((cu?.du_lieu as any)?.quang_cao?.ad_id) ?? "");
+  const v = xuLyHoiThoai(h, tin, p, cu, await boSungTenQc(tenQc, tin, qcCu ? [qcCu] : []));
   const luc = new Date().toISOString();
   if (v.viec === "dong") {
     const r = await db().from("cham_khach_the").update({ trang_thai: "dong", cap_nhat: luc }).eq("id", id).in("trang_thai", ["cho", "soan_lai"]);
