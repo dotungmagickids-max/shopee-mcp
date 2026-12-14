@@ -717,6 +717,71 @@ describe("rules and actions", () => {
     assert.equal((await rules.evaluateIntraday(111)).proposals, 0);
   });
 
+  it("cầu chì tổng không bao giờ đặt ngân sách về 0 hay thấp hơn hiện tại: hết chỗ thì bỏ lệnh tăng", async () => {
+    process.env.AUTOPILOT_DRY_RUN = "false";
+    seedCampaign({ campaign_budget: 200000 });
+    seedCampaign({ campaign_id: 2, campaign_budget: 300000 });
+    const { loadSettings } = await import("../src/lib/autopilot/settings");
+    // Còn chỗ một phần: 540k − 300k = 240k > 200k hiện tại → tăng tới 240k.
+    Object.assign(tables.autopilot_settings[0], { daily_cap_normal: 540000, daily_cap_sale: 540000 });
+    assert.equal((await actions.guardBudget(await loadSettings(111), 1, 200000, 260000)).budget, 240000);
+    // Chỗ còn lại (250k − 300k < 0) ≤ hiện tại: bỏ lệnh, không trả 0 (0 = không giới hạn trên Shopee).
+    Object.assign(tables.autopilot_settings[0], { daily_cap_normal: 250000, daily_cap_sale: 250000 });
+    const s = await loadSettings(111);
+    const g = await actions.guardBudget(s, 1, 200000, 260000);
+    assert.equal(g.budget, null);
+    assert.match(g.note, /cầu chì/);
+    // Chỗ còn lại dương nhưng thấp hơn hiện tại (480k − 300k = 180k < 200k): cũng bỏ lệnh, không hạ.
+    Object.assign(tables.autopilot_settings[0], { daily_cap_normal: 480000, daily_cap_sale: 480000 });
+    assert.equal((await actions.guardBudget(await loadSettings(111), 1, 200000, 260000)).budget, null);
+    // Lệnh giảm không bị cầu chì ép xuống thêm.
+    assert.equal((await actions.guardBudget(s, 1, 200000, 150000)).budget, 150000);
+    // Thực thi qua đường duyệt: lệnh bị bỏ, không gọi Shopee, ngân sách giữ nguyên.
+    const res = await actions.adminChange({ shop_id: 111, campaign_id: 1, action: "change_budget", before: { budget: 200000 }, after: { budget: 260000 }, reason: "t", source: "rule:scale_up" });
+    assert.equal(res.status, "skipped");
+    assert.equal(editBodies.length, 0);
+    assert.equal(tables.ads_campaigns[0].campaign_budget, 200000);
+  });
+
+  it("trần chi thật/ngày: chi hôm nay × 1,08 chạm trần thì không tăng, báo 1 lần, không hạ", async () => {
+    process.env.AUTOPILOT_DRY_RUN = "false";
+    seedCampaign({ campaign_budget: 200000 });
+    const { loadSettings } = await import("../src/lib/autopilot/settings");
+    const today = time.vnDate();
+    // Chưa đặt trần (null) → tăng bình thường.
+    tables.ads_shop_hourly.push({ shop_id: 111, date: today, hour: 0, expense: 2_000_000 });
+    assert.equal((await loadSettings(111)).daily_spend_cap, null);
+    assert.equal((await actions.guardBudget(await loadSettings(111), 1, 200000, 260000)).budget, 260000);
+    // Đặt trần 4tr: chi API 3,6tr → chi thật 3,888tr < 4tr → vẫn tăng.
+    tables.autopilot_settings[0].daily_spend_cap = 4_000_000;
+    tables.ads_shop_hourly.push({ shop_id: 111, date: today, hour: 1, expense: 1_600_000 });
+    tables.ads_shop_hourly.push({ shop_id: 111, date: time.addDays(today, -1), hour: 5, expense: 9_000_000 }); // hôm qua: không tính
+    const s1 = await loadSettings(111);
+    assert.equal(await actions.realSpendToday(s1), 3_888_000);
+    assert.equal((await actions.guardBudget(s1, 1, 200000, 260000)).budget, 260000);
+    // Chi API 3,8tr → chi thật 4,104tr ≥ 4tr → không tăng.
+    tables.ads_shop_hourly.push({ shop_id: 111, date: today, hour: 2, expense: 200_000 });
+    const s2 = await loadSettings(111);
+    const g = await actions.guardBudget(s2, 1, 200000, 260000);
+    assert.equal(g.budget, null);
+    assert.match(g.note, /Đã chạm trần chi ngày 4tr/);
+    // Lệnh giảm (siết, khóa giờ yếu) vẫn chạy: trần không chặn, không tự hạ thêm.
+    assert.equal((await actions.guardBudget(s2, 1, 200000, 150000)).budget, 150000);
+    // Thực thi: bỏ lệnh tăng, ghi lý do, không gọi Shopee, ngân sách giữ nguyên.
+    const res = await actions.adminChange({ shop_id: 111, campaign_id: 1, action: "change_budget", before: { budget: 200000 }, after: { budget: 260000 }, reason: "t", source: "rule:scale_up" });
+    assert.equal(res.status, "skipped");
+    assert.match(res.error ?? "", /trần chi ngày/);
+    assert.equal(editBodies.length, 0);
+    assert.equal(tables.ads_campaigns[0].campaign_budget, 200000);
+    // Lên chiến dịch mới cũng là chi thêm: bỏ qua.
+    const launch = await actions.adminChange({ shop_id: 111, campaign_id: null, action: "launch", before: {}, after: { item_id: 999, budget: 100000 }, reason: "t", source: "admin" });
+    assert.equal(launch.status, "skipped");
+    assert.equal(createBodies.length, 0);
+    // Cảnh báo chỉ gửi 1 lần trong ngày dù chạm nhiều lần.
+    const alerts = telegramCalls.filter((t) => String(t.body.text ?? "").includes("Chạm trần chi ngày"));
+    assert.equal(alerts.length, 1);
+  });
+
   it("throttles the budget (instead of pausing) only on a full window of poor hours", async (t) => {
     const hour = time.vnHour();
     if (hour < 3) return t.skip("cần ≥ 3 giờ trọn trong ngày");
@@ -790,7 +855,7 @@ describe("luật giờ yếu (anh chốt 11/12/2026)", () => {
 
   const S = (over: Row = {}) => ({
     shop_id: 111, shop_name: null, mode: "suggest" as const, emergency_stop: false, halt_reason: null,
-    daily_cap_normal: null, daily_cap_sale: null, campaign_cap: null, max_increase_pct: 30, max_edits_per_day: 6,
+    daily_cap_normal: null, daily_cap_sale: null, campaign_cap: null, daily_spend_cap: null, max_increase_pct: 30, max_edits_per_day: 6,
     start_budget: 100000, reset_unlimited: false, sale_dates: [], mini_sale_days: [1, 15, 20, 25], pre_sale_days: 2,
     good_hours: [], holiday_dates: [], params: { ...settingsMod.DEFAULT_RULE_PARAMS }, ...over,
   });

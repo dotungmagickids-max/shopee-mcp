@@ -155,6 +155,8 @@ export interface ShopSettings {
   daily_cap_normal: number | null;
   daily_cap_sale: number | null;
   campaign_cap: number | null;
+  /** Trần chi THẬT/ngày (đ, đã × (1 + ad_fee_pct%)). Chạm thì không tăng ngân sách nữa. null = tắt. */
+  daily_spend_cap: number | null;
   max_increase_pct: number;
   max_edits_per_day: number;
   start_budget: number;
@@ -208,6 +210,8 @@ export async function loadSettings(shopId: number): Promise<ShopSettings> {
     daily_cap_normal: numOrNull(r.daily_cap_normal),
     daily_cap_sale: numOrNull(r.daily_cap_sale),
     campaign_cap: numOrNull(r.campaign_cap),
+    // Cột thêm ở migration 0057; chưa chạy migration thì không có cột → tắt.
+    daily_spend_cap: Number(r.daily_spend_cap) > 0 ? Number(r.daily_spend_cap) : null,
     max_increase_pct: Math.min(30, Number(r.max_increase_pct ?? 30)),
     max_edits_per_day: Number(r.max_edits_per_day ?? 6),
     start_budget: Number(r.start_budget ?? 100_000),

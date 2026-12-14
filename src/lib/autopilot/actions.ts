@@ -316,6 +316,33 @@ async function refreshMessage(id: number) {
   await editTelegram(row.telegram_message_id, text);
 }
 
+/**
+ * Chi THẬT hôm nay của shop (giờ VN): tổng expense theo giờ (ads_shop_hourly, bảng job collect ghi mỗi 2 giờ)
+ * × (1 + ad_fee_pct%) — phí nạp ví QC Shopee 8%.
+ */
+export async function realSpendToday(s: ShopSettings, date = vnDate()): Promise<number> {
+  const { data } = await db().from("ads_shop_hourly").select("expense").eq("shop_id", s.shop_id).eq("date", date);
+  const api = (data ?? []).reduce((sum, h) => sum + Number(h.expense ?? 0), 0);
+  return Math.round(api * (1 + Number(s.params.ad_fee_pct ?? 8) / 100));
+}
+
+/**
+ * Trần chi thật/ngày (daily_spend_cap): đã chạm thì trả lý do chặn tăng, chưa chạm (hoặc tắt) thì null.
+ * Chạm trần là báo Telegram 1 lần/ngày. Không bao giờ tự hạ chiến dịch vì trần này.
+ */
+export async function spendCapBlock(s: ShopSettings): Promise<string | null> {
+  const cap = s.daily_spend_cap;
+  if (!cap) return null;
+  const spent = await realSpendToday(s);
+  if (spent < cap) return null;
+  await sendAlertOnce(
+    `spendcap:${s.shop_id}:${vnDate()}`,
+    `🧯 <b>Chạm trần chi ngày</b> — ${esc(shopName(s.shop_id))}\nChi thật hôm nay ${vnd(spent)} (đã × phí nạp) ≥ trần ${vnd(cap)}. Tool dừng tăng ngân sách tới hết ngày, không hạ gì.\nMuốn chi thêm, anh nâng "Trần chi thật/ngày" trong Cài đặt.`,
+    24 * 60
+  );
+  return `Đã chạm trần chi ngày ${vnd(cap)} (chi thật hôm nay ${vnd(spent)})`;
+}
+
 /** Áp trần cứng cho ngân sách mới. Trả về ngân sách được phép hoặc lý do bỏ qua. */
 export async function guardBudget(
   s: ShopSettings,
@@ -324,6 +351,12 @@ export async function guardBudget(
   wanted: number,
   fast = false
 ): Promise<{ budget: number | null; note: string }> {
+  // Lệnh tăng (chiến dịch đang có ngân sách, muốn cao hơn): xét trần chi thật/ngày trước tiên.
+  const increasing = current > 0 && wanted > current;
+  if (increasing) {
+    const blocked = await spendCapBlock(s);
+    if (blocked) return { budget: null, note: blocked };
+  }
   let budget = Math.round(wanted / 1000) * 1000;
   const notes: string[] = [];
   const maxInc = increaseLimit(s, vnDate(), fast);
@@ -336,7 +369,8 @@ export async function guardBudget(
     notes.push(`trần chiến dịch ${vnd(s.campaign_cap)}`);
   }
   const cap = dailyCap(s);
-  if (cap) {
+  // Cầu chì chỉ chặn lệnh TĂNG: lệnh giảm làm tổng nhỏ đi, không bao giờ bị cầu chì ép xuống thêm.
+  if (cap && current > 0 && budget > current) {
     const { data } = await db()
       .from("ads_campaigns")
       .select("campaign_id, campaign_budget")
@@ -346,14 +380,19 @@ export async function guardBudget(
       .filter((c) => Number(c.campaign_id) !== campaignId)
       .reduce((sum, c) => sum + Number(c.campaign_budget ?? 0), 0);
     if (others + budget > cap) {
-      budget = Math.max(0, Math.floor((cap - others) / 1000) * 1000);
-      notes.push(`cầu chì tổng/ngày ${vnd(cap)}`);
+      const room = Math.floor((cap - others) / 1000) * 1000;
       // Cầu chì chỉ để chặn lỗi: chạm là báo anh ngay, không tự giảm gì.
       await sendAlertOnce(
         `fuse:${s.shop_id}:${vnDate()}`,
         `🔌 <b>Chạm cầu chì ngân sách</b> — ${esc(shopName(s.shop_id))}\nTổng ngân sách các chiến dịch sắp vượt ${vnd(cap)} (${SALE_TIER_VI[saleTier(s)]}). Tool dừng tăng thêm, không giảm gì.\nNếu vẫn đang lãi, anh nâng mức cầu chì trong Cài đặt.`,
         180
       );
+      // Không còn chỗ để tăng: bỏ lệnh, giữ nguyên ngân sách (trước đây có thể đặt về 0 = không giới hạn, hoặc thấp hơn hiện tại).
+      if (room <= current) {
+        return { budget: null, note: `Không tăng được: ${[...notes, `cầu chì tổng/ngày ${vnd(cap)}`].join(", ")}` };
+      }
+      budget = room;
+      notes.push(`cầu chì tổng/ngày ${vnd(cap)}`);
     }
   }
   // 0 nghĩa là "không giới hạn" trên Shopee: không bao giờ để trần ép về 0.
@@ -581,6 +620,9 @@ async function executeLaunch(row: ActionRow, s: ShopSettings): Promise<{ status:
     .in("campaign_status", ["ongoing", "paused", "scheduled"])
     .contains("item_ids", [itemId]);
   if (existing?.length) return { status: await finish(row, "skipped", `Sản phẩm đã có chiến dịch #${existing[0].campaign_id}`) };
+  // Lên chiến dịch mới cũng là chi thêm: đã chạm trần chi thật/ngày thì không tạo.
+  const capped = await spendCapBlock(s);
+  if (capped) return { status: await finish(row, "skipped", capped) };
   if (isDryRun("launch") && !s.params.launch_live) return { status: await finish(row, "dry_run", null) };
 
   let newId: number | null = null;

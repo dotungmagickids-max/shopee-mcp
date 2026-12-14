@@ -171,6 +171,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <input name="daily_cap_normal" inputMode="numeric" defaultValue={st.daily_cap_normal ?? ""} placeholder="vd 30000000" />
                 <label>Cầu chì tổng ngân sách/ngày — ngày sale lớn + ngày trước sale (đ)</label>
                 <input name="daily_cap_sale" inputMode="numeric" defaultValue={st.daily_cap_sale ?? ""} placeholder="vd 80000000" />
+                <label>Trần chi THẬT/ngày (đ, đã × 1,08 phí nạp; trống = tắt)</label>
+                <input name="daily_spend_cap" inputMode="numeric" defaultValue={st.daily_spend_cap ?? ""} placeholder="vd 4000000" />
+                <p className="muted">Chi thật hôm nay chạm mức này thì tool thôi tăng ngân sách tới hết ngày (báo Telegram 1 lần), không tự hạ chiến dịch nào.</p>
                 <label>Ngày sale lớn thêm (YYYY-MM-DD, cách nhau dấu phẩy; ngày đôi 1/1…12/12 tự tính)</label>
                 <input name="sale_dates" defaultValue={st.sale_dates.join(", ")} placeholder="2026-11-27, 2026-12-25" />
                 <label>Số ngày trước ngày sale lớn cũng chạy chế độ cao điểm</label>

@@ -104,6 +104,14 @@ export async function POST(request: Request) {
       updated_at: now,
     };
     await db().from("autopilot_settings").update(after).eq("shop_id", shopId);
+    // Trần chi thật/ngày (cột của migration 0057): ghi riêng để chưa chạy migration thì các ô khác vẫn lưu được.
+    if (form.has("daily_spend_cap")) {
+      const spendCap = numOrNull("daily_spend_cap");
+      await db()
+        .from("autopilot_settings")
+        .update({ daily_spend_cap: spendCap != null && spendCap > 0 ? spendCap : null })
+        .eq("shop_id", shopId);
+    }
     await log("settings", shopId, before, after);
     await sendTelegram(`⚙️ Cài đặt autopilot của ${esc(shopName(shopId))} vừa được sửa trên dashboard.`);
   } else {
