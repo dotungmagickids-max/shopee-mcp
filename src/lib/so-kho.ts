@@ -690,3 +690,48 @@ export async function docSoNgay(ngay: string): Promise<{ ngay: string; rows: any
   );
   return { ngay, rows: rows.filter((r) => !String(r.sku).startsWith("TEST")) };
 }
+
+/* ---------- Cân sổ kho từng phân loại (anh Tùng duyệt 15/12/2026 09:35 "Cho làm": Thu Hà tự ghi cân sổ kho) ----------
+ * Khác chốt kiểm cả mẫu (chotKiem: phân loại chưa đếm tính 0), ở đây chỉ đụng đúng các phân loại được đưa vào.
+ * Mỗi phân loại: số mới thành mốc (so_moc, moc_luc = bây giờ, moc_nguon "kiem_dem") và một dòng sổ kiem_ke ghi phần chênh để tra lại.
+ * Dòng sổ có luc = mốc nên không bị cộng hai lần (tinhTon bỏ dòng luc <= mốc). xem = true: chỉ tính chênh, không ghi.
+ */
+export async function canSoKho(
+  rows: Array<{ sku: string; so_moi: number }>,
+  opt: { duyet: string; nguoi: string; ly_do: string; xem: boolean },
+): Promise<{ luc: string; daGhi: boolean; dong: Array<{ sku: string; truoc: number | null; so_moi: number; chenh: number }> }> {
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    const sku = normSku(String(r?.sku ?? ""));
+    const so = Math.round(Number(r?.so_moi));
+    if (!MA.test(sku)) throw new Error(`sku không hợp lệ: ${String(r?.sku ?? "").slice(0, 40)}`);
+    if (!Number.isFinite(so) || so < 0 || so > 99999) throw new Error(`so_moi không hợp lệ ở ${sku}`);
+    map.set(sku, so);
+  }
+  if (!map.size) throw new Error("chưa có phân loại nào");
+  const skus = [...map.keys()];
+  const [mas, dongs] = await Promise.all([
+    allRows<any>(() => db().from("kho_ma").select("sku, so_moc, moc_luc").in("sku", skus)),
+    allRows<any>(() => db().from("kho_so").select("sku, luc, so_luong, loai").in("sku", skus).order("luc").order("id")),
+  ]);
+  const mocBy = new Map<string, Moc>(mas.map((x) => [x.sku, { so_moc: x.so_moc, moc_luc: x.moc_luc }]));
+  const la = skus.filter((s) => !mocBy.has(s) && !dongs.some((d) => d.sku === s));
+  if (la.length) throw new Error(`sổ kho chưa có phân loại: ${la.join(", ")} (kiểm lại mã bằng mk_kho_ton)`);
+  const dong = skus.map((sku) => {
+    const truoc = tinhTon(mocBy.get(sku), dongs.filter((d) => d.sku === sku)).ton;
+    const so_moi = map.get(sku)!;
+    return { sku, truoc, so_moi, chenh: so_moi - (truoc ?? 0) };
+  });
+  const luc = new Date().toISOString();
+  if (opt.xem) return { luc, daGhi: false, dong };
+  const duyet = opt.duyet.trim().slice(0, 80);
+  if (!duyet) throw new Error("cần ghi người duyệt (anh Tùng, kèm mốc duyệt)");
+  const ai = (opt.nguoi.trim() || "may-ai").slice(0, 60);
+  const t = Date.parse(luc);
+  const so: SoDong[] = dong
+    .filter((x) => x.chenh)
+    .map((x) => ({ id: `can:${x.sku}:${t}`, luc, sku: x.sku, so_luong: x.chenh, loai: "kiem_ke", nguon: "kiem_dem", chung_tu: `can-kho:${duyet}`.slice(0, 80), video: null, may: null, nguoi: ai, ghi_chu: `cân sổ kho: sổ trước ${x.truoc ?? "chưa xác định"}, số mới ${x.so_moi}. ${opt.ly_do}`.slice(0, 300) }));
+  if (so.length) fail("kho_so", (await db().from("kho_so").upsert(so, { onConflict: "id", ignoreDuplicates: true })).error);
+  fail("kho_ma", (await db().from("kho_ma").upsert(dong.map((x) => ({ sku: x.sku, so_moc: x.so_moi, moc_luc: luc, moc_nguon: "kiem_dem", cap_nhat: luc })), { onConflict: "sku" })).error);
+  return { luc, daGhi: true, dong };
+}
