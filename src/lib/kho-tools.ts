@@ -7,6 +7,7 @@ import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTa
 import { doiSoatGop, tomTatDoiSoat } from "./doi-soat-don";
 import { danhDauLenPancake, hoanChuaLenPancake } from "./hoan-pancake";
 import { lenhNhap } from "./kho-lenh-nhap";
+import { canSoKho } from "./so-kho";
 import { cached, cleanCodes, cleanDoi, dayGet, dayWrite, doiGhi, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
 /**
@@ -245,6 +246,34 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
         if (!hop.length) throw new Error(`Không có id nào đang chờ đánh dấu (id lạ hoặc đã đánh dấu: ${la.slice(0, 10).join(", ")})`);
         const r = await danhDauLenPancake(hop, phieu, "may-ai");
         return { da_danh_dau: r.saved, phieu, ...(la.length ? { bo_qua_id_la_hoac_da_danh_dau: la } : {}) };
+      })
+    );
+
+    // Cân sổ kho từng phân loại (anh Tùng duyệt 15/12/2026 09:35 "Cho làm"): trang kho không có bước chốt, Thu Hà tự ghi qua đây.
+    server.registerTool(
+      "mk_kho_can_so",
+      {
+        title: "Magickids: cân sổ kho phần mềm theo số đếm (từng phân loại)",
+        description:
+          "Đặt tồn sổ kho phần mềm đóng hàng của từng phân loại (sku đầy đủ, vd BD24066-…, tra bằng mk_kho_ton) về số mới. " +
+          "Chỉ đụng các phân loại được đưa vào (không như chốt kiểm cả mẫu). `so_moi` = số hàng thật đang có, TÍNH CẢ hàng đã nhặt cho đơn chưa đóng " +
+          "(đơn đóng sau sẽ tự trừ sổ). Chạy `xem: true` trước để đọc chênh; ghi thật cần `duyet` (người duyệt + mốc, vd \"anh Tùng popup 09:29 15/12\") " +
+          "theo luật: cân kho chị Hiền hoặc anh duyệt. Ghi mốc mới + một dòng sổ kiem_ke ghi phần chênh. Chỉ ghi sổ phần mềm kho, không ghi Pancake.",
+        inputSchema: {
+          dong: z
+            .array(z.object({ sku: z.string().trim().min(4).max(60), so_moi: z.coerce.number().int().min(0).max(99999) }))
+            .min(1)
+            .max(100)
+            .describe("Các phân loại và số mới"),
+          xem: z.boolean().optional().describe("true = chỉ xem chênh, không ghi"),
+          duyet: z.string().trim().max(80).optional().describe("Người duyệt và mốc duyệt (bắt buộc khi ghi)"),
+          ly_do: z.string().trim().max(150).optional().describe("Lý do ngắn, vd: chị Nhung đếm 15/12"),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      },
+      safe(async ({ dong, xem, duyet, ly_do }: { dong: Array<{ sku: string; so_moi: number }>; xem?: boolean; duyet?: string; ly_do?: string }) => {
+        const r = await canSoKho(dong, { duyet: duyet ?? "", nguoi: "Thu Hà (may-ai)", ly_do: ly_do ?? "", xem: !!xem || !duyet });
+        return { luc: vnTime(Date.parse(r.luc)), da_ghi: r.daGhi, tong_chenh: r.dong.reduce((a, x) => a + x.chenh, 0), dong: r.dong };
       })
     );
 
