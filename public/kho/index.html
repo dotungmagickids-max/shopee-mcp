@@ -4315,6 +4315,27 @@ function renderTien(){
   line('Lấy hàng lệch (kho lấy mã khác đơn)',LECH.err?'?':lech,lech>0||!!LECH.err);
   line('Đơn đóng thiếu hàng',thieu,thieu>0);
   line('Đơn có quét sai mã',sai,sai>0);
+  /* anh Tùng 17/12/2026: kèm luôn mã đơn đóng sai, lệch, thiếu để kho kiểm lại gói hàng */
+  const vde=vday.filter(v=>/^Thiếu|sai/.test(v.check||'')),lde=LECH.entries.filter(e=>dayStr(new Date(e.at))===day);
+  if(vde.length||lde.length){
+    const box=mk('div','tvde');box.append(mk('div','tgrp','Mã đơn có vấn đề ('+(vde.length+lde.length)+')'));
+    const rows=[...vde.map(v=>({at:v.startedAt,v})),...lde.map(e=>({at:e.at,e}))].sort((a,b)=>a.at-b.at);
+    for(const x of rows){
+      const c=mk('div','tcard');
+      if(x.v){
+        const v=x.v,don=v.orderId||v.code;
+        c.append(mk('div','c',don+(v.orderId&&v.code&&norm(v.code)!==norm(v.orderId)?' · '+v.code:'')));
+        c.append(mk('div','m',vnTime(v.startedAt).slice(11,16)+(v.source?' · '+v.source:'')+' · '+v.check));
+        if(v.dir){const b=mk('button','noprint','Xem video');b.style.cssText='padding:2px 10px;font-size:13px;margin-top:4px';b.onclick=()=>play(v);c.append(b);}
+      }else{
+        const e=x.e;
+        c.append(mk('div','c',e.don||'–'));
+        c.append(mk('div','m',vnTime(e.at).slice(11,16)+' · Lấy hàng lệch: lấy '+(e.sku||'?')+' thay '+(e.thay||'?')+(e.lyDo?' · '+e.lyDo:'')));
+      }
+      box.append(c);
+    }
+    el.append(box);
+  }
   /* 4. hàng hoàn trong ngày (anh Tùng 30/11/2026): kiện về, tình trạng, nhập kho, còn chờ nhập */
   tienHoanTai();
   el.append(mk('h3','tsec','Hàng hoàn trong ngày'));
