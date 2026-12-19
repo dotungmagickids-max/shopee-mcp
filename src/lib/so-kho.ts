@@ -698,7 +698,7 @@ export async function docSoNgay(ngay: string): Promise<{ ngay: string; rows: any
  */
 export async function canSoKho(
   rows: Array<{ sku: string; so_moi: number }>,
-  opt: { duyet: string; nguoi: string; ly_do: string; xem: boolean },
+  opt: { duyet: string; nguoi: string; ly_do: string; xem: boolean; validSku?: (sku: string) => boolean },
 ): Promise<{ luc: string; daGhi: boolean; dong: Array<{ sku: string; truoc: number | null; so_moi: number; chenh: number }> }> {
   const map = new Map<string, number>();
   for (const r of rows) {
@@ -715,7 +715,8 @@ export async function canSoKho(
     allRows<any>(() => db().from("kho_so").select("sku, luc, so_luong, loai").in("sku", skus).order("luc").order("id")),
   ]);
   const mocBy = new Map<string, Moc>(mas.map((x) => [x.sku, { so_moc: x.so_moc, moc_luc: x.moc_luc }]));
-  const la = skus.filter((s) => !mocBy.has(s) && !dongs.some((d) => d.sku === s));
+  // Mã mới chưa từng có dòng sổ (vd QD25011XANH130, 19/12) vẫn cân được nếu có trong danh mục Pancake.
+  const la = skus.filter((s) => !mocBy.has(s) && !dongs.some((d) => d.sku === s) && !opt.validSku?.(s));
   if (la.length) throw new Error(`sổ kho chưa có phân loại: ${la.join(", ")} (kiểm lại mã bằng mk_kho_ton)`);
   const dong = skus.map((sku) => {
     const truoc = tinhTon(mocBy.get(sku), dongs.filter((d) => d.sku === sku)).ton;

@@ -8,6 +8,7 @@ import { doiSoatGop, tomTatDoiSoat } from "./doi-soat-don";
 import { danhDauLenPancake, hoanChuaLenPancake } from "./hoan-pancake";
 import { lenhNhap } from "./kho-lenh-nhap";
 import { canSoKho } from "./so-kho";
+import { maHopLe } from "./so-kho-nhap";
 import { cached, cleanCodes, cleanDoi, dayGet, dayWrite, doiGhi, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
 /**
@@ -272,7 +273,7 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       safe(async ({ dong, xem, duyet, ly_do }: { dong: Array<{ sku: string; so_moi: number }>; xem?: boolean; duyet?: string; ly_do?: string }) => {
-        const r = await canSoKho(dong, { duyet: duyet ?? "", nguoi: "Thu Hà (may-ai)", ly_do: ly_do ?? "", xem: !!xem || !duyet });
+        const r = await canSoKho(dong, { duyet: duyet ?? "", nguoi: "Thu Hà (may-ai)", ly_do: ly_do ?? "", xem: !!xem || !duyet, validSku: await maHopLe() });
         return { luc: vnTime(Date.parse(r.luc)), da_ghi: r.daGhi, tong_chenh: r.dong.reduce((a, x) => a + x.chenh, 0), dong: r.dong };
       })
     );
