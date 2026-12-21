@@ -4164,7 +4164,11 @@ function renderSoat(){
   const mine=new Set(S.videos.map(v=>v.fileName));
   const dh=S.videos.concat(S.remote?[]:SOAT.cloud.filter(v=>!mine.has(v.fileName))).filter(v=>v.mode==='DH').sort((a,b)=>a.startedAt-b.startedAt);
   const all=new Map(),today=new Map();
-  for(const v of dh){const same=dayStr(new Date(v.startedAt))===day;for(const k of videoKeys(v)){all.set(k,v);if(same)today.set(k,v);}}
+  /* video sau thay video trước, trừ video sau không quét được sản phẩm nào ("Thiếu 0/n") mà video trước đã quét:
+     21/12/2026 máy kho mở 2 tab, tab thứ hai tự quay lại cùng đơn và ghi "Thiếu 0/n" làm Soát đơn báo sai */
+  const got=v=>{const m=/(\d+)\/\d+/.exec(v.check||'');return m?+m[1]:-1;};
+  const put=(map,k,v)=>{const o=map.get(k);if(!o||got(v)!==0||got(o)<=0)map.set(k,v);};
+  for(const v of dh){const same=dayStr(new Date(v.startedAt))===day;for(const k of videoKeys(v)){put(all,k,v);if(same)put(today,k,v);}}
   const rows=[];let done=0,miss=0,other=0;
   for(const c of data.codes){
     const v=today.get(c)||all.get(c)||null;
@@ -4855,6 +4859,11 @@ async function startShift(){
     const dirOk=await Promise.race([checkDir(true),new Promise(r=>{dirT=setTimeout(()=>r('treo'),30000);})]);clearTimeout(dirT);
     if(dirOk==='treo'){$('btnPickDir').hidden=false;msg.textContent='Chưa mở được thư mục video "'+(S.dir.name||'')+'" sau 30 giây. Nếu Chrome đang hỏi quyền thì bấm "Cho phép". Nếu không thấy hỏi: mở Google Drive trên máy (biểu tượng góc phải dưới), chờ Drive chạy xong, tắt hẳn Chrome rồi mở lại trang. Cần làm ngay thì bấm "Chọn thư mục khác" và chọn một thư mục trên ổ máy (ví dụ D:\\Video tam), sau này chép video sang Drive.';return;}
     if(!dirOk){$('btnPickDir').hidden=false;msg.textContent='Chưa ghi được vào thư mục "'+(S.dir.name||'')+'". Bấm lại và chọn "Cho phép", hoặc kiểm tra Google Drive đã chạy chưa.';return;}
+    /* chỉ một tab được mở ca trên một máy: 21/12/2026 hai tab cùng quay, mỗi đơn ra 2 video (một bản "Thiếu 0/n") */
+    if(!S.caLock&&!TEST&&navigator.locks){
+      S.caLock=await new Promise(res=>navigator.locks.request('kho-ca',{ifAvailable:true},l=>{res(!!l);return l?new Promise(()=>{}):undefined;}));
+      if(!S.caLock){msg.textContent='Trang kho đang mở ca ở một tab hoặc cửa sổ Chrome khác trên máy này. Dùng tab đó, hoặc đóng tab đó rồi bấm lại.';beep('err');return;}
+    }
     msg.textContent='Đang mở camera…';
     ensureWorker();
     try{await startCamera();}catch(e){msg.textContent=camErr(e);return;}
