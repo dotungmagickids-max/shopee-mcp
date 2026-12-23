@@ -110,7 +110,7 @@ export async function GET(request: Request) {
     if (q.has("anh")) {
       const id = idTu(q.get("anh"));
       if (id == null) return json({ error: "id không hợp lệ" }, 400);
-      if (vai === "xem" && !XEM_DUOC.includes((await docHoSo(id))?.trang_thai ?? "")) return json({ error: "Không có ảnh" }, 404);
+      if (vai === "xem" && ((h) => !h || !!h.xoa_luc || !XEM_DUOC.includes(h.trang_thai))(await docHoSo(id))) return json({ error: "Không có ảnh" }, 404);
       const { data, error } = await db().from("mau_anh").select("kieu, du_lieu").eq("ho_so_id", id).maybeSingle();
       if (error) throw error;
       if (!data) return json({ error: "Không có ảnh" }, 404);
@@ -222,6 +222,35 @@ export async function POST(request: Request) {
       const { error } = await db().from("mau_ma_anh").upsert({ ma: lenh.ma, kieu: lenh.kieu, du_lieu: lenh.duLieu, nguoi: lenh.nguoi, cap_nhat_luc: luc });
       if (error) throw error;
       return json({ ok: true, anh: luc });
+    }
+
+    if (lenh.viec === "xoa" || lenh.viec === "khoi_phuc") {
+      // Xóa mềm: chỉ đặt dấu xóa, không xóa dòng, ảnh hay nhật ký. Khôi phục bỏ dấu, mẫu về đúng trạng thái cũ.
+      const xoa = lenh.viec === "xoa";
+      const rows = await allRows<HoSoRow>(() => db().from("mau_ho_so").select("*").in("id", lenh.ids).order("id"));
+      if (rows.length && rows[0].xoa_luc === undefined) return json({ error: CHUA_BAT_DUYET, chuaBat: true }, 501);
+      const theoId = new Map(rows.map((r) => [r.id, r]));
+      const loi: { id: number; ma: string; error: string }[] = [];
+      let xong = 0;
+      for (const id of lenh.ids) {
+        const cu = theoId.get(id);
+        if (!cu) {
+          loi.push({ id, ma: "", error: "Không có hồ sơ mẫu này" });
+          continue;
+        }
+        if (xoa === !!cu.xoa_luc) {
+          loi.push({ id, ma: cu.ma, error: xoa ? "Mẫu đã xóa rồi" : "Mẫu chưa bị xóa" });
+          continue;
+        }
+        const { error } = await db()
+          .from("mau_ho_so")
+          .update(xoa ? { xoa_luc: luc, xoa_nguoi: lenh.nguoi, xoa_ly_do: lenh.lyDo, cap_nhat_luc: luc } : { xoa_luc: null, xoa_nguoi: "", xoa_ly_do: "", cap_nhat_luc: luc })
+          .eq("id", id);
+        if (error) throw error;
+        await ghiNhatKy(id, lenh.nguoi, vai, lenh.viec, "", "", lenh.lyDo);
+        xong++;
+      }
+      return json({ ok: xong > 0, xong, loi, ...(xong ? {} : { error: loi[0]?.error ?? "Chưa làm được mẫu nào" }) }, xong > 0 || !loi.length ? 200 : 400);
     }
 
     if (lenh.viec === "trang_thai_nhieu") {

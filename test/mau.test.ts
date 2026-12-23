@@ -250,6 +250,28 @@ describe("duyệt thiết kế (luồng Danh sách → Duyệt khả thi → Thi
   });
 });
 
+describe("xóa mẫu (xóa mềm)", () => {
+  it("chỉ quản lý xóa, khôi phục được; xóa bắt buộc lý do", () => {
+    for (const vai of ["lam", "xem"] as const) {
+      const r = docLenhMau({ action: "xoa", ids: [1], ly_do: "Nhập trùng", nguoi: "Người A" }, vai);
+      assert.equal(!r.ok && r.status, 403);
+      assert.equal(!docLenhMau({ action: "khoi_phuc", ids: [1], nguoi: "Người A" }, vai).ok && 403, 403);
+    }
+    assert.match((docLenhMau({ action: "xoa", ids: [1], nguoi: "Quản lý" }, "quan_ly") as { error: string }).error, /lý do/);
+    const r = docLenhMau({ action: "xoa", ids: [2, 2, 5], ly_do: "Nhập trùng mã", nguoi: "Quản lý" }, "quan_ly");
+    assert.deepEqual(r.ok && r.viec === "xoa" && r.ids, [2, 5]);
+    assert.equal(docLenhMau({ action: "khoi_phuc", ids: [2], nguoi: "Quản lý" }, "quan_ly").ok, true);
+  });
+
+  it("mẫu đã xóa: ẩn với người làm, người xem; quản lý vẫn nhận; không đổi trạng thái được", () => {
+    const rows = [hs({ id: 1 }), hs({ id: 2, xoa_luc: "2026-12-23T08:00:00Z" }), hs({ id: 3, trang_thai: "co_media", xoa_luc: "2026-12-23T08:00:00Z" })];
+    assert.deepEqual(hoSoTheoVai(rows, new Map(), "lam").map((r) => r.id), [1]);
+    assert.deepEqual(hoSoTheoVai(rows, new Map(), "xem").map((r) => r.id), []);
+    assert.deepEqual(hoSoTheoVai(rows, new Map(), "quan_ly").map((r) => r.id), [1, 2, 3]);
+    assert.match(loiChuyen(rows[1], "cho_duyet", "", false)!, /khôi phục/);
+  });
+});
+
 describe("/api/mau", () => {
   it("chưa đặt mã 503, sai mã 401, không lưu đệm", async () => {
     const { GET, POST } = await import("../src/app/api/mau/route");
@@ -277,6 +299,7 @@ describe("/api/mau", () => {
       assert.equal((await gui("ma-lam", JSON.stringify({ action: "trang_thai", id: 1, den: "chon_lam", nguoi: "Người A" }))).status, 403);
       assert.equal((await gui("ma-lam", JSON.stringify({ action: "trang_thai", ids: [1, 2], den: "chon_lam", nguoi: "Người A" }))).status, 403);
       assert.equal((await gui("ma-xem", JSON.stringify({ action: "trang_thai", id: 1, den: "cho_duyet", nguoi: "Người A" }))).status, 403);
+      assert.equal((await gui("ma-lam", JSON.stringify({ action: "xoa", ids: [1], ly_do: "Nhập trùng", nguoi: "Người A" }))).status, 403);
       const r = await gui("ma-lam", JSON.stringify({ action: "tao", ma: "MAU27001", nguoi: "Người A", nguon_link: "javascript:alert(1)" }));
       assert.equal(r.status, 400);
       assert.match((await r.json()).error, /Link nguồn/);

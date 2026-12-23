@@ -13,3 +13,9 @@ alter table mau_ho_so add column if not exists tk_nguoi text not null default ''
 alter table mau_ho_so add column if not exists tk_han date;
 alter table mau_ho_so drop constraint if exists mau_ho_so_tk_khau_check;
 alter table mau_ho_so add constraint mau_ho_so_tk_khau_check check (tk_khau in ('', 'ban_ve', 'may_mau', 'mau_ve', 'anh_video'));
+
+-- 3) Xóa mẫu (anh giao 23/12/2026 "cho anh cả phần xóa mẫu nữa"): xóa mềm. Mẫu đã xóa ẩn khỏi mọi danh sách,
+--    công cụ AI và vai người làm / người xem; quản lý xem lại và khôi phục được. Ảnh, nhật ký giữ nguyên.
+alter table mau_ho_so add column if not exists xoa_luc timestamptz;
+alter table mau_ho_so add column if not exists xoa_nguoi text not null default '';
+alter table mau_ho_so add column if not exists xoa_ly_do text not null default '';
