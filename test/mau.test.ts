@@ -132,7 +132,7 @@ describe("docLenhMau", () => {
     const tt = { action: "trang_thai", id: 1, den: "chon_lam", nguoi: "Người B" };
     assert.equal(loi(tt, "lam")!.status, 403);
     assert.deepEqual(docLenhMau(tt, "quan_ly"), { ok: true, viec: "trang_thai", nguoi: "Người B", id: 1, den: "chon_lam", ghiChu: "" });
-    assert.match(loi({ ...tt, den: "test_1" }, "quan_ly")!.error, /Trạng thái mới/);
+    assert.match(loi({ ...tt, den: "cho_san_xuat" }, "quan_ly")!.error, /Trạng thái mới/);
     assert.match(loi({ ...tt, ghi_chu: "x".repeat(501) }, "quan_ly")!.error, /Ghi chú/);
   });
 
@@ -172,7 +172,7 @@ describe("luật chuyển trạng thái", () => {
     assert.equal(loiChuyen(hs({ trang_thai: "bo" }), "dang_xem", "Xem lại cho đợt hè", false), null);
     assert.match(loiChuyen(hs({ trang_thai: "bo" }), "chon_lam", "Xem lại", false)!, /Không chuyển thẳng/);
     assert.equal(loiChuyen(hs({ ...du, trang_thai: "co_media" }), "chon_lam", "", true), null);
-    assert.match(loiChuyen(hs({ trang_thai: "test_1" }), "bo", "Lý do", false)!, /đợt sau/);
+    assert.match(loiChuyen(hs({ trang_thai: "cho_san_xuat" }), "bo", "Lý do", false)!, /đợt sau/);
   });
 
   it("đã có media cần đủ: link thư mục, ảnh đại diện, mô tả", () => {
@@ -186,6 +186,67 @@ describe("luật chuyển trạng thái", () => {
     const t = tomTatSua(hs(), { ten: "Áo thử", gia_ban: "Giá mới bí mật", ngay_mau_ve: null, mo_ta: "Mô tả mới" });
     assert.equal(t, "Giá bán dự kiến, Mô tả cơ bản");
     assert.equal(tomTatSua(hs(), { ten: "Áo thử" }), "");
+  });
+});
+
+describe("duyệt thiết kế (luồng Danh sách → Duyệt khả thi → Thiết kế mẫu → Test)", () => {
+  const du = { link_anh: "https://example.com/t/1", mo_ta: "Mô tả" };
+
+  it("đi hết một mẫu: đang xem → chờ duyệt → đang thiết kế → đã có media → test", () => {
+    assert.equal(loiChuyen(hs(), "cho_duyet", "", false, "lam"), null);
+    assert.equal(loiChuyen(hs({ trang_thai: "cho_duyet" }), "chon_lam", "", false), null);
+    assert.equal(loiChuyen(hs({ trang_thai: "chon_lam", ...du }), "co_media", "", true), null);
+    assert.match(loiChuyen(hs({ trang_thai: "co_media", ...du }), "test_1", "", true)!, /lên lịch ngày chạy test/);
+    assert.equal(loiChuyen(hs({ trang_thai: "co_media", ...du, ngay_test: "2027-01-05" }), "test_1", "", true), null);
+    assert.equal(loiChuyen(hs({ trang_thai: "test_1", ...du }), "co_media", "", true), null);
+    assert.match(loiChuyen(hs({ trang_thai: "test_1" }), "bo", "", true)!, /lý do/);
+  });
+
+  it("chờ duyệt: duyệt làm mẫu, để xem thêm, bỏ (bắt buộc lý do); quản lý duyệt thẳng từ đang xem", () => {
+    const cho = hs({ trang_thai: "cho_duyet" });
+    assert.equal(loiChuyen(cho, "dang_xem", "", false), null);
+    assert.match(loiChuyen(cho, "bo", "", false)!, /lý do/);
+    assert.equal(loiChuyen(cho, "bo", "Giá vốn cao quá", false), null);
+    assert.match(loiChuyen(cho, "co_media", "", true)!, /Không chuyển thẳng/);
+    assert.equal(loiChuyen(hs(), "chon_lam", "", false, "quan_ly"), null);
+    assert.match(loiChuyen(hs({ trang_thai: "bo" }), "cho_duyet", "Xem lại", false)!, /Không chuyển thẳng/);
+  });
+
+  it("vai làm chỉ được đưa duyệt; vai làm và xem không bấm duyệt được", () => {
+    for (const den of ["chon_lam", "dang_xem", "bo", "co_media", "test_1"]) {
+      const r = docLenhMau({ action: "trang_thai", id: 1, den, ghi_chu: "Lý do đủ dài", nguoi: "Người A" }, "lam");
+      assert.equal(r.ok, false, den);
+      assert.equal(!r.ok && r.status, 403, den);
+      const n = docLenhMau({ action: "trang_thai", ids: [1, 2], den, ghi_chu: "Lý do đủ dài", nguoi: "Người A" }, "lam");
+      assert.equal(!n.ok && n.status, 403, den);
+    }
+    assert.equal(docLenhMau({ action: "trang_thai", id: 1, den: "cho_duyet", nguoi: "Người A" }, "lam").ok, true);
+    for (const den of ["cho_duyet", "chon_lam"]) {
+      const x = docLenhMau({ action: "trang_thai", ids: [1], den, nguoi: "Người A" }, "xem");
+      assert.equal(!x.ok && x.status, 403);
+    }
+    // Lệnh lọt qua kiểm tra đầu vào vẫn bị luật chuyển chặn theo vai.
+    assert.match(loiChuyen(hs({ trang_thai: "cho_duyet" }), "chon_lam", "", false, "lam")!, /Chỉ quản lý/);
+    assert.match(loiChuyen(hs({ trang_thai: "cho_duyet" }), "chon_lam", "", false, "xem")!, /Chỉ quản lý/);
+  });
+
+  it("duyệt nhiều mẫu một lần: 1 đến 100 id, bỏ id trùng, id sai bị chặn", () => {
+    const r = docLenhMau({ action: "trang_thai", ids: [3, 1, 3], den: "chon_lam", nguoi: "Quản lý" }, "quan_ly");
+    assert.deepEqual(r.ok && r.viec === "trang_thai_nhieu" && r.ids, [3, 1]);
+    assert.equal(docLenhMau({ action: "trang_thai", ids: [], den: "chon_lam", nguoi: "Quản lý" }, "quan_ly").ok, false);
+    assert.equal(docLenhMau({ action: "trang_thai", ids: Array.from({ length: 101 }, (_, i) => i + 1), den: "bo", nguoi: "Quản lý" }, "quan_ly").ok, false);
+    assert.equal(docLenhMau({ action: "trang_thai", ids: [1, "2"], den: "bo", nguoi: "Quản lý" }, "quan_ly").ok, false);
+  });
+
+  it("khâu thiết kế: người làm ghi được khâu, người, hạn; khâu lạ bị chặn", () => {
+    const r = docLenhMau({ action: "sua", id: 1, tk_khau: "may_mau", tk_nguoi: "Người B", tk_han: "2027-01-10", nguoi: "Người A" }, "lam");
+    assert.deepEqual(r.ok && r.viec === "sua" && r.cot, { tk_khau: "may_mau", tk_nguoi: "Người B", tk_han: "2027-01-10" });
+    assert.equal(docLenhMau({ action: "sua", id: 1, tk_khau: "san_xuat", nguoi: "Người A" }, "lam").ok, false);
+  });
+
+  it("người xem thấy mẫu đã có media và đang test, không thấy mẫu chờ duyệt", () => {
+    const ds = hoSoTheoVai([hs({ id: 1, trang_thai: "cho_duyet" }), hs({ id: 2, trang_thai: "co_media" }), hs({ id: 3, trang_thai: "test_1" })], new Map(), "xem");
+    assert.deepEqual(ds.map((r) => r.id), [2, 3]);
   });
 });
 
@@ -214,6 +275,8 @@ describe("/api/mau", () => {
       assert.equal((await gui("ma-lam", "không phải json")).status, 400);
       assert.equal((await gui("ma-xem", JSON.stringify({ action: "tao", ma: "MAU27001", nguoi: "Người A" }))).status, 403);
       assert.equal((await gui("ma-lam", JSON.stringify({ action: "trang_thai", id: 1, den: "chon_lam", nguoi: "Người A" }))).status, 403);
+      assert.equal((await gui("ma-lam", JSON.stringify({ action: "trang_thai", ids: [1, 2], den: "chon_lam", nguoi: "Người A" }))).status, 403);
+      assert.equal((await gui("ma-xem", JSON.stringify({ action: "trang_thai", id: 1, den: "cho_duyet", nguoi: "Người A" }))).status, 403);
       const r = await gui("ma-lam", JSON.stringify({ action: "tao", ma: "MAU27001", nguoi: "Người A", nguon_link: "javascript:alert(1)" }));
       assert.equal(r.status, 400);
       assert.match((await r.json()).error, /Link nguồn/);
