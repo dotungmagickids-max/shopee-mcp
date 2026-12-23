@@ -59,6 +59,16 @@ export function nguoiCuaKhoa(request: Request, now: number = Date.now()): { vai:
   return vai === "bad" || vai === "unset" ? "bad" : { vai, ten: null };
 }
 
+/**
+ * Vé tài khoản riêng chỉ chứng minh người này đã đăng nhập đúng; vai và trạng thái bật/tắt lấy theo database
+ * lúc gọi (anh chốt 23/12/2026 "Sửa luôn"): đổi vai hay tắt tài khoản có tác dụng ngay, không chờ vé 60 ngày hết hạn.
+ * `row` = dòng tai_khoan_app (app "mau", đúng tên trong vé); null khi không có. Tài khoản tắt, mất vai → "bad".
+ */
+export function vaiTheoTaiKhoan(ten: string, row: { ten: string; bat: boolean; vai: string | null } | null): { vai: Vai; ten: string } | "bad" {
+  if (!row || !row.bat || row.ten.trim() !== ten) return "bad";
+  return row.vai === "quan_ly" || row.vai === "lam" || row.vai === "xem" ? { vai: row.vai, ten } : "bad";
+}
+
 /** Như `nguoiCuaKhoa` nhưng chỉ trả vai (test và chỗ cũ dùng). */
 export function vaiCuaKhoa(request: Request): Vai | "unset" | "bad" {
   const n = nguoiCuaKhoa(request);

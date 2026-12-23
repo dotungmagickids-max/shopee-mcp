@@ -1,4 +1,4 @@
-import { CHUAN_BI, KE_HOACH_TEST, XEM_DUOC, danhDauChuanBi, docLenhMau, hoSoTheoVai, loiChuyen, nguoiCuaKhoa, tomTatSua, type HoSoRow, type Vai } from "@/lib/mau";
+import { CHUAN_BI, KE_HOACH_TEST, XEM_DUOC, danhDauChuanBi, docLenhMau, hoSoTheoVai, loiChuyen, nguoiCuaKhoa, tomTatSua, vaiTheoTaiKhoan, type HoSoRow, type Vai } from "@/lib/mau";
 import { dongTuSo, gomMaBan, maBanTheoVai, namTuMa, type BienTheRow, type LaiRow, type MaBanRow } from "@/lib/mau-ban";
 import { allRows, db } from "@/lib/supabase";
 
@@ -13,12 +13,37 @@ const CHUA_BAT = "Máy chủ chưa bật phần Mẫu và media";
 const CHUA_BAT_DUYET = "Máy chủ chưa bật phần Duyệt thiết kế (chờ chạy migration 0058)";
 const LOI_CHUNG = "Máy chủ chưa xử lý được, thử lại sau ít phút";
 
-/** Vai và tên người (tên chỉ có khi đăng nhập bằng tài khoản riêng), hoặc trả lời từ chối. */
-function nguoiHoacTuChoi(request: Request): { vai: Vai; ten: string | null } | Response {
+const HET_PHIEN = "Phiên đăng nhập hết hạn hoặc mã truy cập không đúng. Đăng nhập lại.";
+
+/** Dòng tài khoản theo tên, nhớ 30 giây trong máy chủ: mỗi lần mở trang có hàng chục lượt tải ảnh. */
+const NHO_TK_MS = 30_000;
+const nhoTk = new Map<string, { luc: number; row: { ten: string; bat: boolean; vai: string | null } | null }>();
+async function docTaiKhoan(ten: string) {
+  const co = nhoTk.get(ten);
+  if (co && Date.now() - co.luc < NHO_TK_MS) return co.row;
+  const { data, error } = await db().from("tai_khoan_app").select("ten, bat, vai").eq("app", "mau").eq("ten", ten).maybeSingle();
+  if (error) throw error;
+  const row = (data as { ten: string; bat: boolean; vai: string | null } | null) ?? null;
+  if (nhoTk.size > 500) nhoTk.clear();
+  nhoTk.set(ten, { luc: Date.now(), row });
+  return row;
+}
+
+/**
+ * Vai và tên người (tên chỉ có khi đăng nhập bằng tài khoản riêng), hoặc trả lời từ chối.
+ * Tài khoản riêng: vai, bật/tắt đọc lại trong database (chậm nhất 30 giây), không tin vai ghi trong vé.
+ */
+async function nguoiHoacTuChoi(request: Request): Promise<{ vai: Vai; ten: string | null } | Response> {
   const n = nguoiCuaKhoa(request);
   if (n === "unset") return json({ error: "Chưa đặt mã truy cập cho trang Mẫu và media" }, 503);
-  if (n === "bad") return json({ error: "Phiên đăng nhập hết hạn hoặc mã truy cập không đúng. Đăng nhập lại." }, 401);
-  return n;
+  if (n === "bad") return json({ error: HET_PHIEN }, 401);
+  if (!n.ten) return n;
+  try {
+    const that = vaiTheoTaiKhoan(n.ten, await docTaiKhoan(n.ten));
+    return that === "bad" ? json({ error: HET_PHIEN }, 401) : that;
+  } catch (err) {
+    return traLoi("đọc tài khoản", err);
+  }
 }
 
 type LoiDb = { code?: string | null; message?: string | null };
@@ -102,7 +127,7 @@ async function docMaBan(vai: Vai) {
  *   GET /api/mau?ban=1        → { ds[] } danh sách mã bán tốt tự quản (mã đang ẩn chỉ vai quản lý nhận)
  */
 export async function GET(request: Request) {
-  const nguoi = nguoiHoacTuChoi(request);
+  const nguoi = await nguoiHoacTuChoi(request);
   if (nguoi instanceof Response) return nguoi;
   const { vai, ten } = nguoi;
   const q = new URL(request.url).searchParams;
@@ -152,7 +177,7 @@ export async function GET(request: Request) {
  * Chỉ ghi vào các bảng `mau_*`; không gọi Shopee, Meta, Pancake hay kho lưu trữ ảnh.
  */
 export async function POST(request: Request) {
-  const nguoi = nguoiHoacTuChoi(request);
+  const nguoi = await nguoiHoacTuChoi(request);
   if (nguoi instanceof Response) return nguoi;
   const { vai, ten } = nguoi;
   let body: unknown;

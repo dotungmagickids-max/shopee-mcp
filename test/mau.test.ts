@@ -272,6 +272,18 @@ describe("xóa mẫu (xóa mềm)", () => {
   });
 });
 
+describe("vai lấy theo tài khoản trong database, không theo vé", () => {
+  it("đổi vai có tác dụng ngay; tài khoản tắt hoặc không còn thì từ chối", async () => {
+    const { vaiTheoTaiKhoan } = await import("../src/lib/mau");
+    // Vé cấp lúc còn vai xem, database đã đổi sang làm → dùng vai làm.
+    assert.deepEqual(vaiTheoTaiKhoan("Hiền kho", { ten: "Hiền kho", bat: true, vai: "lam" }), { vai: "lam", ten: "Hiền kho" });
+    assert.equal(vaiTheoTaiKhoan("Hiền kho", { ten: "Hiền kho", bat: false, vai: "lam" }), "bad");
+    assert.equal(vaiTheoTaiKhoan("Hiền kho", null), "bad");
+    assert.equal(vaiTheoTaiKhoan("Hiền kho", { ten: "Hiền kho", bat: true, vai: null }), "bad");
+    assert.equal(vaiTheoTaiKhoan("Hiền kho", { ten: "Hiền kho", bat: true, vai: "admin" }), "bad");
+  });
+});
+
 describe("/api/mau", () => {
   it("chưa đặt mã 503, sai mã 401, không lưu đệm", async () => {
     const { GET, POST } = await import("../src/app/api/mau/route");
