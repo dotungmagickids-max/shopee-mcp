@@ -90,7 +90,7 @@ export function registerNoiBoTools(server: McpServer, _ctx: ApiKeyContext): void
       title: "Magickids: trang Mẫu và media",
       description:
         "Hồ sơ mẫu (lấy mẫu, chụp ảnh, quay video, trạng thái, số ảnh/video, link Shopee) của trang /mau, không có giá nhập. " +
-        "Lọc `trang_thai` hoặc `ma`. `ma_ban=true` để xem danh sách mã bán tốt tự quản (số bán, nhóm hot/đều). Chỉ đọc.",
+        "Lọc `trang_thai` (dang_xem = Danh sách mẫu, cho_duyet = chờ quản lý duyệt khả thi, chon_lam = Đang thiết kế mẫu (khâu `tk_khau`, người `tk_nguoi`, hạn `tk_han`), co_media = Đã có media, test_1 = Đang test quảng cáo, bo = Bỏ; mẫu đã xóa không có trong danh sách) hoặc `ma`. `ma_ban=true` để xem danh sách mã bán tốt tự quản (số bán, nhóm hot/đều). Chỉ đọc.",
       inputSchema: {
         trang_thai: z.string().max(40).optional(),
         ma: z.string().max(30).optional(),

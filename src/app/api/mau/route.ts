@@ -1,4 +1,4 @@
-import { CHUAN_BI, KE_HOACH_TEST, danhDauChuanBi, docLenhMau, hoSoTheoVai, loiChuyen, nguoiCuaKhoa, tomTatSua, type HoSoRow, type Vai } from "@/lib/mau";
+import { CHUAN_BI, KE_HOACH_TEST, XEM_DUOC, danhDauChuanBi, docLenhMau, hoSoTheoVai, loiChuyen, nguoiCuaKhoa, tomTatSua, type HoSoRow, type Vai } from "@/lib/mau";
 import { dongTuSo, gomMaBan, maBanTheoVai, namTuMa, type BienTheRow, type LaiRow, type MaBanRow } from "@/lib/mau-ban";
 import { allRows, db } from "@/lib/supabase";
 
@@ -10,6 +10,7 @@ export const maxDuration = 30;
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 const CHUA_BAT = "Máy chủ chưa bật phần Mẫu và media";
+const CHUA_BAT_DUYET = "Máy chủ chưa bật phần Duyệt thiết kế (chờ chạy migration 0058)";
 const LOI_CHUNG = "Máy chủ chưa xử lý được, thử lại sau ít phút";
 
 /** Vai và tên người (tên chỉ có khi đăng nhập bằng tài khoản riêng), hoặc trả lời từ chối. */
@@ -26,6 +27,8 @@ type LoiDb = { code?: string | null; message?: string | null };
 function traLoi(viec: string, err: LoiDb | unknown): Response {
   const e = (err ?? {}) as LoiDb;
   const m = e.message ?? (err instanceof Error ? err.message : "");
+  // Ràng buộc trang_thai / tk_khau cũ chưa có giá trị mới: migration 0058 chưa chạy.
+  if (e.code === "23514" && /trang_thai|tk_khau/.test(m)) return json({ error: CHUA_BAT_DUYET, chuaBat: true }, 501);
   if (e.code === "42P01" || e.code === "PGRST205" || /schema cache|relation .* does not exist/i.test(m)) return json({ error: CHUA_BAT, chuaBat: true }, 501);
   console.error(`[mau] ${viec} lỗi:`, m);
   return json({ error: LOI_CHUNG }, 502);
@@ -107,7 +110,7 @@ export async function GET(request: Request) {
     if (q.has("anh")) {
       const id = idTu(q.get("anh"));
       if (id == null) return json({ error: "id không hợp lệ" }, 400);
-      if (vai === "xem" && (await docHoSo(id))?.trang_thai !== "co_media") return json({ error: "Không có ảnh" }, 404);
+      if (vai === "xem" && ((h) => !h || !!h.xoa_luc || !XEM_DUOC.includes(h.trang_thai))(await docHoSo(id))) return json({ error: "Không có ảnh" }, 404);
       const { data, error } = await db().from("mau_anh").select("kieu, du_lieu").eq("ho_so_id", id).maybeSingle();
       if (error) throw error;
       if (!data) return json({ error: "Không có ảnh" }, 404);
@@ -221,10 +224,78 @@ export async function POST(request: Request) {
       return json({ ok: true, anh: luc });
     }
 
+    if (lenh.viec === "xoa" || lenh.viec === "khoi_phuc") {
+      // Xóa mềm: chỉ đặt dấu xóa, không xóa dòng, ảnh hay nhật ký. Khôi phục bỏ dấu, mẫu về đúng trạng thái cũ.
+      const xoa = lenh.viec === "xoa";
+      const rows = await allRows<HoSoRow>(() => db().from("mau_ho_so").select("*").in("id", lenh.ids).order("id"));
+      if (rows.length && rows[0].xoa_luc === undefined) return json({ error: CHUA_BAT_DUYET, chuaBat: true }, 501);
+      const theoId = new Map(rows.map((r) => [r.id, r]));
+      const loi: { id: number; ma: string; error: string }[] = [];
+      let xong = 0;
+      for (const id of lenh.ids) {
+        const cu = theoId.get(id);
+        if (!cu) {
+          loi.push({ id, ma: "", error: "Không có hồ sơ mẫu này" });
+          continue;
+        }
+        if (xoa === !!cu.xoa_luc) {
+          loi.push({ id, ma: cu.ma, error: xoa ? "Mẫu đã xóa rồi" : "Mẫu chưa bị xóa" });
+          continue;
+        }
+        const { error } = await db()
+          .from("mau_ho_so")
+          .update(xoa ? { xoa_luc: luc, xoa_nguoi: lenh.nguoi, xoa_ly_do: lenh.lyDo, cap_nhat_luc: luc } : { xoa_luc: null, xoa_nguoi: "", xoa_ly_do: "", cap_nhat_luc: luc })
+          .eq("id", id);
+        if (error) throw error;
+        await ghiNhatKy(id, lenh.nguoi, vai, lenh.viec, "", "", lenh.lyDo);
+        xong++;
+      }
+      return json({ ok: xong > 0, xong, loi, ...(xong ? {} : { error: loi[0]?.error ?? "Chưa làm được mẫu nào" }) }, xong > 0 || !loi.length ? 200 : 400);
+    }
+
+    if (lenh.viec === "trang_thai_nhieu") {
+      // Duyệt / bỏ nhiều mẫu một lần: mỗi mẫu kiểm luật riêng, ghi nhật ký riêng; mẫu nào không đi được thì báo lại, mẫu khác vẫn ghi.
+      const [rows, anh] = await Promise.all([
+        allRows<HoSoRow>(() => db().from("mau_ho_so").select("*").in("id", lenh.ids).order("id")),
+        allRows<{ ho_so_id: number }>(() => db().from("mau_anh").select("ho_so_id").in("ho_so_id", lenh.ids).order("ho_so_id")),
+      ]);
+      const coAnhIds = new Set(anh.map((a) => a.ho_so_id));
+      const theoId = new Map(rows.map((r) => [r.id, r]));
+      const loi: { id: number; ma: string; error: string }[] = [];
+      let xong = 0;
+      for (const id of lenh.ids) {
+        const cu = theoId.get(id);
+        if (!cu) {
+          loi.push({ id, ma: "", error: "Không có hồ sơ mẫu này" });
+          continue;
+        }
+        const e = loiChuyen(cu, lenh.den, lenh.ghiChu, coAnhIds.has(id), vai);
+        if (e) {
+          loi.push({ id, ma: cu.ma, error: e });
+          continue;
+        }
+        const { data, error } = await db()
+          .from("mau_ho_so")
+          .update({ trang_thai: lenh.den, ly_do_bo: lenh.den === "bo" ? lenh.ghiChu : "", cap_nhat_luc: luc })
+          .eq("id", id)
+          .eq("trang_thai", cu.trang_thai)
+          .select("id");
+        if (error) throw error;
+        if (!data?.length) {
+          loi.push({ id, ma: cu.ma, error: "Người khác vừa đổi trạng thái mẫu này, tải lại để xem" });
+          continue;
+        }
+        await ghiNhatKy(id, lenh.nguoi, vai, "trang_thai", cu.trang_thai, lenh.den, lenh.ghiChu);
+        xong++;
+      }
+      return json({ ok: xong > 0, xong, loi, ...(xong ? {} : { error: loi[0]?.error ?? "Chưa chuyển được mẫu nào" }) }, xong > 0 || !loi.length ? 200 : 400);
+    }
+
     const cu = await docHoSo(lenh.id);
     if (!cu) return json({ error: "Không có hồ sơ mẫu này" }, 404);
 
     if (lenh.viec === "sua") {
+      if (cu.tk_khau === undefined && ["tk_khau", "tk_nguoi", "tk_han"].some((k) => k in lenh.cot)) return json({ error: CHUA_BAT_DUYET, chuaBat: true }, 501);
       const doi = tomTatSua(cu, lenh.cot);
       if (!doi) return json({ ok: true, khongDoi: true });
       const { error } = await db().from("mau_ho_so").update({ ...lenh.cot, cap_nhat_luc: luc }).eq("id", lenh.id);
@@ -259,7 +330,7 @@ export async function POST(request: Request) {
     }
 
     if (lenh.viec === "trang_thai") {
-      const loi = loiChuyen(cu, lenh.den, lenh.ghiChu, await coAnh(lenh.id));
+      const loi = loiChuyen(cu, lenh.den, lenh.ghiChu, await coAnh(lenh.id), vai);
       if (loi) return json({ error: loi }, 400);
       const { error } = await db()
         .from("mau_ho_so")

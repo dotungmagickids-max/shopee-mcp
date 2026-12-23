@@ -67,9 +67,32 @@ export function vaiCuaKhoa(request: Request): Vai | "unset" | "bad" {
 
 // ---------- Hồ sơ ----------
 
-export const TRANG_THAI = ["dang_xem", "chon_lam", "co_media", "bo"] as const;
+/**
+ * Luồng (anh giao 23/12/2026): Danh sách mẫu (dang_xem) → Duyệt khả thi (cho_duyet) → Thiết kế mẫu (chon_lam)
+ * → Đã có media (co_media) → Test quảng cáo (test_1). Các trạng thái sản xuất, bán khai sẵn ở database cho đợt sau.
+ */
+export const TRANG_THAI = ["dang_xem", "cho_duyet", "chon_lam", "co_media", "test_1", "bo"] as const;
 export type TrangThai = (typeof TRANG_THAI)[number];
-export const NHAN_TRANG_THAI: Record<TrangThai, string> = { dang_xem: "Đang xem", chon_lam: "Chọn làm", co_media: "Đã có media", bo: "Bỏ" };
+export const NHAN_TRANG_THAI: Record<TrangThai, string> = {
+  dang_xem: "Đang xem",
+  cho_duyet: "Chờ duyệt",
+  chon_lam: "Đang thiết kế mẫu",
+  co_media: "Đã có media",
+  test_1: "Đang test QC",
+  bo: "Bỏ",
+};
+/** Trạng thái vai `xem` (sale lấy tư liệu) đọc được: đã có media, kể cả khi đang chạy test. */
+export const XEM_DUOC: readonly string[] = ["co_media", "test_1"];
+
+/** Khâu thiết kế mẫu khi đang ở "Đang thiết kế mẫu"; rỗng = chưa ghi. [đề xuất của Kiều Giao, anh sửa được] */
+export const TK_KHAU = ["", "ban_ve", "may_mau", "mau_ve", "anh_video"] as const;
+export const NHAN_TK_KHAU: Record<(typeof TK_KHAU)[number], string> = {
+  "": "Chưa ghi khâu",
+  ban_ve: "Bản thiết kế, rập",
+  may_mau: "May mẫu",
+  mau_ve: "Mẫu về",
+  anh_video: "Ảnh, video",
+};
 
 export const SUA_TT = ["chua_giao", "dang_lam", "cho_duyet", "da_duyet"] as const;
 export const NGUON_LOAI = ["taobao", "suu_tam", "xuong", "tu_thiet_ke", "ma_cu"] as const;
@@ -123,6 +146,14 @@ export interface HoSoRow {
   chuan_bi?: Record<string, { nguoi: string; luc: string }> | null;
   /** Kế hoạch, kịch bản bán hàng của đợt test: { gia_ban, tien_test, chi_so, dang_bai, chot_khach }. */
   ke_hoach_test?: Record<string, string> | null;
+  /** Khâu thiết kế mẫu, người làm, hạn; thiếu (undefined) khi database chưa có cột (migration 0058). */
+  tk_khau?: string;
+  tk_nguoi?: string;
+  tk_han?: string | null;
+  /** Xóa mềm: có giá trị là mẫu đã xóa (ẩn khỏi mọi nơi trừ mục "Đã xóa" của quản lý). Thiếu khi chưa chạy migration 0058. */
+  xoa_luc?: string | null;
+  xoa_nguoi?: string;
+  xoa_ly_do?: string;
 }
 
 /** Hồ sơ gửi ra trang: thêm dấu ảnh đại diện; `gia_nhap` chỉ có với vai quản lý. */
@@ -136,15 +167,16 @@ const COT_CHO_XEM = [
 
 /**
  * Danh sách hồ sơ theo vai. `anh` = thời điểm cập nhật ảnh đại diện theo id hồ sơ (dùng làm dấu phiên bản).
- * - quan_ly: tất cả.
- * - lam: tất cả, trừ giá nhập.
- * - xem: chỉ mẫu đã có media, chỉ các cột tư liệu.
+ * - quan_ly: tất cả, kể cả mẫu đã xóa (trang ẩn, chỉ hiện ở mục "Đã xóa").
+ * - lam: tất cả trừ mẫu đã xóa, không có giá nhập.
+ * - xem: chỉ mẫu đã có media chưa xóa, chỉ các cột tư liệu.
  */
 export function hoSoTheoVai(rows: HoSoRow[], anh: Map<number, string>, vai: Vai): HoSoXem[] | Record<string, unknown>[] {
   const dau = (id: number) => anh.get(id) ?? null;
+  if (vai !== "quan_ly") rows = rows.filter((r) => !r.xoa_luc);
   if (vai === "xem") {
     return rows
-      .filter((r) => r.trang_thai === "co_media")
+      .filter((r) => XEM_DUOC.includes(r.trang_thai))
       .map((r) => ({ ...Object.fromEntries(COT_CHO_XEM.map((c) => [c, r[c]])), anh: dau(r.id) }));
   }
   return rows.map((r) => {
@@ -210,6 +242,9 @@ const TRUONG: Record<string, { ten: string; kieu: Kieu; chiQuanLy?: true }> = {
   sua_xong: { ten: "Ngày chỉnh xong", kieu: { k: "ngay" } },
   mo_ta: { ten: "Mô tả cơ bản", kieu: { k: "chu", max: 4000, dong: true } },
   luu_y: { ten: "Lưu ý", kieu: { k: "chu", max: 1000, dong: true } },
+  tk_khau: { ten: "Khâu thiết kế", kieu: { k: "chon", ds: TK_KHAU } },
+  tk_nguoi: { ten: "Người làm thiết kế", kieu: { k: "chu", max: 40 } },
+  tk_han: { ten: "Hạn khâu thiết kế", kieu: { k: "ngay" } },
 };
 
 function chu(v: unknown, dong: boolean): string | null {
@@ -267,6 +302,9 @@ export type LenhMau =
   | { ok: true; viec: "tao"; nguoi: string; ma: string; cot: Record<string, string | number | boolean | null> }
   | { ok: true; viec: "sua"; nguoi: string; id: number; cot: Record<string, string | number | boolean | null> }
   | { ok: true; viec: "trang_thai"; nguoi: string; id: number; den: TrangThai; ghiChu: string }
+  | { ok: true; viec: "trang_thai_nhieu"; nguoi: string; ids: number[]; den: TrangThai; ghiChu: string }
+  | { ok: true; viec: "xoa"; nguoi: string; ids: number[]; lyDo: string }
+  | { ok: true; viec: "khoi_phuc"; nguoi: string; ids: number[]; lyDo: string }
   | { ok: true; viec: "anh"; nguoi: string; id: number; kieu: string; duLieu: string }
   | { ok: true; viec: "lich"; nguoi: string; id: number; ngay: string | null }
   | { ok: true; viec: "ke_hoach"; nguoi: string; id: number; cot: Record<string, string> }
@@ -285,7 +323,10 @@ export const ANH_TOI_DA = 300_000;
  * Đọc thân POST của /api/mau. Kiểm tra chặt ở đây theo vai; route chỉ việc ghi.
  *   { action: "tao", ma, nguoi, ...trường }            → thêm hồ sơ (quan_ly, lam)
  *   { action: "sua", id, nguoi, ...trường cần đổi }    → sửa hồ sơ (quan_ly, lam)
- *   { action: "trang_thai", id, den, ghi_chu, nguoi }  → đổi trạng thái (chỉ quan_ly)
+ *   { action: "trang_thai", id, den, ghi_chu, nguoi }  → đổi trạng thái (quan_ly; lam chỉ được "Đưa duyệt": den = cho_duyet)
+ *   { action: "trang_thai", ids: [id…], den, ghi_chu, nguoi } → đổi trạng thái nhiều mẫu một lần (tối đa 100), cùng quyền như trên
+ *   { action: "xoa", ids: [id…], ly_do, nguoi }          → xóa mềm nhiều mẫu, bắt buộc lý do (chỉ quan_ly)
+ *   { action: "khoi_phuc", ids: [id…], nguoi }           → khôi phục mẫu đã xóa (chỉ quan_ly)
  *   { action: "anh", id, du_lieu: "data:image/…;base64,…", nguoi } → ảnh đại diện (quan_ly, lam)
  *   { action: "lich", id, ngay_test: "YYYY-MM-DD" | null, nguoi } → đặt, dời hoặc bỏ ngày chạy test (quan_ly, lam)
  *   { action: "ke_hoach", id, gia_ban?, tien_test?, chi_so?, dang_bai?, chot_khach?, nguoi } → ghi kế hoạch, kịch bản bán hàng (quan_ly, lam)
@@ -350,13 +391,33 @@ export function docLenhMau(body: unknown, vai: Vai): LenhMau {
     return { ok: true, viec: "chuan_bi", nguoi, id, muc, xong: b.xong };
   }
   if (b.action === "trang_thai") {
-    if (vai !== "quan_ly") return { ...sai("Chỉ quản lý được chọn, bỏ hoặc duyệt mẫu"), status: 403 };
-    const id = docId(b.id);
-    if (id == null) return sai("Thiếu id hồ sơ");
     if (typeof b.den !== "string" || !(TRANG_THAI as readonly string[]).includes(b.den)) return sai("Trạng thái mới không hợp lệ");
+    // Người làm chỉ được đưa mẫu sang chờ duyệt; duyệt, bỏ, chuyển bước khác do quản lý bấm.
+    if (vai !== "quan_ly" && b.den !== "cho_duyet") return { ...sai("Chỉ quản lý được duyệt, bỏ hoặc chuyển bước mẫu"), status: 403 };
     const ghiChu = trong(b.ghi_chu) ? "" : chu(b.ghi_chu, true);
     if (ghiChu == null || ghiChu.length > 500) return sai("Ghi chú không hợp lệ hoặc dài quá 500 ký tự");
-    return { ok: true, viec: "trang_thai", nguoi, id, den: b.den as TrangThai, ghiChu };
+    const den = b.den as TrangThai;
+    if (b.ids !== undefined) {
+      if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 100) return sai("Chọn từ 1 đến 100 mẫu");
+      const ids = b.ids.map(docId);
+      if (ids.some((x) => x == null)) return sai("Danh sách mẫu có id không hợp lệ");
+      return { ok: true, viec: "trang_thai_nhieu", nguoi, ids: [...new Set(ids as number[])], den, ghiChu };
+    }
+    const id = docId(b.id);
+    if (id == null) return sai("Thiếu id hồ sơ");
+    return { ok: true, viec: "trang_thai", nguoi, id, den, ghiChu };
+  }
+
+  if (b.action === "xoa" || b.action === "khoi_phuc") {
+    if (vai !== "quan_ly") return { ...sai("Chỉ quản lý được xóa hoặc khôi phục mẫu"), status: 403 };
+    if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 100) return sai("Chọn từ 1 đến 100 mẫu");
+    const ids = b.ids.map(docId);
+    if (ids.some((x) => x == null)) return sai("Danh sách mẫu có id không hợp lệ");
+    const lyDo = trong(b.ly_do) ? "" : chu(b.ly_do, true);
+    if (lyDo == null || lyDo.length > 500) return sai("Lý do không hợp lệ hoặc dài quá 500 ký tự");
+    if (b.action === "xoa" && lyDo.length < 3) return sai("Xóa mẫu cần ghi lý do (ít nhất 3 ký tự)");
+    const ds = [...new Set(ids as number[])];
+    return b.action === "xoa" ? { ok: true, viec: "xoa", nguoi, ids: ds, lyDo } : { ok: true, viec: "khoi_phuc", nguoi, ids: ds, lyDo };
   }
 
   if (b.action === "anh" || b.action === "anh_ma") {
@@ -412,11 +473,16 @@ export function dungLoaiAnh(kieu: string, dau: Buffer): boolean {
 
 // ---------- Luật chuyển trạng thái ----------
 
-/** Các bước đi được ở đợt 1. Bước nào cũng do quản lý bấm. */
-const DUOC_CHUYEN: Record<TrangThai, TrangThai[]> = {
-  dang_xem: ["chon_lam", "bo"],
+/**
+ * Các bước đi được. Quản lý bấm mọi bước; người làm chỉ bấm "Đưa duyệt" (đang xem → chờ duyệt).
+ * Quản lý được duyệt thẳng từ Đang xem, không bắt qua Chờ duyệt [đề xuất].
+ */
+export const DUOC_CHUYEN: Record<TrangThai, TrangThai[]> = {
+  dang_xem: ["cho_duyet", "chon_lam", "bo"],
+  cho_duyet: ["chon_lam", "dang_xem", "bo"],
   chon_lam: ["co_media", "dang_xem", "bo"],
-  co_media: ["chon_lam", "bo"],
+  co_media: ["test_1", "chon_lam", "bo"],
+  test_1: ["co_media", "bo"],
   bo: ["dang_xem"],
 };
 
@@ -430,11 +496,14 @@ export function thieuDeCoMedia(r: Pick<HoSoRow, "link_goc" | "link_anh" | "link_
 }
 
 /** Kiểm tra một lần đổi trạng thái. Trả câu lỗi tiếng Việt, hoặc null nếu được. */
-export function loiChuyen(r: HoSoRow, den: TrangThai, ghiChu: string, coAnh: boolean): string | null {
+export function loiChuyen(r: HoSoRow, den: TrangThai, ghiChu: string, coAnh: boolean, vai: Vai = "quan_ly"): string | null {
   const tu = r.trang_thai as TrangThai;
+  if (r.xoa_luc) return "Mẫu đã xóa, khôi phục trước rồi mới đổi trạng thái";
   if (!(TRANG_THAI as readonly string[]).includes(tu)) return "Mẫu đang ở trạng thái của đợt sau, trang này chưa đổi được";
   if (tu === den) return `Mẫu đang ở trạng thái "${NHAN_TRANG_THAI[den]}" rồi`;
   if (!DUOC_CHUYEN[tu].includes(den)) return `Không chuyển thẳng từ "${NHAN_TRANG_THAI[tu]}" sang "${NHAN_TRANG_THAI[den]}" được`;
+  if (vai !== "quan_ly" && !(tu === "dang_xem" && den === "cho_duyet")) return "Chỉ quản lý được duyệt, bỏ hoặc chuyển bước mẫu";
+  if (den === "test_1" && !r.ngay_test) return "Cần lên lịch ngày chạy test (tab Lịch test) trước khi đưa vào test";
   if (den === "bo" && ghiChu.length < 3) return "Bỏ mẫu cần ghi lý do (ít nhất 3 ký tự)";
   if (tu === "bo" && ghiChu.length < 3) return "Mở lại mẫu đã bỏ cần ghi lý do (ít nhất 3 ký tự)";
   if (den === "co_media") {

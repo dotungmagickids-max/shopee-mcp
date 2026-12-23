@@ -53,6 +53,40 @@ main{max-width:1040px;margin:0 auto;padding:12px}
 .nhan.co_media{background:#dff3e8;color:var(--green)}
 .nhan.bo{background:#fbe1e1;color:var(--red)}
 .nhan.dang_xem{background:#ece4fa;color:var(--accent)}
+.nhan.cho_duyet{background:#ffe1ef;color:#a3195b}
+.nhan.test_1{background:#dbeafe;color:#1d4ed8}
+.dt{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.dthe{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.dthe.chon{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.dthe .hinh{aspect-ratio:4/3;position:relative}
+.dthe .tick{position:absolute;top:8px;left:8px;width:30px;height:30px;border-radius:7px;background:#fff;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;cursor:pointer}
+.dthe.chon .tick{background:var(--accent);border-color:var(--accent)}
+.dthe .t{padding:10px 12px;flex:1;display:flex;flex-direction:column;gap:2px}
+.tt{display:grid;grid-template-columns:118px 1fr;gap:2px 8px;font-size:14px;margin-top:6px}
+.tt .k{color:var(--mut)}
+.tt .v{overflow-wrap:anywhere}
+.tt .v.chua{color:var(--amber);font-style:italic}
+.tt .v a{color:var(--accent);font-weight:600}
+.dthe .nut{margin-top:auto;padding-top:8px}
+.dthe .nut button{flex:1 1 auto;padding:10px 10px;white-space:nowrap}
+.gom{position:sticky;bottom:0;z-index:4;background:var(--ink);color:#fff;border-radius:10px;padding:10px 12px;margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.gom b{flex:1;min-width:120px}
+.gom input{flex:2;min-width:180px;padding:9px}
+.gom button{padding:10px 12px}
+.muc{display:flex;align-items:center;gap:8px;margin:16px 0 8px}
+.muc h2{font-size:18px;margin:0;flex:1}
+.dtk{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+.dtk.tre{border-color:var(--red);background:#fff5f5}
+.dtk .hinh{width:72px;height:72px;flex:none;border-radius:8px;font-size:11px}
+.dtk .giua{flex:1;min-width:0}
+.buoc{display:flex;gap:4px;margin:6px 0;flex-wrap:wrap}
+.buoc span{font-size:12px;padding:3px 8px;border-radius:999px;background:#eef0f4;color:var(--mut)}
+.buoc span.qua{background:#dff3e8;color:var(--green)}
+.buoc span.nay{background:var(--accent);color:#fff;font-weight:700}
+.han.tre{color:var(--red);font-weight:700}
+.sua3{display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:6px;margin-top:6px}
+.sua3 select,.sua3 input{padding:8px;font-size:14px}
+.sua3 button{padding:8px 12px;font-size:14px}
 .rong{background:var(--card);border:1px dashed var(--line);border-radius:10px;padding:24px;text-align:center;color:var(--mut)}
 .hop{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
 .hop h3{font-size:15px;margin:0 0 6px}
@@ -128,7 +162,7 @@ details.nhom>div{padding:0 12px 12px}
 .cl .han{font-size:13px;color:var(--mut);white-space:nowrap}
 .cl .han.tre{color:var(--red);font-weight:700}
 .cl .han.xong{color:var(--green)}
-@media(max-width:600px){.lich{grid-template-columns:1fr}.ngay{min-height:0;flex-direction:row;flex-wrap:wrap;align-items:center}.ngay .d{width:74px;flex:none}.ngay .chip{width:auto;max-width:100%}.ngay.rong{display:none}.bar .them{position:fixed;left:12px;right:12px;bottom:12px;z-index:5;padding:14px;font-size:17px;box-shadow:0 4px 14px rgba(0,0,0,.25)}main{padding-bottom:84px}.dau{grid-template-columns:1fr}.dau .hinh{max-width:240px}.row3{grid-template-columns:1fr 1fr}.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.dt{grid-template-columns:1fr}.gom{padding:8px;gap:6px}.gom b{flex:1 1 100%;font-size:14px}.gom button{flex:1 1 auto;padding:9px 8px;font-size:14px}.gom input{flex:1 1 55%;min-width:0;padding:8px}.sua3{grid-template-columns:1fr 1fr}.tt{grid-template-columns:104px 1fr}.tabs{flex-wrap:wrap}.tabs button{flex:1 1 45%}.gom{bottom:8px}.lich{grid-template-columns:1fr}.ngay{min-height:0;flex-direction:row;flex-wrap:wrap;align-items:center}.ngay .d{width:74px;flex:none}.ngay .chip{width:auto;max-width:100%}.ngay.rong{display:none}.bar .them{position:fixed;left:12px;right:12px;bottom:12px;z-index:5;padding:14px;font-size:17px;box-shadow:0 4px 14px rgba(0,0,0,.25)}main{padding-bottom:84px}.dau{grid-template-columns:1fr}.dau .hinh{max-width:240px}.row3{grid-template-columns:1fr 1fr}.grid{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
@@ -178,12 +212,20 @@ const store={
   get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},
   set(k,v){try{if(v)localStorage.setItem(k,v);else localStorage.removeItem(k);}catch(e){}}
 };
-const S={key:store.get('mk_mau_key'),tk:store.get('mk_mau_tk'),ten:store.get('mk_mau_ten'),vai:'',ds:[],at:0,busy:false,err:'',
-  loc:'tat',gioi:'',loai:'',tim:'',mo:null,them:false,nk:null,anh:new Map(),chiaSe:'',tab:'mau',lich:{dau:'',mo:null},ban:{data:null,busy:false,err:'',gioi:'',loai:'',namMa:'',mua:'',nhom:'',xep:'ban',tim:'',caAn:false}};
+const S={key:store.get('mk_mau_key'),tk:store.get('mk_mau_tk'),ten:store.get('mk_mau_ten'),vai:'',ds:[],daXoa:[],at:0,busy:false,err:'',
+  loc:'tat',gioi:'',loai:'',tim:'',mo:null,them:false,nk:null,anh:new Map(),chiaSe:'',tab:'mau',duyet:{chon:new Set(),xemThem:false,bo:null,msg:'',loi:false},lich:{dau:'',mo:null},ban:{data:null,busy:false,err:'',gioi:'',loai:'',namMa:'',mua:'',nhom:'',xep:'ban',tim:'',caAn:false}};
 
-const TT={dang_xem:'Đang xem',chon_lam:'Chọn làm',co_media:'Đã có media',bo:'Bỏ'};
-const CHUYEN={dang_xem:['chon_lam','bo'],chon_lam:['co_media','dang_xem','bo'],co_media:['chon_lam','bo'],bo:['dang_xem']};
-const NUT={chon_lam:'Chọn làm',co_media:'Duyệt: đã có media',dang_xem:'Đưa về Đang xem',bo:'Bỏ mẫu'};
+/* Luồng (anh giao 23/12/2026): Danh sách mẫu → Duyệt khả thi → Thiết kế mẫu → Test quảng cáo. Khớp src/lib/mau.ts. */
+const TT={dang_xem:'Đang xem',cho_duyet:'Chờ duyệt',chon_lam:'Đang thiết kế mẫu',co_media:'Đã có media',test_1:'Đang test QC',bo:'Bỏ'};
+const CHUYEN={dang_xem:['cho_duyet','chon_lam','bo'],cho_duyet:['chon_lam','dang_xem','bo'],chon_lam:['co_media','dang_xem','bo'],co_media:['test_1','chon_lam','bo'],test_1:['co_media','bo'],bo:['dang_xem']};
+const XEM_DUOC=['co_media','test_1'];
+/* Nhãn nút theo bước đi: "từ>đến", không có thì theo "đến". */
+const NUT={cho_duyet:'Đưa duyệt',chon_lam:'Duyệt làm mẫu',co_media:'Duyệt: đã có media',test_1:'Đưa vào test quảng cáo',dang_xem:'Đưa về Đang xem',bo:'Bỏ mẫu',
+  'cho_duyet>dang_xem':'Để xem thêm','bo>dang_xem':'Mở lại mẫu','co_media>chon_lam':'Làm lại media','test_1>co_media':'Dừng test','dang_xem>chon_lam':'Duyệt thẳng làm mẫu'};
+const nutChuyen=(tu,den)=>NUT[tu+'>'+den]||NUT[den];
+/* Người làm chỉ được "Đưa duyệt"; còn lại do quản lý bấm. */
+const duocChuyen=(tu,den)=>(CHUYEN[tu]||[]).includes(den)&&(S.vai==='quan_ly'||(S.vai==='lam'&&tu==='dang_xem'&&den==='cho_duyet'));
+const TK_KHAU=[['ban_ve','Bản thiết kế, rập'],['may_mau','May mẫu'],['mau_ve','Mẫu về'],['anh_video','Ảnh, video']];
 const SUA={chua_giao:'Chưa giao',dang_lam:'Đang làm',cho_duyet:'Chờ duyệt',da_duyet:'Đã duyệt'};
 const NGUON={taobao:'Link Taobao / Tmall',suu_tam:'Ảnh sưu tầm',xuong:'Mẫu xưởng gửi',tu_thiet_ke:'Tự thiết kế',ma_cu:'Mã cũ làm lại'};
 const GIOI={'':'Chưa rõ',trai:'Bé trai',gai:'Bé gái',unisex:'Unisex'};
@@ -227,18 +269,24 @@ function mock(){
   const hs=(id,ma,ten,tt,x)=>Object.assign({id,ma,ma_chinh_thuc:null,ten,thuong_hieu:'Magickids',gioi:'trai',loai:'Áo',mua:'Xuân Hè',nguon_loai:'taobao',
     nguon_link:'https://example.com/san-pham/'+id,nguon_shop:'Shop nguồn '+id,thong_tin_nguon:'',phan_tich:'',ly_do:'',chat_lieu:'',mau_sac:'',bang_size:'',
     co_mau_that:false,ngay_mau_ve:null,gia_ban:'',gia_nhap:'',link_goc:'',link_anh:'',link_video:'',link_shopee:'',so_anh:0,so_video:0,
-    sua_tt:'chua_giao',sua_nguoi:'',sua_yeu_cau:'',sua_xong:null,mo_ta:'',luu_y:'',trang_thai:tt,ly_do_bo:'',nguoi_tao:'Người A',tao_luc:nay,cap_nhat_luc:nay,anh:null,ngay_test:null,chuan_bi:{},ke_hoach_test:{}},x||{});
+    sua_tt:'chua_giao',sua_nguoi:'',sua_yeu_cau:'',sua_xong:null,mo_ta:'',luu_y:'',trang_thai:tt,ly_do_bo:'',nguoi_tao:'Người A',tao_luc:nay,cap_nhat_luc:nay,anh:null,ngay_test:null,chuan_bi:{},ke_hoach_test:{},tk_khau:'',tk_nguoi:'',tk_han:null,xoa_luc:null,xoa_nguoi:'',xoa_ly_do:''},x||{});
   const ds=[
     hs(1,'MAU27001','Áo polo dài tay phối cổ, phong cách học đường','dang_xem',{ly_do:'Dáng dễ mặc, hợp bé lớn',anh:'v1'}),
     hs(2,'MAU27002','Bộ áo khoác có mũ phối quần ống rộng','chon_lam',{gioi:'gai',loai:'Bộ',mua:'Thu Đông',link_goc:'https://example.com/thu-muc/2-goc',sua_tt:'dang_lam',sua_nguoi:'Người B',sua_yeu_cau:'Bỏ chữ trên ảnh, thêm mã ở góc, chỉnh màu cho đúng',anh:'v1'}),
     hs(3,'MAU27003','Quần dài ống rộng thể thao sọc','co_media',{loai:'Quần',link_goc:'https://example.com/thu-muc/3-goc',link_anh:'https://example.com/thu-muc/3-anh',link_video:'https://example.com/thu-muc/3-video',so_anh:9,so_video:1,sua_tt:'da_duyet',
       mo_ta:'Quần dài ống rộng, cạp chun, sọc dọc hai bên ống.\n- Dễ phối áo thun, áo nỉ\n- Mặc đi học, đi chơi',bang_size:'130: 22–27 kg\n140: 27–32 kg\n150: 32–38 kg',chat_lieu:'Chưa xác minh trên mẫu thật',mau_sac:'Ghi, Đen',gia_ban:'Dự kiến 2 mức, chờ chốt',gia_nhap:'(ví dụ) chờ báo giá',luu_y:'Chưa có mẫu thật: không cam kết chất liệu',anh:'v1'}),
     hs(4,'MAU27004','Chân váy xếp ly cạp chun','bo',{gioi:'gai',loai:'Váy',ly_do_bo:'Trùng kiểu với mẫu đã có'}),
-    hs(5,'MAU27005','Áo len cổ tròn dệt kim','dang_xem',{mua:'Thu Đông',nguon_loai:'suu_tam',nguon_link:''})
+    hs(5,'MAU27005','Áo len cổ tròn dệt kim','dang_xem',{mua:'Thu Đông',nguon_loai:'suu_tam',nguon_link:''}),
+    hs(6,'MAU27006','Áo khoác gió hai lớp, mũ rời, phản quang','cho_duyet',{mua:'Thu Đông',chat_lieu:'Vải gió chống thấm, lót lưới',gia_ban:'329.000',gia_nhap:'(ví dụ) 145.000',ly_do:'Mẫu đang bán chạy trên Taobao, dáng rộng hợp bé 9–13 tuổi',anh:'v1'}),
+    hs(7,'MAU27007','Váy liền thân cổ sen tay bồng','cho_duyet',{gioi:'gai',loai:'Váy',mua:'Xuân Hè',gia_ban:'259.000',ly_do:'Khách hỏi nhiều kiểu cổ sen',anh:'v1'}),
+    hs(8,'MAU27008','Bộ nỉ thể thao in số','cho_duyet',{loai:'Bộ',mua:'',nguon_link:'',nguon_loai:'xuong'}),
+    hs(9,'MAU27009','Quần jean ống suông wash nhẹ','chon_lam',{loai:'Quần',tk_khau:'ban_ve',tk_nguoi:'Người C',tk_han:'2026-12-20',anh:'v1'}),
+    hs(10,'MAU27010','Áo sơ mi kẻ caro cổ đức','chon_lam',{tk_khau:'may_mau',tk_nguoi:'Xưởng mẫu',tk_han:'2026-12-30'}),
+    hs(11,'MAU27011','Áo thun cotton in hình','test_1',{link_anh:'https://example.com/thu-muc/11-anh',mo_ta:'Áo thun cotton',ngay_test:'2026-12-22',anh:'v1'})
   ];
   const mau=['#6d3fc4','#0f7b4b','#b26a00','#c62828','#2b6cb0'];
   const anh={};ds.forEach((h,i)=>{if(h.anh)anh[h.id]=mockAnh(h.ma.slice(-3),mau[i%5]);});
-  return {ds,anh,nk:{1:[{luc:nay,nguoi:'Người A',vai:'lam',viec:'tao',tu:'',den:'dang_xem',ghi_chu:''}]},seq:5};
+  return {ds,anh,nk:{1:[{luc:nay,nguoi:'Người A',vai:'lam',viec:'tao',tu:'',den:'dang_xem',ghi_chu:''}]},seq:ds.length};
 }
 function mockGoi(method,body,qs){
   if(!MOCK)MOCK=mock();
@@ -246,7 +294,8 @@ function mockGoi(method,body,qs){
   if(method==='GET'){
     if(qs&&qs.startsWith('nhatky='))return {status:200,body:{ds:MOCK.nk[qs.slice(7)]||[]}};
     let ds=JSON.parse(JSON.stringify(MOCK.ds));
-    if(vai==='xem')ds=ds.filter(h=>h.trang_thai==='co_media');
+    if(vai!=='quan_ly')ds=ds.filter(h=>!h.xoa_luc);
+    if(vai==='xem')ds=ds.filter(h=>XEM_DUOC.includes(h.trang_thai));
     if(vai!=='quan_ly')ds.forEach(h=>delete h.gia_nhap);
     return {status:200,body:{at:Date.now(),vai,ds}};
   }
@@ -258,6 +307,22 @@ function mockGoi(method,body,qs){
     h.ma=String(body.ma).toUpperCase();MOCK.ds.unshift(h);ghi(h.id,'tao','','dang_xem');
     return {status:200,body:{ok:true,id:h.id}};
   }
+  if(body.action==='trang_thai'&&vai!=='quan_ly'&&body.den!=='cho_duyet')return {status:403,body:{error:'Chỉ quản lý được duyệt, bỏ hoặc chuyển bước mẫu'}};
+  if(body.action==='xoa'||body.action==='khoi_phuc'){
+    if(vai!=='quan_ly')return {status:403,body:{error:'Chỉ quản lý được xóa hoặc khôi phục mẫu'}};
+    if(body.action==='xoa'&&String(body.ly_do||'').trim().length<3)return {status:400,body:{error:'Xóa mẫu cần ghi lý do (ít nhất 3 ký tự)'}};
+    let xong=0;for(const id of body.ids){const x=MOCK.ds.find(y=>y.id===id);if(!x)continue;
+      if(body.action==='xoa'){x.xoa_luc=nay;x.xoa_nguoi=body.nguoi;x.xoa_ly_do=body.ly_do;}else{x.xoa_luc=null;x.xoa_nguoi='';x.xoa_ly_do='';}
+      ghi(id,body.action,'','',body.ly_do||'');xong++;}
+    return {status:200,body:{ok:true,xong,loi:[]}};
+  }
+  if(body.action==='trang_thai'&&Array.isArray(body.ids)){
+    const loi=[];let xong=0;
+    for(const id of body.ids){const x=MOCK.ds.find(y=>y.id===id);const e=x?mockLoiChuyen(x,body.den,body.ghi_chu,vai):'Không có hồ sơ mẫu này';
+      if(e){loi.push({id,ma:x?x.ma:'',error:e});continue;}
+      ghi(x.id,'trang_thai',x.trang_thai,body.den,body.ghi_chu);x.ly_do_bo=body.den==='bo'?body.ghi_chu:'';x.trang_thai=body.den;x.cap_nhat_luc=nay;xong++;}
+    return {status:xong||!loi.length?200:400,body:{ok:xong>0,xong,loi,error:xong?'':(loi[0]||{}).error}};
+  }
   const h=MOCK.ds.find(x=>x.id===body.id);
   if(!h)return {status:404,body:{error:'Không có hồ sơ mẫu này'}};
   h.cap_nhat_luc=nay;
@@ -266,11 +331,22 @@ function mockGoi(method,body,qs){
   else if(body.action==='ke_hoach'){for(const [k] of KE_HOACH_TEST)if(k in body)h.ke_hoach_test[k]=body[k];ghi(h.id,'ke_hoach','','','(lưu thử)');}
   else if(body.action==='chuan_bi'){if(body.xong)h.chuan_bi[body.muc]={nguoi:body.nguoi,luc:nay};else delete h.chuan_bi[body.muc];ghi(h.id,'chuan_bi','',body.xong?'xong':'chua',(CHUAN_BI.find(m=>m.k===body.muc)||{}).ten);}
   else if(body.action==='trang_thai'){
-    if((body.den==='bo'||h.trang_thai==='bo')&&String(body.ghi_chu||'').trim().length<3)return {status:400,body:{error:'Cần ghi lý do (ít nhất 3 ký tự)'}};
-    if(body.den==='co_media'){const th=thieu(h);if(th.length)return {status:400,body:{error:'Chưa đủ để coi là đã có media, còn thiếu: '+th.join(', ')}};}
+    const e=mockLoiChuyen(h,body.den,body.ghi_chu,vai);if(e)return {status:400,body:{error:e}};
     ghi(h.id,'trang_thai',h.trang_thai,body.den,body.ghi_chu);h.ly_do_bo=body.den==='bo'?body.ghi_chu:'';h.trang_thai=body.den;
   }else if(body.action==='anh'){h.anh=nay;MOCK.anh[h.id]=body.du_lieu;ghi(h.id,'anh');}
   return {status:200,body:{ok:true}};
+}
+
+/* Bản thu nhỏ của loiChuyen (src/lib/mau.ts) cho chế độ chạy thử. */
+function mockLoiChuyen(h,den,gc,vai){
+  gc=String(gc||'').trim();
+  if(h.trang_thai===den)return 'Mẫu đang ở trạng thái "'+TT[den]+'" rồi';
+  if(!(CHUYEN[h.trang_thai]||[]).includes(den))return 'Không chuyển thẳng từ "'+(TT[h.trang_thai]||h.trang_thai)+'" sang "'+(TT[den]||den)+'" được';
+  if(vai!=='quan_ly'&&!(h.trang_thai==='dang_xem'&&den==='cho_duyet'))return 'Chỉ quản lý được duyệt, bỏ hoặc chuyển bước mẫu';
+  if(den==='test_1'&&!h.ngay_test)return 'Cần lên lịch ngày chạy test (tab Lịch test) trước khi đưa vào test';
+  if((den==='bo'||h.trang_thai==='bo')&&gc.length<3)return 'Cần ghi lý do (ít nhất 3 ký tự)';
+  if(den==='co_media'){const th=thieu(h);if(th.length)return 'Chưa đủ để coi là đã có media, còn thiếu: '+th.join(', ');}
+  return '';
 }
 
 /* ---------- gọi máy chủ ---------- */
@@ -366,7 +442,8 @@ async function tai(){
     const r=await goi('GET');
     if(r.status===401){S.key='';store.set('mk_mau_key','');S.tk='';store.set('mk_mau_tk','');S.busy=false;hoiMa('Phiên đăng nhập hết hạn hoặc mã cũ không còn dùng được. Đăng nhập lại.');return;}
     if(r.status!==200||!r.body||!Array.isArray(r.body.ds))throw new Error(r.body&&r.body.error||'máy chủ không trả danh sách');
-    S.ds=r.body.ds;S.vai=r.body.vai;S.at=Date.now();
+    /* Mẫu đã xóa (chỉ quản lý nhận) tách riêng: mọi danh sách, lịch, đếm chỉ dùng S.ds. */
+    S.ds=r.body.ds.filter(h=>!h.xoa_luc);S.daXoa=r.body.ds.filter(h=>h.xoa_luc);S.vai=r.body.vai;S.at=Date.now();
     if(r.body.ten){S.tk=r.body.ten;S.ten=r.body.ten;store.set('mk_mau_tk',S.tk);store.set('mk_mau_ten',S.tk);}
   }catch(e){S.err='Chưa đọc được danh sách ('+(e.message&&e.name!=='AbortError'&&e.name!=='TypeError'?e.message:loiMang(e))+'). Bấm "Tải lại".';}
   S.busy=false;ve();
@@ -387,10 +464,11 @@ function ve(){
   /* đang tải lại thì giữ S.mo: hồ sơ vừa thêm chưa có trong danh sách cũ */
   if(!S.busy)S.mo=null;
   const tabs=mk('div','tabs');
-  for(const [k,t] of [['mau','Mẫu mới']].concat(duocGhi()?[['lich','Lịch test']]:[],[['ban','Mã bán tốt']])){const b=mk('button',S.tab===k?'on':'',t);b.type='button';b.addEventListener('click',()=>{S.tab=k;ve();if(k==='ban'&&!S.ban.data&&!S.ban.busy)taiBan();});tabs.append(b);}
+  for(const [k,t] of [['mau','Danh sách mẫu']].concat(duocGhi()?[['duyet','Duyệt thiết kế'+(demCho()?' ('+demCho()+')':'')],['lich','Lịch test']]:[],[['ban','Mã bán tốt']])){const b=mk('button',S.tab===k?'on':'',t);b.type='button';b.addEventListener('click',()=>{S.tab=k;S.duyet.msg='';ve();if(k==='ban'&&!S.ban.data&&!S.ban.busy)taiBan();});tabs.append(b);}
   body.append(tabs);
   if(S.tab==='ban'){veBan(body);return;}
   if(S.tab==='lich'&&duocGhi()){veLich(body);return;}
+  if(S.tab==='duyet'&&duocGhi()){veDuyet(body);return;}
   veDanhSach(body);
 }
 
@@ -407,12 +485,14 @@ function veDanhSach(body){
   body.append(bar);
   if(S.vai!=='xem'){
     const loc=mk('div','loc');
-    for(const [k,t] of [['tat','Tất cả'],['dang_xem',TT.dang_xem],['chon_lam',TT.chon_lam],['co_media',TT.co_media],['bo',TT.bo]]){
+    for(const [k,t] of [['tat','Tất cả'],['dang_xem',TT.dang_xem],['cho_duyet',TT.cho_duyet],['chon_lam',TT.chon_lam],['co_media',TT.co_media],['test_1',TT.test_1],['bo',TT.bo]]){
       const n=k==='tat'?S.ds.length:S.ds.filter(h=>h.trang_thai===k).length;
       const b=mk('button',S.loc===k?'on':'',t+' ('+n+')');b.type='button';b.addEventListener('click',()=>{S.loc=k;ve();});loc.append(b);
     }
+    if(S.vai==='quan_ly'&&S.daXoa.length){const b=mk('button',S.loc==='da_xoa'?'on':'','Đã xóa ('+S.daXoa.length+')');b.type='button';b.addEventListener('click',()=>{S.loc='da_xoa';ve();});loc.append(b);}
     body.append(loc);
   }
+  if(S.loc==='da_xoa'&&S.vai==='quan_ly'){veDaXoa(body);return;}
   const luoi=mk('div');body.append(luoi);veLuoi(luoi);
 }
 function veLuoi(luoi){
@@ -627,6 +707,7 @@ function veHoSo(h){
   }
 
   w.append(veTrangThai(h),veLichMau(h,false),veForm(h),veNhatKy(h));
+  if(S.vai==='quan_ly'&&coXoa())w.append(veXoa(h));
   return w;
 }
 
@@ -647,13 +728,15 @@ function veTrangThai(h){
     const t=thieu(h);
     hop.append(mk('div',t.length?'note':'m',t.length?'Để chuyển sang "Đã có media" còn thiếu: '+t.join(', ')+'.':'Đã đủ link thư mục, ảnh đại diện và mô tả. Quản lý duyệt là xong.'));
   }
-  if(S.vai!=='quan_ly'){hop.append(mk('div','m','Chọn, bỏ và duyệt mẫu do quản lý bấm.'));return hop;}
-  const buoc=CHUYEN[h.trang_thai];
-  if(!buoc){hop.append(mk('div','m','Mẫu đang ở bước của đợt sau, trang này chưa đổi được.'));return hop;}
+  if(!CHUYEN[h.trang_thai]){hop.append(mk('div','m','Mẫu đang ở bước của đợt sau, trang này chưa đổi được.'));return hop;}
+  if(h.trang_thai==='co_media'&&!h.ngay_test)hop.append(mk('div','m','Lên lịch ngày chạy test (bên dưới hoặc tab Lịch test) rồi mới đưa vào test quảng cáo.'));
+  if(h.trang_thai==='cho_duyet'&&S.vai!=='quan_ly')hop.append(mk('div','m','Đã đưa duyệt. Quản lý duyệt ở tab "Duyệt thiết kế".'));
+  const buoc=CHUYEN[h.trang_thai].filter(den=>duocChuyen(h.trang_thai,den));
+  if(!buoc.length){hop.append(mk('div','m','Duyệt, bỏ và chuyển bước mẫu do quản lý bấm.'));return hop;}
   const gc=mk('textarea');gc.placeholder='Ghi chú (bắt buộc khi bỏ mẫu hoặc mở lại mẫu đã bỏ)';gc.maxLength=500;
   const m=mk('div','msg'),nut=mk('div','nut');
   for(const den of buoc){
-    const b=mk('button',den==='bo'?'danger':den==='dang_xem'?'':'primary',h.trang_thai==='bo'&&den==='dang_xem'?'Mở lại mẫu':h.trang_thai==='co_media'&&den==='chon_lam'?'Làm lại media':NUT[den]);
+    const b=mk('button',den==='bo'?'danger':den==='dang_xem'||(h.trang_thai==='test_1'&&den==='co_media')?'':'primary',nutChuyen(h.trang_thai,den));
     b.type='button';
     b.addEventListener('click',async()=>{
       const nguoi=layTen(m);if(!nguoi)return;
@@ -675,6 +758,7 @@ const NHOM=[
   ['Nhận diện',true,[['ten','Tên gợi ý','text',150],['thuong_hieu','Thương hiệu','chon',{'':'Chưa chọn','Magickids':'Magickids','Annie Baby':'Annie Baby'}],['gioi','Bé trai / bé gái','chon',GIOI],['loai','Loại','chon',LOAI],['mua','Mùa, đợt bán dự kiến','text',60]]],
   ['Nguồn mẫu',true,[['nguon_loai','Loại nguồn','chon',NGUON],['nguon_link','Link nguồn (https)','link'],['nguon_shop','Shop nguồn','text',100],['ly_do','Lý do chọn','area',500],['thong_tin_nguon','Thông tin sản phẩm nguồn','area',8000],['phan_tich','Phân tích sản phẩm','area',8000]]],
   ['Thông tin thật',false,[['chat_lieu','Chất liệu','area',300],['mau_sac','Màu','text',200],['bang_size','Bảng size','area',2000],['co_mau_that','Đã có mẫu thật','bool'],['ngay_mau_ve','Ngày mẫu về','date'],['gia_ban','Giá bán dự kiến','area',200],['gia_nhap','Giá nhập, giá sản xuất (chỉ quản lý thấy)','area',200]]],
+  ['Thiết kế mẫu',false,[['tk_khau','Khâu đang làm','chon',Object.assign({'':'Chưa ghi khâu'},Object.fromEntries(TK_KHAU))],['tk_nguoi','Ai làm','text',40],['tk_han','Hạn khâu này','date']]],
   ['Media',true,[['link_goc','Thư mục ảnh gốc (https)','link'],['link_anh','Thư mục ảnh đã chỉnh (https)','link'],['link_video','Thư mục video (https)','link'],['link_shopee','Thư mục ảnh Shopee (https)','link'],['so_anh','Số ảnh đã chỉnh','num'],['so_video','Số video','num'],['sua_tt','Việc chỉnh ảnh','chon',SUA],['sua_nguoi','Người chỉnh','text',40],['sua_yeu_cau','Yêu cầu chỉnh','area',1000],['sua_xong','Ngày chỉnh xong','date']]],
   ['Mô tả cơ bản',true,[['mo_ta','Mô tả cơ bản (tên bán, 3–5 ý chính)','area',4000],['luu_y','Lưu ý (điều chưa xác minh, không được cam kết)','area',1000]]]
 ];
@@ -759,6 +843,7 @@ function veForm(h){
     hop.append(l,i,mk('div','m','Mã tạm dùng tới khi cho sản xuất mới cấp mã chính thức. Mẫu mới vào trạng thái "Đang xem".'));o.ma=i;w.append(hop);
   }
   for(const [ten,mo,ds] of NHOM){
+    if(ten==='Thiết kế mẫu'&&!coTk())continue;
     const d=mk('details','nhom');d.open=moi?(ten==='Nhận diện'||ten==='Nguồn mẫu'):mo;d.append(mk('summary',null,ten));
     const trong=mk('div');
     for(const [k,nhan,kieu,opt] of ds){
@@ -837,6 +922,9 @@ function veLichMau(h,coTen){
   dat.addEventListener('click',async()=>{if(!d.value){m.className='msg err';m.textContent='Chọn ngày trước.';return;}dat.disabled=true;await ghiLich({action:'lich',id:h.id,ngay_test:d.value},m);dat.disabled=false;});
   hang.append(d,dat);
   if(h.ngay_test){const bo=mk('button',null,'Bỏ lịch');bo.type='button';bo.addEventListener('click',async()=>{bo.disabled=true;await ghiLich({action:'lich',id:h.id,ngay_test:null},m);bo.disabled=false;});hang.append(bo);}
+  if(coTen&&h.trang_thai==='co_media'&&h.ngay_test&&duocChuyen('co_media','test_1')){const t=mk('button','primary',nutChuyen('co_media','test_1'));t.type='button';
+    t.addEventListener('click',async()=>{t.disabled=true;await ghiLich({action:'trang_thai',ids:[h.id],den:'test_1'},m);t.disabled=false;});hang.append(t);}
+  if(coTen&&h.trang_thai==='test_1')hang.append(mk('span','nhan test_1',TT.test_1));
   if(coTen){const mo=mk('button',null,'Mở hồ sơ');mo.type='button';mo.addEventListener('click',()=>{S.tab='mau';S.mo=h.id;S.nk=null;ve();window.scrollTo(0,0);});hang.append(mo);}
   hop.append(hang);
   if(!h.ngay_test){hop.append(mk('div','m','Đặt ngày xong, trang tự xếp hạn 3 việc chuẩn bị: thông tin sản phẩm (trước 7 ngày); kế hoạch, kịch bản bán hàng và bài bán hàng (trước 2 ngày).'),veKeHoach(h,m),m);return hop;}
@@ -917,9 +1005,197 @@ function veLich(body){
   if(mo)body.append(veLichMau(mo,true));
 }
 
+/* ---------- Duyệt thiết kế: Chờ duyệt (duyệt khả thi) và Đang thiết kế mẫu ---------- */
+const demCho=()=>S.ds.filter(h=>h.trang_thai==='cho_duyet').length;
+/* Máy chủ đã chạy migration 0058 (có cột khâu thiết kế) chưa. */
+const coTk=()=>!S.ds.length||S.ds[0].tk_khau!==undefined;
+const moHoSo=h=>{S.mo=h.id;S.nk=null;ve();window.scrollTo(0,0);};
+/* Đổi trạng thái một hoặc nhiều mẫu; kết quả hiện ở đầu tab. */
+async function doiNhieu(ids,den,gc,m){
+  const nguoi=layTen(m);if(!nguoi)return false;
+  m.className='msg';m.textContent='Đang ghi…';
+  try{
+    const r=await goi('POST',{action:'trang_thai',ids,den,ghi_chu:gc||'',nguoi});
+    const b=r.body||{};
+    if(r.status!==200&&!Array.isArray(b.loi))throw new Error(b.error||'máy chủ chưa ghi được');
+    const loi=b.loi||[],xong=b.xong||0;
+    S.duyet.loi=!!loi.length;
+    S.duyet.msg=(xong?'Đã chuyển '+xong+' mẫu sang "'+TT[den]+'" lúc '+hhmm(Date.now())+'.':'Chưa chuyển được mẫu nào.')+loi.map(x=>'\n· '+(x.ma||('#'+x.id))+': '+x.error).join('');
+    S.duyet.chon.clear();S.duyet.bo=null;S.nk=null;await tai();return true;
+  }catch(e){m.className='msg err';m.textContent=e.name==='AbortError'||e.name==='TypeError'?loiMang(e):e.message;return false;}
+}
+function oDuyet(k,v,link){
+  const a=[mk('div','k',k)];
+  if(link&&v){const x=mk('div','v'),l=mk('a',null,gonLink(v));l.href=v;l.target='_blank';l.rel='noopener noreferrer';x.append(l);a.push(x);}
+  else a.push(mk('div','v'+(String(v||'').trim()?'':' chua'),String(v||'').trim()||'chưa có'));
+  return a;
+}
+function theDuyet(h){
+  const D=S.duyet,ql=S.vai==='quan_ly',chonDuoc=CHUYEN[h.trang_thai].some(den=>duocChuyen(h.trang_thai,den));
+  const c=mk('div','dthe'+(D.chon.has(h.id)?' chon':''));
+  const hinh=khungAnh(h);
+  if(chonDuoc){const t=mk('div','tick',D.chon.has(h.id)?'✓':'');t.setAttribute('role','checkbox');t.setAttribute('aria-checked',String(D.chon.has(h.id)));t.tabIndex=0;t.title='Chọn để duyệt nhiều mẫu một lần';
+    const bam=()=>{D.chon.has(h.id)?D.chon.delete(h.id):D.chon.add(h.id);ve();};
+    t.addEventListener('click',bam);t.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();bam();}});hinh.append(t);}
+  const t=mk('div','t'),dau=mk('div');dau.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+  dau.append(mk('span','code',h.ma),mk('span','nhan '+h.trang_thai,TT[h.trang_thai]));
+  t.append(dau,mk('div',null,h.ten||'(chưa đặt tên)'));
+  const tt=mk('div','tt');
+  tt.append(...oDuyet('Loại',h.loai),...oDuyet('Trai / gái',h.gioi?GIOI[h.gioi]:''),...oDuyet('Mùa',h.mua),...oDuyet('Link nguồn',h.nguon_link,true));
+  if(ql)tt.append(...oDuyet('Giá vốn dự kiến',h.gia_nhap));
+  tt.append(...oDuyet('Giá bán dự kiến',h.gia_ban),...oDuyet('Chất liệu',h.chat_lieu),...oDuyet('Lý do chọn',h.ly_do));
+  t.append(tt);
+  const m=mk('div','msg'),nut=mk('div','nut');
+  if(D.bo===h.id){
+    const lyDo=mk('input');lyDo.placeholder='Lý do bỏ (bắt buộc)';lyDo.maxLength=500;
+    const ok=mk('button','danger','Xác nhận bỏ'),huy=mk('button',null,'Thôi');ok.type=huy.type='button';
+    ok.addEventListener('click',async()=>{if(lyDo.value.trim().length<3){m.className='msg err';m.textContent='Ghi lý do bỏ (ít nhất 3 ký tự).';return;}ok.disabled=true;if(!await doiNhieu([h.id],'bo',lyDo.value,m))ok.disabled=false;});
+    huy.addEventListener('click',()=>{D.bo=null;ve();});
+    nut.append(lyDo,ok,huy);setTimeout(()=>{try{lyDo.focus();}catch(e){}},0);
+  }else{
+    for(const den of CHUYEN[h.trang_thai].filter(d=>duocChuyen(h.trang_thai,d))){
+      const b=mk('button',den==='bo'?'danger':den==='dang_xem'?'':'primary',nutChuyen(h.trang_thai,den));b.type='button';
+      b.addEventListener('click',async()=>{if(den==='bo'){D.bo=h.id;ve();return;}nut.querySelectorAll('button').forEach(x=>x.disabled=true);if(!await doiNhieu([h.id],den,'',m))nut.querySelectorAll('button').forEach(x=>x.disabled=false);});
+      nut.append(b);
+    }
+    const hs=mk('button',null,'Hồ sơ');hs.type='button';hs.style.flex='0 0 auto';hs.addEventListener('click',()=>moHoSo(h));nut.append(hs);
+  }
+  t.append(nut,m);c.append(hinh,t);return c;
+}
+function hangThietKe(h,nay){
+  const tre=!!(h.tk_han&&h.tk_han<nay);
+  const r=mk('div','dtk'+(tre?' tre':''));
+  const k=khungAnh(h);k.style.cursor='pointer';k.addEventListener('click',()=>moHoSo(h));
+  const g=mk('div','giua');
+  g.append(mk('div',null,h.ma+(h.ten?' · '+h.ten:'')));g.firstChild.style.fontWeight='600';
+  const b=mk('div','buoc'),vt=TK_KHAU.findIndex(([v])=>v===h.tk_khau);
+  TK_KHAU.forEach(([v,t],i)=>b.append(mk('span',i<vt?'qua':i===vt?'nay':'',(i<vt?'✓ ':'')+t)));
+  g.append(b);
+  const tt=mk('div','m');
+  tt.append(document.createTextNode((h.tk_khau?'':'Chưa ghi khâu · ')+'Ai làm: '+(h.tk_nguoi||'chưa có')+' · '));
+  const han=mk('span','han'+(tre?' tre':''),h.tk_han?((tre?'Quá hạn ':'Hạn ')+thuVN(h.tk_han)+' '+ngayVN(h.tk_han)):'Hạn: chưa có');tt.append(han);g.append(tt);
+  const m=mk('div','msg');
+  if(coTk()){
+    const f=mk('div','sua3');
+    const sk=mk('select');for(const [v,t] of [['','Chưa ghi khâu']].concat(TK_KHAU)){const o=mk('option',null,t);o.value=v;sk.append(o);}sk.value=h.tk_khau||'';sk.setAttribute('aria-label','Khâu');
+    const sn=mk('input');sn.value=h.tk_nguoi||'';sn.placeholder='Ai làm';sn.maxLength=40;
+    const sh=mk('input');sh.type='date';sh.value=h.tk_han||'';sh.setAttribute('aria-label','Hạn');
+    const lu=mk('button','primary','Lưu');lu.type='button';
+    lu.addEventListener('click',async()=>{
+      const body={action:'sua',id:h.id};
+      if(sk.value!==(h.tk_khau||''))body.tk_khau=sk.value;
+      if(sn.value.trim()!==(h.tk_nguoi||''))body.tk_nguoi=sn.value.trim();
+      if(sh.value!==(h.tk_han||''))body.tk_han=sh.value||null;
+      if(Object.keys(body).length<3){m.className='msg';m.textContent='Chưa đổi gì.';return;}
+      const nguoi=layTen(m);if(!nguoi)return;body.nguoi=nguoi;
+      lu.disabled=true;m.className='msg';m.textContent='Đang ghi…';
+      try{const r=await goi('POST',body);if(r.status!==200)throw new Error(r.body.error||'máy chủ chưa ghi được');S.nk=null;await tai();}
+      catch(e){m.className='msg err';m.textContent=e.name==='AbortError'||e.name==='TypeError'?loiMang(e):e.message;lu.disabled=false;}
+    });
+    f.append(sk,sn,sh,lu);g.append(f);
+  }
+  const nut=mk('div','nut');
+  if(duocChuyen('chon_lam','co_media')){
+    const th=thieu(h),d=mk('button',th.length?'':'primary',nutChuyen('chon_lam','co_media'));d.type='button';
+    if(th.length)d.title='Còn thiếu: '+th.join(', ');
+    d.addEventListener('click',async()=>{d.disabled=true;if(!await doiNhieu([h.id],'co_media','',m))d.disabled=false;});nut.append(d);
+  }
+  const hs=mk('button',null,'Hồ sơ');hs.type='button';hs.addEventListener('click',()=>moHoSo(h));nut.append(hs);
+  g.append(nut,m);r.append(k,g);return r;
+}
+function veDuyet(body){
+  const D=S.duyet,ql=S.vai==='quan_ly',nay=homNayVN();
+  const cho=S.ds.filter(h=>h.trang_thai==='cho_duyet'),dx=S.ds.filter(h=>h.trang_thai==='dang_xem');
+  const thayDuoc=new Set(cho.concat(D.xemThem?dx:[]).map(h=>h.id));for(const id of [...D.chon])if(!thayDuoc.has(id))D.chon.delete(id);
+  body.append(mk('p','info',ql?'Duyệt khả thi cho thiết kế mẫu. Đây không phải duyệt sản xuất: không tạo đơn xưởng, không lên quảng cáo, không nhắn ai. Chạm ô vuông trên ảnh để chọn nhiều mẫu.':'Đưa mẫu đang xem vào hàng chờ để quản lý duyệt; ghi khâu, người làm, hạn cho các mẫu đang thiết kế.'));
+  if(!S.tk)body.append(oTen());
+  if(D.msg){const x=mk('div','msg '+(D.loi?'err':'ok'),D.msg);x.style.marginBottom='8px';body.append(x);}
+
+  const dau1=mk('div','muc');dau1.append(mk('h2',null,'Chờ duyệt ('+cho.length+')'));
+  const chonHet=(ds,o)=>{if(!ds.length)return;const b=mk('button',null,ds.every(h=>D.chon.has(h.id))?'Bỏ chọn':'Chọn cả '+ds.length);b.type='button';
+    b.addEventListener('click',()=>{const het=ds.every(h=>D.chon.has(h.id));ds.forEach(h=>het?D.chon.delete(h.id):D.chon.add(h.id));ve();});o.append(b);};
+  if(ql)chonHet(cho,dau1);
+  body.append(dau1);
+  if(cho.length){const g=mk('div','dt');cho.forEach(h=>g.append(theDuyet(h)));body.append(g);}
+  else body.append(mk('div','rong','Không có mẫu nào chờ duyệt.'+(dx.length?' Mở phần "Đang xem" bên dưới để '+(ql?'duyệt thẳng':'đưa duyệt')+'.':'')));
+
+  const d=mk('details','nhom');d.open=D.xemThem;d.style.marginTop='12px';
+  d.append(mk('summary',null,'Đang xem, chưa đưa duyệt ('+dx.length+')'));
+  d.addEventListener('toggle',()=>{if(D.xemThem!==d.open){D.xemThem=d.open;ve();}});
+  if(D.xemThem){const tr=mk('div'),hang=mk('div','bar');chonHet(dx,hang);tr.append(hang);const g=mk('div','dt');dx.forEach(h=>g.append(theDuyet(h)));tr.append(g);d.append(tr);}
+  body.append(d);
+
+  if(D.chon.size){
+    const ds=S.ds.filter(h=>D.chon.has(h.id)),gom=mk('div','gom'),m=mk('div','msg');m.style.width='100%';m.style.color='#fff';
+    gom.append(mk('b',null,'Đã chọn '+ds.length+' mẫu'));
+    const lyDo=mk('input');lyDo.placeholder='Lý do (bắt buộc khi bỏ)';lyDo.maxLength=500;
+    const nutGom=(den,cls)=>{const hop=ds.filter(h=>duocChuyen(h.trang_thai,den));if(!hop.length)return;
+      const b=mk('button',cls,(den==='dang_xem'?'Để xem thêm':den==='bo'?'Bỏ':nutChuyen(hop[0].trang_thai,den).replace('Duyệt thẳng làm mẫu','Duyệt làm mẫu'))+' ('+hop.length+')');b.type='button';
+      b.addEventListener('click',async()=>{if(den==='bo'&&lyDo.value.trim().length<3){m.className='msg err';m.style.color='#ffb4b4';m.textContent='Ghi lý do bỏ (ít nhất 3 ký tự).';return;}
+        gom.querySelectorAll('button').forEach(x=>x.disabled=true);if(!await doiNhieu(hop.map(h=>h.id),den,den==='bo'?lyDo.value:'',m))gom.querySelectorAll('button').forEach(x=>x.disabled=false);});
+      gom.append(b);};
+    nutGom('cho_duyet','primary');nutGom('chon_lam','primary');nutGom('dang_xem','');
+    if(ql||ds.some(h=>duocChuyen(h.trang_thai,'bo'))){lyDo.placeholder='Lý do (bắt buộc khi bỏ, xóa)';gom.append(lyDo);nutGom('bo','danger');}
+    if(ql&&coXoa()){const x=mk('button','danger','Xóa ('+ds.length+')');x.type='button';
+      x.addEventListener('click',async()=>{if(lyDo.value.trim().length<3){m.className='msg err';m.style.color='#ffb4b4';m.textContent='Ghi lý do xóa (ít nhất 3 ký tự).';return;}
+        if(!confirm('Xóa '+ds.length+' mẫu: '+ds.map(h=>h.ma).join(', ')+'?\nMẫu ẩn khỏi mọi danh sách, khôi phục được ở Danh sách mẫu → "Đã xóa".'))return;
+        gom.querySelectorAll('button').forEach(b=>b.disabled=true);if(!await xoaNhieu('xoa',ds.map(h=>h.id),lyDo.value,m))gom.querySelectorAll('button').forEach(b=>b.disabled=false);});
+      gom.append(x);}
+    const huy=mk('button',null,'Bỏ chọn');huy.type='button';huy.addEventListener('click',()=>{D.chon.clear();ve();});gom.append(huy,m);
+    body.append(gom);
+  }
+
+  const tk=S.ds.filter(h=>h.trang_thai==='chon_lam').sort((a,b)=>(a.tk_han||'9999').localeCompare(b.tk_han||'9999'));
+  const treN=tk.filter(h=>h.tk_han&&h.tk_han<nay).length;
+  const dau2=mk('div','muc');dau2.append(mk('h2',null,'Đang thiết kế ('+tk.length+')'));if(treN)dau2.append(mk('span','han tre',treN+' mẫu quá hạn'));body.append(dau2);
+  if(!coTk())body.append(mk('div','note','Máy chủ chưa bật phần ghi khâu thiết kế (chờ chạy migration 0058). Vẫn duyệt được.'));
+  if(tk.length)tk.forEach(h=>body.append(hangThietKe(h,nay)));else body.append(mk('div','rong','Chưa có mẫu nào đang thiết kế.'));
+  const choTest=S.ds.filter(h=>h.trang_thai==='co_media').length;
+  if(choTest)body.append(mk('p','info',choTest+' mẫu đã có media, chờ test quảng cáo: xếp ngày ở tab "Lịch test", rồi bấm "Đưa vào test quảng cáo".'));
+}
+
+/* ---------- Xóa mẫu: xóa mềm, chỉ quản lý; mẫu đã xóa nằm ở mục "Đã xóa", khôi phục được ---------- */
+const coXoa=()=>!S.ds.length||S.ds[0].xoa_luc!==undefined;
+async function xoaNhieu(action,ids,lyDo,m){
+  const nguoi=layTen(m);if(!nguoi)return false;
+  m.className='msg';m.textContent='Đang ghi…';
+  try{
+    const r=await goi('POST',{action,ids,ly_do:lyDo||'',nguoi});const b=r.body||{};
+    if(r.status!==200)throw new Error(b.error||'máy chủ chưa ghi được');
+    const loi=b.loi||[];
+    S.duyet.loi=!!loi.length;S.duyet.msg=(action==='xoa'?'Đã xóa ':'Đã khôi phục ')+(b.xong||0)+' mẫu lúc '+hhmm(Date.now())+'.'+(action==='xoa'?' Xem lại hoặc khôi phục ở Danh sách mẫu → "Đã xóa".':'')+loi.map(x=>'\n· '+(x.ma||('#'+x.id))+': '+x.error).join('');
+    S.duyet.chon.clear();S.nk=null;
+    if(action==='xoa'){S.mo=null;}
+    await tai();return true;
+  }catch(e){m.className='msg err';m.textContent=e.name==='AbortError'||e.name==='TypeError'?loiMang(e):e.message;return false;}
+}
+function veXoa(h){
+  const d=mk('details','nhom');d.append(mk('summary',null,'Xóa mẫu'));const t=mk('div');d.append(t);
+  t.append(mk('div','m','Dùng khi nhập nhầm, trùng mã hoặc không cần giữ hồ sơ. Mẫu ẩn khỏi mọi danh sách, lịch test và công cụ AI; ảnh, nhật ký vẫn giữ. Quản lý khôi phục được ở Danh sách mẫu → "Đã xóa". Muốn loại mẫu mà vẫn giữ trong danh sách thì dùng "Bỏ mẫu".'));
+  const lyDo=mk('input');lyDo.placeholder='Lý do xóa (bắt buộc)';lyDo.maxLength=500;lyDo.style.marginTop='8px';
+  const m=mk('div','msg'),b=mk('button','danger','Xóa mẫu '+h.ma);b.type='button';b.style.marginTop='8px';
+  b.addEventListener('click',async()=>{if(lyDo.value.trim().length<3){m.className='msg err';m.textContent='Ghi lý do xóa (ít nhất 3 ký tự).';return;}
+    b.disabled=true;if(await xoaNhieu('xoa',[h.id],lyDo.value,m)){S.tab='mau';ve();}else b.disabled=false;});
+  t.append(lyDo,b,m);return d;
+}
+function veDaXoa(body){
+  if(S.duyet.msg){const x=mk('div','msg '+(S.duyet.loi?'err':'ok'),S.duyet.msg);x.style.marginBottom='8px';body.append(x);}
+  body.append(mk('p','info','Mẫu đã xóa chỉ quản lý thấy. Khôi phục thì mẫu về đúng trạng thái trước khi xóa.'));
+  if(!S.tk)body.append(oTen());
+  if(!S.daXoa.length){body.append(mk('div','rong','Không có mẫu nào đã xóa.'));return;}
+  for(const h of S.daXoa.slice().sort((a,b)=>String(b.xoa_luc).localeCompare(String(a.xoa_luc)))){
+    const r=mk('div','dtk'),k=khungAnh(h),g=mk('div','giua'),m=mk('div','msg');
+    g.append(mk('div',null,h.ma+(h.ten?' · '+h.ten:'')));g.firstChild.style.fontWeight='600';
+    g.append(mk('div','m','Trạng thái trước khi xóa: '+(TT[h.trang_thai]||h.trang_thai)),mk('div','m','Xóa lúc '+ngayGio(h.xoa_luc)+' · '+(h.xoa_nguoi||'')+(h.xoa_ly_do?' · Lý do: '+h.xoa_ly_do:'')));
+    const b=mk('button','primary','Khôi phục');b.type='button';b.style.marginTop='6px';
+    b.addEventListener('click',async()=>{b.disabled=true;if(!await xoaNhieu('khoi_phuc',[h.id],'',m))b.disabled=false;});
+    g.append(b,m);r.append(k,g);body.append(r);
+  }
+}
+
 function veNhatKy(h){
   const d=mk('details','nhom');d.append(mk('summary',null,'Nhật ký'));const trong=mk('div');d.append(trong);
-  const VIEC={tao:'Thêm mẫu',sua:'Sửa hồ sơ',trang_thai:'Đổi trạng thái',anh:'Đổi ảnh đại diện',lich:'Đổi ngày test',chuan_bi:'Việc chuẩn bị',ke_hoach:'Sửa kế hoạch test'};
+  const VIEC={xoa:'Xóa mẫu',khoi_phuc:'Khôi phục mẫu',tao:'Thêm mẫu',sua:'Sửa hồ sơ',trang_thai:'Đổi trạng thái',anh:'Đổi ảnh đại diện',lich:'Đổi ngày test',chuan_bi:'Việc chuẩn bị',ke_hoach:'Sửa kế hoạch test'};
   const veDs=ds=>{
     trong.textContent='';
     if(!ds.length){trong.append(mk('div','m','Chưa có dòng nào.'));return;}
