@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
 import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
+import { chuanBiDon, soVoiThat, type CbdDon } from "./chuan-bi-don";
 import { doiSoatGop, tomTatDoiSoat } from "./doi-soat-don";
 import { danhDauLenPancake, hoanChuaLenPancake } from "./hoan-pancake";
 import { lenhNhap } from "./kho-lenh-nhap";
@@ -71,6 +72,28 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       const macDinh = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
       const d = await doiSoatGop(tu ?? macDinh);
       return { tu: tu ?? macDinh, doc_luc: vnTime(now), loi: d.loi, vtp: d.vtp, don_so_truoc: vnTime(d.donSoTruoc), ...tomTatDoiSoat(d.rows, { thang, chang, kenh, toiDa: toi_da }) };
+    })
+  );
+
+  server.registerTool(
+    "mk_kho_chuan_bi_don",
+    {
+      title: "Magickids: máy lọc đơn cho lượt chuẩn bị đơn (chỉ đọc)",
+      description:
+        "Danh sách đơn đi được và đơn bị giữ kèm lý do theo phiếu Chuẩn bị đơn: hỏa tốc riêng, Shopee cả 2 shop, TikTok, FB tự đẩy, đơn chờ chị Hiền kiểm, đơn hôm trước chưa đóng. " +
+        "`so_ngay`: thay vào đó trả kết quả so bản máy chụp mỗi lượt của ngày đó với đơn đã đưa lên Soát đơn (máy sót / máy thừa). " +
+        "Bản chạy thử song song: KHÔNG thay phiếu, không chuẩn bị đơn, không ghi Shopee, Pancake, Viettel Post. Mất 10–40 giây.",
+      inputSchema: { so_ngay: date.optional().describe("Ngày cần so máy với lượt thật") },
+      annotations: ro,
+    },
+    safe(async ({ so_ngay }: { so_ngay?: string }) => {
+      if (so_ngay) {
+        const r = await soVoiThat(so_ngay);
+        return { ...r, luot: r.luot.map((x) => ({ ...x, at: vnTime(x.at) })) };
+      }
+      const l = await chuanBiDon();
+      const dong = (d: CbdDon) => `${d.id} | ${d.shop} | ${d.hang} | ${d.trangThai}${d.han ? ` | hạn ${vnTime(d.han)}` : ""} | ${d.items.map((i) => i.sku + (i.sl > 1 ? `x${i.sl}` : "")).join(" ")}${d.lyDo ? ` | ${d.lyDo}` : ""}`;
+      return { doc_luc: vnTime(l.at), loi: l.loi, fb: l.fb, nhom: Object.fromEntries(Object.entries(l.nhom).map(([k, v]) => [k, { so: v.length, don: v.map(dong) }])), da_len_soat_don: l.daSoat.length, hom_truoc: l.homTruoc };
     })
   );
 

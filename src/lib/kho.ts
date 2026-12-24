@@ -123,7 +123,7 @@ export function setPancakeRetryDelays(ms: number[]): void {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function getJson(path: string, params: Record<string, string | number | Array<string | number>>): Promise<any> {
+export async function getJson(path: string, params: Record<string, string | number | Array<string | number>>): Promise<any> {
   const { key, shopId } = pancake();
   const qs = new URLSearchParams({ api_key: key });
   for (const [k, v] of Object.entries(params)) {
@@ -469,7 +469,7 @@ export function shapePancakeXuat(o: any, stock: Map<string, number> | null): Xua
 
 const WAITING = ["READY_TO_SHIP", "PROCESSED"];
 
-async function shopeeWaiting(now: number, errors: string[]): Promise<XuatOrder[]> {
+export async function shopeeWaiting(now: number, errors: string[]): Promise<XuatOrder[]> {
   const sec = Math.floor(now / 1000);
   const per = await Promise.all(
     shops().map(async (shop) => {
