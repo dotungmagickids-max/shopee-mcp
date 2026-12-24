@@ -108,6 +108,13 @@ table.t tr.out td{background:#fff4d6}
 .batch td.ids{white-space:normal;font-family:Consolas,monospace;font-size:12px;color:var(--mut);max-width:520px;word-break:break-all}
 .batch td.qty{font-size:18px;font-weight:800;text-align:right}
 .gap{color:var(--red);font-weight:700}
+/* Soát đơn: khung đề xuất đơn đi được (anh Tùng 25/12/2026) */
+#dxBox{border:2px solid var(--dh);border-radius:10px;padding:10px 12px;margin:8px 0;background:#f6fbf8}
+#dxBox h3{margin:0;font-size:16px}#dxBox .hint{white-space:normal}
+#dxBox .loi{background:#fdeaea;color:var(--red);border-radius:8px;padding:8px 12px;margin:8px 0;font-weight:700}
+#dxNhom{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#dxNhom button.on{background:var(--dh);color:#fff;border-color:var(--dh)}#dxNhom button.hot:not(.on){color:var(--red);border-color:var(--red)}
+#dxBang{overflow:auto;max-height:420px}#dxBang td.wrapx{white-space:normal;min-width:150px}
 /* Chuẩn bị đơn (24/12/2026, bản chỉ đọc) */
 #vCbd .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:10px 0}
 #vCbd .kpi{cursor:pointer;background:#fff;text-align:left;font:inherit;color:inherit}#vCbd .kpi b{font-size:24px}#vCbd .kpi.hot b{color:var(--red)}
@@ -587,6 +594,14 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   </div>
   <!-- anh Tùng 01/12/2026: Tiến độ đóng hàng gộp vào Soát đơn (trùng nhau): tóm tắt ở đầu, bảng soát chi tiết ở dưới -->
   <div id="inMaBox" class="tembox noprint" hidden style="margin:6px 0"></div>
+  <!-- anh Tùng 25/12/2026: đề xuất đơn đi được ngay trong Soát đơn, tự lọc lại 30 phút một lần (chỉnh được), để kho tự chuẩn bị đơn -->
+  <div id="dxBox" class="noprint" hidden>
+    <div class="filters" style="margin:0"><h3 id="dxTen">Đơn có thể đi được</h3><button id="btnDxLoc">Lọc lại ngay</button>
+      <label>Tự lọc lại <select id="dxNhip"><option value="10">10 phút</option><option value="15">15 phút</option><option value="30">30 phút</option><option value="60">60 phút</option><option value="0">Không tự lọc</option></select></label>
+      <button id="btnDxChep">Chép mã đơn nhóm này</button></div>
+    <div class="hint" id="dxInfo"></div>
+    <div id="dxLoi"></div><div id="dxNhom"></div><div id="dxBang"></div>
+  </div>
   <div id="inHold" hidden></div>
   <!-- anh Tùng 08/12/2026: bỏ phiếu lấy hàng, nút tải dữ liệu sàn và các bảng đề xuất (thừa). Chỉ còn kết quả in; dữ liệu sàn tự tải ngầm để biết đơn gấp -->
   <div id="inBox" class="noprint" hidden style="margin:6px 0 4px">
@@ -2508,7 +2523,7 @@ function go(view,mode){
   $('vVe').hidden=view!=='xve';$('vNq').hidden=view!=='nhapquet';$('vCk').hidden=view!=='cankho';$('vSk').hidden=!/^sk/.test(view);$('vSxlo').hidden=view!=='sxlo';$('vSxve').hidden=view!=='sxve';$('vSxdat').hidden=view!=='sxdat';
   navMark();
   if(/^sx/.test(view))sxOpen();
-  if(view==='soat'||view==='tien'){soatReload(true);xuatOpen();}
+  if(view==='soat'||view==='tien'){soatReload(true).then(dxTick);xuatOpen();}
   if(view==='doisoat'){if(!DS.data&&!DS.busy)dsLoad(false);else dsVe();}
   if(view==='hoan')hoanOpen();
   if(view==='nhap')nhapOpen();
@@ -3509,13 +3524,62 @@ function cbdHan(t){if(!t)return '';const m=Math.round((t-Date.now())/60000);retu
 async function cbdOpen(force){
   if(!$('cbdNgay').value)$('cbdNgay').value=dayStr(new Date());
   cbdSoTai();
+  await cbdTai(force,120000);
+}
+/* Một lần lọc dùng chung cho màn Chuẩn bị đơn và khung đề xuất ở Soát đơn */
+const cbdVeCa=()=>{cbdVe();dxVe();};
+async function cbdTai(force,han){
   if(CBD.busy)return;
-  if(!force&&CBD.d&&Date.now()-CBD.d.at<120000){cbdVe();return;}
-  if(!checkOn()){CBD.err='Máy này chưa nhập mã truy cập dịch vụ (mục Cài đặt).';cbdVe();return;}
-  CBD.busy=true;CBD.err='';cbdVe();
+  if(!force&&CBD.d&&Date.now()-CBD.d.at<han){cbdVeCa();return;}
+  if(!checkOn()){CBD.err='Máy này chưa nhập mã truy cập dịch vụ (mục Cài đặt).';cbdVeCa();return;}
+  CBD.busy=true;CBD.err='';CBD.thu=Date.now();cbdVeCa();
   try{CBD.d=await api(force?{chuanbi:1,moi:1}:{chuanbi:1},65000);}
   catch(e){CBD.err='Chưa lọc được đơn ('+(e.name==='AbortError'?'quá thời gian chờ':e.message||e.name)+'). Bấm "Lọc lại".';}
-  CBD.busy=false;cbdVe();
+  CBD.busy=false;cbdVeCa();
+}
+/* ---------- Soát đơn: khung đề xuất đơn đi được (anh Tùng 25/12/2026). Cùng số với màn Chuẩn bị đơn; đơn đã lên Soát đơn tự biến khỏi khung ---------- */
+const DX={k:''};
+const DX_NHOM=[['hoaToc','Hỏa tốc'],['shopee','Shopee'],['tiktok','TikTok'],['fbTuDay','Facebook, đơn ngoài'],['choChi','Chờ chị Hiền kiểm'],['giu','Chưa đi được']];
+const dxNhip=()=>{let v=null;try{v=localStorage.getItem('mkDxNhip');}catch(e){}const n=Number(v);return v!=null&&[0,10,15,30,60].includes(n)?n:30;};
+/* đơn vừa đưa lên Soát đơn sau lúc lọc thì bỏ khỏi khung, không chờ lượt lọc sau */
+function dxDon(k){const d=CBD.d;if(!d)return [];const co=new Set(((SOAT.day===dayStr(new Date())&&SOAT.data&&SOAT.data.codes)||[]).map(norm));return d.nhom[k].filter(r=>!co.has(norm(r.id)));}
+function dxTick(){
+  dxVe();const n=dxNhip();
+  if(!n||!inHomNay()||CBD.busy||TEM.busy||!checkOn()||document.visibilityState!=='visible'||document.querySelector('dialog[open]'))return;
+  if(CBD.err&&Date.now()-(CBD.thu||0)<300000)return;      /* vừa lỗi thì chờ 5 phút mới thử lại */
+  if(!CBD.d||Date.now()-CBD.d.at>=n*60000)cbdTai(false,n*60000);
+}
+function dxVe(){
+  const box=$('dxBox');box.hidden=!inHomNay();if(box.hidden)return;
+  const d=CBD.d,n=dxNhip();$('dxNhip').value=String(n);$('btnDxLoc').disabled=CBD.busy;
+  const ds={};for(const [k] of DX_NHOM)ds[k]=dxDon(k);
+  const di=ds.hoaToc.length+ds.shopee.length+ds.tiktok.length+ds.fbTuDay.length;
+  $('dxTen').textContent=d?'Có thể đi được: '+di+' đơn':'Đơn có thể đi được';
+  $('dxInfo').textContent=CBD.busy?'Đang đọc Shopee, Pancake và tồn kho, khoảng 10–40 giây…':d?'Lọc lúc '+cbdGio(d.at)+(n?' · lọc lại lúc '+vnTime(d.at+n*60000).slice(11,16):' · không tự lọc')+'. Đủ hàng cho cả lượt, chưa lên Soát đơn.':'Chưa lọc. Bấm "Lọc lại ngay".';
+  const lo=$('dxLoi');lo.textContent='';
+  if(CBD.err)lo.append(cbdE('div','loi',CBD.err));
+  if(d&&Date.now()-d.at>Math.max(n,30)*60000+300000)lo.append(cbdE('div','loi','Danh sách đã cũ '+Math.round((Date.now()-d.at)/60000)+' phút. Bấm "Lọc lại ngay" trước khi làm.'));
+  for(const l of d&&d.loi||[])lo.append(cbdE('div','loi','Danh sách có thể thiếu. '+l));
+  const nh=$('dxNhom'),bg=$('dxBang'),cu=bg.scrollTop;nh.textContent='';bg.textContent='';$('btnDxChep').disabled=true;
+  if(!d)return;
+  if(!DX.k||!ds[DX.k].length)DX.k=(DX_NHOM.find(([k])=>ds[k].length)||['shopee'])[0];
+  for(const [k,ten] of DX_NHOM){const b=cbdE('button',(DX.k===k?'on':'')+(k==='hoaToc'&&ds[k].length?' hot':''),ten+' · '+ds[k].length);b.type='button';b.disabled=!ds[k].length;b.onclick=()=>{DX.k=k;bg.scrollTop=0;dxVe();};nh.append(b);}
+  const l=ds[DX.k];$('btnDxChep').disabled=!l.length;
+  if(!l.length){bg.append(cbdE('div','hint','Hiện không có đơn nào.'));return;}
+  if(DX.k==='fbTuDay')bg.append(cbdE('div','hint','Đơn Viettel: chép mã, dán vào ô tìm đơn trên Pancake rồi đẩy Viettel như đang làm.'));
+  const t=cbdE('table','t'),h=t.createTHead().insertRow(),b=t.createTBody();
+  for(const x of ['STT','Mã đơn','Kênh · hãng','Hạn gửi','Món','Lý do, ghi chú'])h.append(cbdE('th',x==='STT'?'num':'',x));
+  l.forEach((r,i)=>{const row=b.insertRow();dxO(row,r,i);});
+  bg.append(t);bg.scrollTop=cu;
+}
+function dxO(row,r,i){
+  const c=(x,cls)=>{const e=row.insertCell();e.textContent=x;if(cls)e.className=cls;};
+  c(i+1,'num');c(r.id,'code');c([r.kenh==='Shopee'&&r.shop!=='Magickids'?r.shop:r.kenh,r.hang].filter(Boolean).join(' · '));
+  c(cbdHan(r.han),r.han&&r.han-Date.now()<7200000?'warn':'');c(r.items.map(x=>x.sku+(x.sl>1?' ×'+x.sl:'')).join(', '),'wrapx');c(r.lyDo||(r.doi?'Đơn đổi (GGDH)':''),'wrapx');
+}
+async function dxChep(){
+  const l=dxDon(DX.k).map(r=>r.id);if(!l.length)return;
+  try{await navigator.clipboard.writeText(l.join('\n'));banner('Đã chép '+l.length+' mã đơn.','ok');}catch(e){banner('Chưa chép được: '+(e.message||e.name),'err');}
 }
 function cbdVe(){
   const o=$('cbdBody'),d=CBD.d;o.textContent='';$('btnCbdLoad').disabled=CBD.busy;
@@ -4359,7 +4423,7 @@ async function tienHoanTai(){
 function renderTien(){
   const el=$('tienBody');if(!el)return;
   const ib=$('inBox');if(ib&&ib.parentNode!==$('inHold'))$('inHold').append(ib);   /* giữ khối In đơn khi dựng lại tóm tắt */
-  const day=SOAT.day;$('tDay').value=day;el.textContent='';
+  const day=SOAT.day;$('tDay').value=day;el.textContent='';dxVe();
   const mk=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x;};
   const bar=(a,b)=>{const o=mk('div','tbar'),i=document.createElement('i');i.style.width=(b?Math.round(a*100/b):0)+'%';o.append(i);return o;};
   const rows=SOAT.rows||[],inList=rows.filter(r=>r.c&&!r.old),tot=inList.length,done=inList.filter(r=>r.v).length,miss=tot-done,ngoai=rows.filter(r=>r.cls==='out').length;
@@ -5431,6 +5495,7 @@ $('btnSkReload').onclick=()=>skOpen(S.view);$('skDay').onchange=()=>skOpen(S.vie
 $('skTu').onchange=$('skDen').onchange=()=>skOpen(S.view);
 $('btnSkChup').onclick=async()=>{const b=$('btnSkChup');b.disabled=true;$('skInfo').textContent='Đang chụp tồn Pancake (khoảng 10–20 giây)…';
   try{const r=await apiPost({action:'chuppancake'},90000);await skOpen(S.view);$('skDen').value=r.khoa;await skOpen(S.view);}catch(e){$('skInfo').textContent='Chưa chụp được: '+(e.message||e.name);}finally{b.disabled=false;}};
+$('btnDxLoc').onclick=()=>cbdTai(true,0);$('btnDxChep').onclick=dxChep;$('dxNhip').onchange=()=>{try{localStorage.setItem('mkDxNhip',$('dxNhip').value);}catch(e){}dxTick();};setInterval(dxTick,60000);
 $('btnCbdLoad').onclick=()=>cbdOpen(true);$('cbdQ').oninput=cbdVe;$('cbdNgay').onchange=cbdSoTai;
 $('btnGiaoLoad').onclick=()=>giaoOpen(true);$('gLoc').onchange=renderGiao;$('gQ').oninput=renderGiao;
 $('btnTienReload').onclick=async()=>{if(S.remote){try{await remoteVideos();}catch(e){banner('Chưa lấy được số mới: '+(e.message||e.name),'err');}}soatReload(true);};
