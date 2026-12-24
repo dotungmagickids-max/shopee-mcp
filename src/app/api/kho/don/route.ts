@@ -1,6 +1,7 @@
 import { tiktokLabels } from "@/lib/kho-tem-tiktok";
-import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakePrint, pancakeStock, shopeeLabelsAny, productCatalog, returnsExpected, shopeeArrange, vtpMailPush, vtpTrangPush } from "@/lib/kho";
+import { arrangeAllowed, cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakePrint, pancakeStock, shopeeLabelsAny, productCatalog, returnsExpected, shopeeArrange, vtpMailPush, vtpTrangPush } from "@/lib/kho";
 import { chuanBiDon, soVoiThat } from "@/lib/chuan-bi-don";
+import { chuanBiBam } from "@/lib/chuan-bi-bam";
 import { soChoKho } from "@/lib/kho-san-xuat";
 import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, dsNhapQuet, duyetChotKiem, ghiNhapQuet, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
@@ -71,7 +72,7 @@ export async function GET(request: Request) {
     const moi = !!sp.get("moi");
     if (sp.get("danhmuc")) return json(await cached("danhmuc2", 6 * 3600_000, productCatalog, (v) => v.codes.length > 0, moi));
     if (sp.get("xuat")) return json(await ordersToPack());
-    if (sp.get("chuanbi")) return json(await cached("chuanbi", 2 * 60_000, () => chuanBiDon(), (v) => !v.loi.length, moi));
+    if (sp.get("chuanbi")) return json({ ...(await cached("chuanbi", 2 * 60_000, () => chuanBiDon(), (v) => !v.loi.length, moi)), duocBam: arrangeAllowed(), nguoi: tenTuVe(request, "kho") });
     const cbSo = sp.get("chuanbiso");
     if (cbSo != null) return validDay(cbSo) ? json(await soVoiThat(cbSo)) : json({ error: "chuanbiso phải có dạng YYYY-MM-DD" }, 400);
     if (sp.get("hoan")) return json(await cached("hoan", 10 * 60_000, returnsExpected, (v) => !v.errors.length, moi));
@@ -173,6 +174,7 @@ export async function GET(request: Request) {
  *   action "intiktok" { orders: string[] mã đơn TikTok, tối đa 8 } → { files: [{ id, pdf (base64) }], failed[] } tem TikTok A6. Chỉ đọc TikTok.
  * Tem vận đơn Shopee: { action, shop, orders: string[] (tối đa 50) }. Với "tem", shop có thể để trống / sai: máy chủ tự tra shop của đơn.
  *   action "tem"     → { files: [{ type, carrier, orders[], pdf (base64) }], failed: [{ id, reason }] }. Không đổi trạng thái đơn.
+ *   action "chuanbiluot" { orders[≤25], cach } → { done[], failed[], loiSoat }. Nút Chuẩn bị đơn ở Soát đơn: máy chủ tự kiểm đơn đi được, cần tài khoản riêng và KHO_CHUAN_BI=1.
  *   action "chuanbi" → { done[], failed[] }. Bấm "chuẩn bị hàng" trên Shopee (lệnh ghi thật); chỉ chạy khi máy chủ đặt KHO_CHUAN_BI=1.
  *                      Thêm cach: "pickup" (mặc định, hãng tới lấy) | "dropoff" (tự mang ra bưu cục).
  */
@@ -311,10 +313,12 @@ export async function POST(request: Request) {
   const shop = String(body?.shop ?? "");
   const orders = [...new Set((Array.isArray(body?.orders) ? body.orders : []).map((x: unknown) => String(x).trim().toUpperCase()))] as string[];
   if (!orders.length || orders.length > 50 || orders.some((x) => !/^[A-Z0-9]{10,20}$/.test(x))) return json({ error: "Cần 1 đến 50 mã đơn Shopee hợp lệ" }, 400);
-  if (!shop && body?.action !== "tem") return json({ error: "Cần shop" }, 400);
+  if (!shop && body?.action !== "tem" && body?.action !== "chuanbiluot") return json({ error: "Cần shop" }, 400);
   try {
     // tem: shop không rõ (tên nguồn Pancake, in lại theo mã) thì máy chủ tự tra đơn thuộc shop nào
     if (body?.action === "tem") return json(await shopeeLabelsAny(shop, orders));
+    if (body?.action === "chuanbiluot") return json(await chuanBiBam(orders, body?.cach === "dropoff" ? "dropoff" : "pickup", ten));
+    if (body?.action === "chuanbi" && !ten) return json({ error: "Chuẩn bị hàng cần đăng nhập tài khoản riêng" }, 403);
     if (body?.action === "chuanbi") return json(await shopeeArrange(shop, orders, body?.cach === "dropoff" ? "dropoff" : "pickup"));
     return json({ error: "action phải là tem hoặc chuanbi" }, 400);
   } catch (err) {

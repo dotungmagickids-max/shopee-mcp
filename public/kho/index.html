@@ -598,9 +598,9 @@ table.chieu td:last-child{white-space:normal;min-width:260px;font-size:13px}
   <div id="dxBox" class="noprint" hidden>
     <div class="filters" style="margin:0"><h3 id="dxTen">Đơn có thể đi được</h3><button id="btnDxLoc">Lọc lại ngay</button>
       <label>Tự lọc lại <select id="dxNhip"><option value="10">10 phút</option><option value="15">15 phút</option><option value="30">30 phút</option><option value="60">60 phút</option><option value="0">Không tự lọc</option></select></label>
-      <button id="btnDxChep">Chép mã đơn nhóm này</button></div>
+      <button id="btnDxChep">Chép mã đơn nhóm này</button><button id="btnDxLam" class="primary" hidden></button></div>
     <div class="hint" id="dxInfo"></div>
-    <div id="dxLoi"></div><div id="dxNhom"></div><div id="dxBang"></div>
+    <div id="dxLoi"></div><div id="dxKq" class="tembox" hidden></div><div id="dxNhom"></div><div id="dxBang"></div>
   </div>
   <div id="inHold" hidden></div>
   <!-- anh Tùng 08/12/2026: bỏ phiếu lấy hàng, nút tải dữ liệu sàn và các bảng đề xuất (thừa). Chỉ còn kết quả in; dữ liệu sàn tự tải ngầm để biết đơn gấp -->
@@ -1935,6 +1935,7 @@ async function apiPost(body,timeout){
     if(body.action==='ngay'||body.action==='video'||body.action==='hoanmark'||body.action==='giaomark'||body.action==='huymark'||body.action==='nhaphoan'||body.action==='laylech'){await sleep(120);return mockCloudPost(body);}
     await sleep(600);
     const bad=body.orders.filter(x=>/10004$/.test(x)),ok=body.orders.filter(x=>!/10004$/.test(x));
+    if(body.action==='chuanbiluot'){const lo=ok.filter(x=>/00004$/.test(x)),dt=ok.filter(x=>!/00004$/.test(x));mockCloudPost({action:'ngay',ngay:dayStr(new Date()),add:dt});return {done:dt,failed:lo.map(id=>({id,reason:'Shopee không trả khung giờ lấy hàng nào (lỗi giả)'})),loiSoat:''};}
     if(body.action==='chuanbi')return {done:ok,failed:bad.map(id=>({id,reason:'Shopee không trả khung giờ lấy hàng nào (lỗi giả)'}))};
     return {files:ok.length?[{type:'THERMAL_AIR_WAYBILL',carrier:'Hãng giả',orders:ok,pdf:fakePdf(ok)}]:[],failed:bad.map(id=>({id,reason:'Chưa có mã vận đơn (lỗi giả)'}))};
   }
@@ -3538,14 +3539,14 @@ async function cbdTai(force,han){
   CBD.busy=false;cbdVeCa();
 }
 /* ---------- Soát đơn: khung đề xuất đơn đi được (anh Tùng 25/12/2026). Cùng số với màn Chuẩn bị đơn; đơn đã lên Soát đơn tự biến khỏi khung ---------- */
-const DX={k:''};
+const DX={k:'',bo:new Set(),lam:false};   /* bo: đơn kho bỏ chọn */
 const DX_NHOM=[['hoaToc','Hỏa tốc'],['shopee','Shopee'],['tiktok','TikTok'],['fbTuDay','Facebook, đơn ngoài'],['choChi','Chờ chị Hiền kiểm'],['giu','Chưa đi được']];
 const dxNhip=()=>{let v=null;try{v=localStorage.getItem('mkDxNhip');}catch(e){}const n=Number(v);return v!=null&&[0,10,15,30,60].includes(n)?n:30;};
 /* đơn vừa đưa lên Soát đơn sau lúc lọc thì bỏ khỏi khung, không chờ lượt lọc sau */
 function dxDon(k){const d=CBD.d;if(!d)return [];const co=new Set(((SOAT.day===dayStr(new Date())&&SOAT.data&&SOAT.data.codes)||[]).map(norm));return d.nhom[k].filter(r=>!co.has(norm(r.id)));}
 function dxTick(){
   dxVe();const n=dxNhip();
-  if(!n||!inHomNay()||CBD.busy||TEM.busy||!checkOn()||document.visibilityState!=='visible'||document.querySelector('dialog[open]'))return;
+  if(!n||!inHomNay()||CBD.busy||DX.lam||TEM.busy||!checkOn()||document.visibilityState!=='visible'||document.querySelector('dialog[open]'))return;
   if(CBD.err&&Date.now()-(CBD.thu||0)<300000)return;      /* vừa lỗi thì chờ 5 phút mới thử lại */
   if(!CBD.d||Date.now()-CBD.d.at>=n*60000)cbdTai(false,n*60000);
 }
@@ -3560,22 +3561,67 @@ function dxVe(){
   if(CBD.err)lo.append(cbdE('div','loi',CBD.err));
   if(d&&Date.now()-d.at>Math.max(n,30)*60000+300000)lo.append(cbdE('div','loi','Danh sách đã cũ '+Math.round((Date.now()-d.at)/60000)+' phút. Bấm "Lọc lại ngay" trước khi làm.'));
   for(const l of d&&d.loi||[])lo.append(cbdE('div','loi','Danh sách có thể thiếu. '+l));
-  const nh=$('dxNhom'),bg=$('dxBang'),cu=bg.scrollTop;nh.textContent='';bg.textContent='';$('btnDxChep').disabled=true;
+  const nh=$('dxNhom'),bg=$('dxBang'),cu=bg.scrollTop;nh.textContent='';bg.textContent='';$('btnDxChep').disabled=true;$('btnDxLam').hidden=true;
   if(!d)return;
   if(!DX.k||!ds[DX.k].length)DX.k=(DX_NHOM.find(([k])=>ds[k].length)||['shopee'])[0];
   for(const [k,ten] of DX_NHOM){const b=cbdE('button',(DX.k===k?'on':'')+(k==='hoaToc'&&ds[k].length?' hot':''),ten+' · '+ds[k].length);b.type='button';b.disabled=!ds[k].length;b.onclick=()=>{DX.k=k;bg.scrollTop=0;dxVe();};nh.append(b);}
   const l=ds[DX.k];$('btnDxChep').disabled=!l.length;
   if(!l.length){bg.append(cbdE('div','hint','Hiện không có đơn nào.'));return;}
   if(DX.k==='fbTuDay')bg.append(cbdE('div','hint','Đơn Viettel: chép mã, dán vào ô tìm đơn trên Pancake rồi đẩy Viettel như đang làm.'));
-  const t=cbdE('table','t'),h=t.createTHead().insertRow(),b=t.createTBody();
+  const t=cbdE('table','t'),h=t.createTHead().insertRow(),b=t.createTBody(),bam=l.filter(dxBamDuoc);
+  if(bam.length){
+    const n=bam.filter(r=>!DX.bo.has(r.id)).length,nut=$('btnDxLam'),khoa=!d.duocBam?'Chưa mở khóa: chờ anh Tùng duyệt cho kho tự chuẩn bị đơn':!d.nguoi?'Cần đăng nhập tài khoản riêng (mục Cài đặt) để ghi ai bấm':'';
+    nut.hidden=false;nut.textContent=DX.lam?'Đang chuẩn bị…':'Chuẩn bị '+n+' đơn Shopee';nut.disabled=!!khoa||!n||DX.lam||CBD.busy||TEM.busy;nut.title=khoa;
+    if(khoa)bg.append(cbdE('div','hint','Nút chuẩn bị đơn đang khóa. '+khoa+'.'));
+    const o=cbdE('input');o.type='checkbox';o.checked=n===bam.length;o.indeterminate=n>0&&n<bam.length;o.setAttribute('aria-label','Chọn tất cả');o.onchange=()=>{for(const r of bam)o.checked?DX.bo.delete(r.id):DX.bo.add(r.id);dxVe();};
+    const th=cbdE('th');th.append(o);h.append(th);
+  }
   for(const x of ['STT','Mã đơn','Kênh · hãng','Hạn gửi','Món','Lý do, ghi chú'])h.append(cbdE('th',x==='STT'?'num':'',x));
-  l.forEach((r,i)=>{const row=b.insertRow();dxO(row,r,i);});
+  l.forEach((r,i)=>{const row=b.insertRow();
+    if(bam.length){const e=row.insertCell();if(dxBamDuoc(r)){const o=cbdE('input');o.type='checkbox';o.checked=!DX.bo.has(r.id);o.setAttribute('aria-label','Chọn đơn '+r.id);o.onchange=()=>{o.checked?DX.bo.delete(r.id):DX.bo.add(r.id);dxVe();};e.append(o);}}
+    dxO(row,r,i);});
   bg.append(t);bg.scrollTop=cu;
 }
 function dxO(row,r,i){
   const c=(x,cls)=>{const e=row.insertCell();e.textContent=x;if(cls)e.className=cls;};
   c(i+1,'num');c(r.id,'code');c([r.kenh==='Shopee'&&r.shop!=='Magickids'?r.shop:r.kenh,r.hang].filter(Boolean).join(' · '));
   c(cbdHan(r.han),r.han&&r.han-Date.now()<7200000?'warn':'');c(r.items.map(x=>x.sku+(x.sl>1?' ×'+x.sl:'')).join(', '),'wrapx');c(r.lyDo||(r.doi?'Đơn đổi (GGDH)':''),'wrapx');
+}
+/* ---------- Nút Chuẩn bị đơn (anh Tùng 25/12/2026: kho tự chuẩn bị đơn). LỆNH THẬT trên Shopee; máy chủ tự kiểm lại từng đơn, ghi ai bấm.
+   Xong thì đơn tự lên Soát đơn và tem mở ra để in. TikTok, Facebook (Viettel) chưa có nút: làm trên sàn / Pancake như cũ. ---------- */
+const dxBamDuoc=r=>r.kenh==='Shopee'&&(DX.k==='shopee'||DX.k==='hoaToc');
+async function dxLam(){
+  if(DX.lam||TEM.busy||CBD.busy)return;
+  const kq=$('dxKq'),say=(t,c)=>{const x=cbdE('p',c||'',t);kq.append(x);return x;};
+  DX.lam=true;kq.hidden=false;kq.textContent='';
+  let xong=[];
+  try{
+    const chon=new Set(dxDon(DX.k).filter(r=>dxBamDuoc(r)&&!DX.bo.has(r.id)).map(r=>r.id));
+    if(Date.now()-CBD.d.at>300000){say('Danh sách đã quá 5 phút, đang lọc lại cho chắc…');await cbdTai(true,0);if(CBD.err)throw new Error(CBD.err);}
+    const l=dxDon(DX.k).filter(r=>dxBamDuoc(r)&&chon.has(r.id)),mat=[...chon].filter(id=>!l.some(r=>r.id===id));
+    if(mat.length)say(mat.length+' đơn không còn đi được sau khi lọc lại, bỏ ra: '+mat.join(', '),'warn');
+    if(!l.length){say('Không còn đơn nào để chuẩn bị.','warn');return;}
+    const g={};for(const r of l){const t=(r.shop==='Magickids'?'':r.shop+' ')+r.hang;g[t]=(g[t]||0)+1;}
+    const cach=S.settings.temCach==='dropoff'?'kho tự mang ra bưu cục':'hãng tới kho lấy, khung giờ sớm nhất';
+    if(!confirm('CHUẨN BỊ '+l.length+' ĐƠN trên Shopee?\n\n'+Object.entries(g).map(([a,b])=>a+': '+b+' đơn').join('\n')+'\n\nCách gửi: '+cach+'.\nĐây là lệnh thật, không hoàn lại được. Xong thì đơn tự lên Soát đơn hôm nay và mở tem để in.')){say('Đã hủy, chưa chuẩn bị đơn nào.');return;}
+    const st=say('Đang chuẩn bị 0/'+l.length+' đơn…'),ids=l.map(r=>r.id),loi=[];
+    for(let i=0;i<ids.length;i+=20){
+      const phan=ids.slice(i,i+20);
+      try{const r=await apiPost({action:'chuanbiluot',orders:phan,cach:S.settings.temCach},65000);xong.push(...r.done||[]);loi.push(...r.failed||[]);if(r.loiSoat)say('Đã chuẩn bị nhưng CHƯA đưa lên Soát đơn được ('+r.loiSoat+'). Bấm "Nhập đơn cần đóng" và dán: '+r.done.join(', '),'warn');}
+      catch(e){say('Lượt '+phan.length+' đơn chưa rõ kết quả ('+(e.message||e.name)+'). Kiểm trên Shopee trước khi bấm lại: '+phan.join(', '),'warn');break;}
+      st.textContent='Đang chuẩn bị '+Math.min(i+20,ids.length)+'/'+ids.length+' đơn…';
+    }
+    st.textContent='Đã chuẩn bị '+xong.length+'/'+ids.length+' đơn trên Shopee'+(xong.length?', đã đưa lên Soát đơn.':'.');
+    for(const f of loi)say('Đơn '+f.id+': '+f.reason,'warn');
+    const co=new Set(xong),in1=l.filter(r=>co.has(r.id));
+    if(CBD.d)for(const [k] of DX_NHOM)CBD.d.nhom[k]=CBD.d.nhom[k].filter(r=>!co.has(r.id));
+    if(in1.length){
+      await soatReload(true);
+      const cho=say('Chờ Shopee cấp mã vận đơn rồi lấy tem…');await sleep(TEST?300:8000);
+      await xuatTem(in1.map(r=>({id:r.id,code:r.id,channel:'Shopee',shop:r.shop,group:r.hang,urgent:r.hang==='Hỏa tốc',arranged:true,eligible:true,items:r.items.map(i=>({sku:i.sku,product:(i.sku.match(/^[A-Z]{1,5}\d{4,6}/)||[i.sku])[0],name:'',detail:'',quantity:i.sl}))})),in1.length+' đơn vừa chuẩn bị',$('inMaBox'));cho.textContent='Tem ở khung "In tem Shopee" phía trên.';
+    }
+  }catch(e){say('LỖI: '+(e.message||e.name),'warn');}
+  finally{DX.lam=false;dxVe();if(xong.length)xuatLoad(true);}
 }
 async function dxChep(){
   const l=dxDon(DX.k).map(r=>r.id);if(!l.length)return;
@@ -3637,7 +3683,7 @@ function cbdSoVe(){
 }
 function mockCbd(){
   const n=Date.now(),m=(id,kenh,hang,sku,x)=>Object.assign({id,kenh,shop:kenh==='Shopee'?'Magickids':kenh,hang,trangThai:kenh==='Shopee'?'Chờ lấy hàng':'Mới',han:kenh==='Shopee'?n+9*3600e3:null,tao:n,doi:false,ghiChu:'',items:[{sku,sl:1}],lyDo:''},x);
-  return {at:n,loi:[],daSoat:['1','2','3'],fb:{moi:2,daXacNhan:1},homTruoc:{ngay:'2026-12-23',tong:138,chuaDong:[{ma:'261223GIA00001',lyDo:'khách hủy',xuLy:''}]},nhom:{
+  return {at:n,loi:[],duocBam:!/khoa/.test(location.search),nguoi:'Người thử',daSoat:['1','2','3'],fb:{moi:2,daXacNhan:1},homTruoc:{ngay:'2026-12-23',tong:138,chuaDong:[{ma:'261223GIA00001',lyDo:'khách hủy',xuLy:''}]},nhom:{
     hoaToc:[m('261224GIA00001','Shopee','Hỏa tốc','AD26016XANH150',{han:n+95*60000})],
     shopee:[m('261224GIA00002','Shopee','SPX','ADT26001DO170'),m('261224GIA00003','Shopee','GHN','QD26001DEN160',{items:[{sku:'QD26001DEN160',sl:2},{sku:'ADT25003GHI150',sl:1}]}),m('261224GIA00004','Shopee','SPX','BD26011GHI140',{shop:'Annie Baby'})],
     tiktok:[],fbTuDay:[m('500701','Facebook','Viettel Post','QD26002GHI180'),m('500702','Đơn ngoài','Viettel Post','ADT25002TRANG170',{shop:'Shopee',trangThai:'Đã xác nhận'})],
@@ -5495,7 +5541,7 @@ $('btnSkReload').onclick=()=>skOpen(S.view);$('skDay').onchange=()=>skOpen(S.vie
 $('skTu').onchange=$('skDen').onchange=()=>skOpen(S.view);
 $('btnSkChup').onclick=async()=>{const b=$('btnSkChup');b.disabled=true;$('skInfo').textContent='Đang chụp tồn Pancake (khoảng 10–20 giây)…';
   try{const r=await apiPost({action:'chuppancake'},90000);await skOpen(S.view);$('skDen').value=r.khoa;await skOpen(S.view);}catch(e){$('skInfo').textContent='Chưa chụp được: '+(e.message||e.name);}finally{b.disabled=false;}};
-$('btnDxLoc').onclick=()=>cbdTai(true,0);$('btnDxChep').onclick=dxChep;$('dxNhip').onchange=()=>{try{localStorage.setItem('mkDxNhip',$('dxNhip').value);}catch(e){}dxTick();};setInterval(dxTick,60000);
+$('btnDxLoc').onclick=()=>cbdTai(true,0);$('btnDxChep').onclick=dxChep;$('btnDxLam').onclick=dxLam;$('dxNhip').onchange=()=>{try{localStorage.setItem('mkDxNhip',$('dxNhip').value);}catch(e){}dxTick();};setInterval(dxTick,60000);
 $('btnCbdLoad').onclick=()=>cbdOpen(true);$('cbdQ').oninput=cbdVe;$('cbdNgay').onchange=cbdSoTai;
 $('btnGiaoLoad').onclick=()=>giaoOpen(true);$('gLoc').onchange=renderGiao;$('gQ').oninput=renderGiao;
 $('btnTienReload').onclick=async()=>{if(S.remote){try{await remoteVideos();}catch(e){banner('Chưa lấy được số mới: '+(e.message||e.name),'err');}}soatReload(true);};
