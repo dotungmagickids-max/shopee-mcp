@@ -1,5 +1,6 @@
 import { tiktokLabels } from "@/lib/kho-tem-tiktok";
 import { cancelledRecent, checkKhoKey, giaoProblems, lookupOrder, ordersToPack, pancakePrint, pancakeStock, shopeeLabelsAny, productCatalog, returnsExpected, shopeeArrange, vtpMailPush, vtpTrangPush } from "@/lib/kho";
+import { chuanBiDon, soVoiThat } from "@/lib/chuan-bi-don";
 import { soChoKho } from "@/lib/kho-san-xuat";
 import { tenTuVe } from "@/lib/tai-khoan";
 import { chotKiem, cleanPhien, docSoNgay, docTon, dsChoChot, dsNhapQuet, duyetChotKiem, ghiNhapQuet, ghiPhien, ghiSo, xinChotKiem } from "@/lib/so-kho";
@@ -35,6 +36,8 @@ export function OPTIONS() {
  * Tra đơn cho bàn đóng hàng (chỉ đọc Pancake POS). Header bắt buộc: x-mk-key: <KHO_API_KEY>
  *   GET /api/kho/don?ma=<mã đơn | mã vận đơn | mã PKE>  → { found, order, items[] }
  *   GET /api/kho/don?xuat=1                              → { at, orders[], errors[] } đơn cần đóng: Shopee (API), TikTok + Facebook (Pancake)
+ *   GET /api/kho/don?chuanbi=1                           → { at, nhom{}, fb{}, daSoat[], homTruoc, loi[] } máy lọc đơn của lượt theo phiếu Chuẩn bị đơn, CHỈ ĐỌC (lưu 2 phút, &moi=1 lấy mới)
+ *   GET /api/kho/don?chuanbiso=YYYY-MM-DD                → { ngay, luot[] } bản máy chụp mỗi lượt so với đơn đã đưa lên Soát đơn
  *   GET /api/kho/don?hoan=1                              → { at, returns[], errors[], stale } kiện hoàn đang chờ về kho
  *   GET /api/kho/don?ngay=YYYY-MM-DD                     → { codes[], notes{}, resetAt, updatedAt } danh sách đơn cần đóng / soát đơn của ngày (lưu trên Supabase)
  *   GET /api/kho/don?doisoat=1&tu=YYYY-MM-DD               → { at, tu, rows[], khongCoSo } đối soát đơn Shopee đã đóng tới điểm kết thúc
@@ -68,6 +71,9 @@ export async function GET(request: Request) {
     const moi = !!sp.get("moi");
     if (sp.get("danhmuc")) return json(await cached("danhmuc2", 6 * 3600_000, productCatalog, (v) => v.codes.length > 0, moi));
     if (sp.get("xuat")) return json(await ordersToPack());
+    if (sp.get("chuanbi")) return json(await cached("chuanbi", 2 * 60_000, () => chuanBiDon(), (v) => !v.loi.length, moi));
+    const cbSo = sp.get("chuanbiso");
+    if (cbSo != null) return validDay(cbSo) ? json(await soVoiThat(cbSo)) : json({ error: "chuanbiso phải có dạng YYYY-MM-DD" }, 400);
     if (sp.get("hoan")) return json(await cached("hoan", 10 * 60_000, returnsExpected, (v) => !v.errors.length, moi));
     const ngay = sp.get("ngay");
     if (ngay != null) return validDay(ngay) ? json(await dayGet(ngay)) : json({ error: "ngay phải có dạng YYYY-MM-DD" }, 400);
