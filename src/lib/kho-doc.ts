@@ -290,6 +290,40 @@ export function tomTatTon(stock: StockRow[], ma?: string[]): Record<string, unkn
   return out;
 }
 
+/**
+ * Tồn sổ kho phần mềm đặt cạnh tồn thực Pancake từng phân loại (anh Tùng 30/12/2026: "hằng ngày cân lại kho phần mềm với pancake").
+ * chenh = sổ − Pancake; pancake null = phân loại không có trong Pancake. Phân loại chưa có mốc (ton null) chỉ đếm, không so.
+ * Sổ chỉ ghi kho chính nên Pancake cũng chỉ lấy kho chính: tồn cộng mọi kho trừ `khoKhac` (Kho Hà Nội), nếu không sẽ lệch giả.
+ * Có `ma` thì trả mọi phân loại của mã đó; không có thì chỉ trả ô lệch, lệch nhiều trước.
+ */
+export function tomTatSoPancake(so: Array<{ sku: string; kiem: string; ton: number | null }>, stock: StockRow[], khoKhac: Array<[string, number]>, ma?: string[], toiDa = 300): Record<string, unknown> {
+  const loc = (ma ?? []).map((m) => normSku(m)).filter(Boolean);
+  const khac = new Map(khoKhac.map(([s, n]) => [normSku(s), n] as const));
+  const chinh = stock.map((r) => ({ ma: normSku(r[0]), n: r[1] - (khac.get(normSku(r[0])) ?? 0) }));
+  const pk = new Map(chinh.map((r) => [r.ma, r.n] as const));
+  const trong = so.filter((r) => !loc.length || loc.some((m) => r.sku.startsWith(m)));
+  const rows = trong
+    .filter((r) => r.ton != null)
+    .map((r) => {
+      const p = pk.has(r.sku) ? pk.get(r.sku)! : null;
+      return { ma: r.sku, so: r.ton!, pancake: p, chenh: r.ton! - (p ?? 0), da_kiem: r.kiem === "da_chuan_hoa", ...(khac.get(r.sku) ? { kho_khac: khac.get(r.sku) } : {}) };
+    });
+  const coSo = new Set(trong.map((r) => r.sku));
+  const lech = rows.filter((r) => r.chenh !== 0);
+  const ra = (loc.length ? rows : lech).sort((a, b) => Math.abs(b.chenh) - Math.abs(a.chenh) || a.ma.localeCompare(b.ma));
+  return {
+    cach_doc: "chenh = sổ kho phần mềm − Pancake kho chính; kho_khac = số ở Kho Hà Nội, không tính vào chênh",
+    phan_loai_so_duoc: rows.length,
+    khop: rows.length - lech.length,
+    lech: lech.length,
+    lech_tu_5: lech.filter((r) => Math.abs(r.chenh) >= 5).length,
+    so_chua_co_moc: trong.length - rows.length,
+    pancake_con_hang_ma_so_khong_co: chinh.filter((r) => r.n !== 0 && !coSo.has(r.ma) && (!loc.length || loc.some((m) => r.ma.startsWith(m)))).slice(0, 50).map((r) => ({ ma: r.ma, pancake: r.n })),
+    dong: ra.slice(0, toiDa),
+    ...(ra.length > toiDa ? { con_nua: ra.length - toiDa } : {}),
+  };
+}
+
 /** Số đếm của một đợt tổng kiểm kho, gộp theo phân loại (lượt sau cộng dồn, qty âm là lượt hủy) và so với tồn Pancake. */
 export function tomTatKiemKe(entries: KiemKe[], stock: StockRow[] | null, toiDa = 100): Record<string, unknown> {
   const dem = new Map<string, number>();

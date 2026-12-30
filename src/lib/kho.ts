@@ -209,8 +209,17 @@ export function productCategories(v: any): string[] {
   }
   return out;
 }
-export async function pancakeStock(): Promise<{ at: number; stock: StockRow[]; images: Array<[string, string]>; cats: Array<[string, string[]]> }> {
+/** Kho chính trên Pancake (MAGICKIDS - ANNIE BABY). Sổ kho phần mềm chỉ ghi kho này; Pancake còn "Kho Hà Nội" riêng. */
+export const KHO_CHINH_PANCAKE = "ba478528-8d04-4041-8efd-c7c6f4c369d2";
+/** Số cái của một phân loại nằm ngoài kho chính. */
+export function tonKhoKhac(v: any): number {
+  const n = (v?.variations_warehouses ?? []).reduce((s: number, w: any) => s + (w?.warehouse_id === KHO_CHINH_PANCAKE ? 0 : Number(w?.actual_remain_quantity ?? 0)), 0);
+  return Number.isFinite(n) ? n : 0;
+}
+/** stock cộng mọi kho; khoKhac = phần không nằm ở kho chính (chỉ mã có số khác 0), trừ đi thì ra tồn kho chính. */
+export async function pancakeStock(): Promise<{ at: number; khoKhac: Array<[string, number]>; stock: StockRow[]; images: Array<[string, string]>; cats: Array<[string, string[]]> }> {
   const m = new Map<string, StockRow>();
+  const khac = new Map<string, number>();
   const img = new Map<string, string>();
   const cats = new Map<string, string[]>();
   await eachVariation((v) => {
@@ -219,6 +228,7 @@ export async function pancakeStock(): Promise<{ at: number; stock: StockRow[]; i
     const wh: any[] = v?.variations_warehouses ?? [];
     const qty = wh.length ? wh.reduce((s, w) => s + Number(w?.actual_remain_quantity ?? 0), 0) : Number(v?.remain_quantity ?? 0);
     const row = stockRow(sku, qty, v);
+    khac.set(sku, tonKhoKhac(v));
     m.set(sku, row);
     // Mỗi mã hàng một ảnh (ảnh của phân loại đầu tiên có ảnh), để trang kho không phải tải 4.700 đường dẫn.
     const ma = row[3] || sku;
@@ -232,7 +242,7 @@ export async function pancakeStock(): Promise<{ at: number; stock: StockRow[]; i
       if (c.length) cats.set(ma, c);
     }
   });
-  return { at: Date.now(), stock: [...m.values()], images: [...img], cats: [...cats] };
+  return { at: Date.now(), khoKhac: [...khac].filter(([, n]) => n !== 0), stock: [...m.values()], images: [...img], cats: [...cats] };
 }
 
 /* ------------------------------------------------------------------------------------------------
