@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { GiaoRow, HoanRow, HuyRow, StockRow, XuatOrder } from "../src/lib/kho";
-import { chiMucDaDong, endOfVnDay, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, traMa, vnDay, vnTime } from "../src/lib/kho-doc";
+import { chiMucDaDong, endOfVnDay, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatSoPancake, tomTatTon, traMa, vnDay, vnTime } from "../src/lib/kho-doc";
 import type { VideoRow } from "../src/lib/kho-store";
 import { soNgayVideo } from "../src/lib/kho-tools";
 
@@ -185,5 +185,27 @@ describe("noi-bo-tools", () => {
     assert.equal(ds[0].ma, "M001");
     assert.equal("gia_nhap" in ds[0], false);
     assert.equal(locHoSo([row(1, "M001", "co_media"), row(2, "M002", "cho_chup")], undefined, "m002").length, 1);
+  });
+});
+
+describe("sổ kho phần mềm so với Pancake", () => {
+  const so = [
+    { sku: "AA11111DO120", kiem: "da_chuan_hoa", ton: 5 },
+    { sku: "AA11111DO130", kiem: "chua_kiem", ton: 2 },
+    { sku: "BB22222XANH140", kiem: "chua_kiem", ton: 1 },
+    { sku: "BB22222XANH150", kiem: "chua_kiem", ton: null },
+  ];
+  const stock: StockRow[] = [["AA11111DO120", 5, "", "AA11111", 0], ["AA11111DO130", 9, "", "AA11111", 0], ["CC33333DO120", 4, "", "CC33333", 0]];
+  it("không lọc: chỉ liệt kê ô lệch, lệch nhiều trước; mã thiếu mốc không so", () => {
+    const r = tomTatSoPancake(so, stock) as any;
+    assert.deepEqual([r.phan_loai_so_duoc, r.khop, r.lech, r.lech_tu_5, r.so_chua_co_moc], [3, 1, 2, 1, 1]);
+    assert.deepEqual(r.dong.map((d: any) => [d.ma, d.chenh, d.pancake]), [["AA11111DO130", -7, 9], ["BB22222XANH140", 1, null]]);
+    assert.deepEqual(r.pancake_con_hang_ma_so_khong_co, [{ ma: "CC33333DO120", pancake: 4 }]);
+  });
+  it("lọc mã: trả cả ô khớp của mã đó; vượt giới hạn thì báo còn nữa", () => {
+    const r = tomTatSoPancake(so, stock, ["aa11111"]) as any;
+    assert.equal(r.dong.length, 2);
+    assert.equal(r.pancake_con_hang_ma_so_khong_co.length, 0);
+    assert.equal((tomTatSoPancake(so, stock, undefined, 1) as any).con_nua, 1);
   });
 });

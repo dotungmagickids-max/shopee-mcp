@@ -3,12 +3,12 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { ApiKeyContext } from "./api-keys";
 import { cancelledRecent, giaoProblems, ordersToPack, pancakeStock, returnsExpected } from "./kho";
-import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatTon, vnDay, vnTime } from "./kho-doc";
+import { chiMucDaDong, doiText, giaoCoVanDe, huySauKhiDong, layLechGanDay, tomTatDongHang, tomTatHangHoan, tomTatKiemKe, tomTatSoPancake, tomTatTon, vnDay, vnTime } from "./kho-doc";
 import { chuanBiDon, soVoiThat, type CbdDon } from "./chuan-bi-don";
 import { doiSoatGop, tomTatDoiSoat } from "./doi-soat-don";
 import { danhDauLenPancake, hoanChuaLenPancake } from "./hoan-pancake";
 import { lenhNhap } from "./kho-lenh-nhap";
-import { canSoKho } from "./so-kho";
+import { canSoKho, docTon } from "./so-kho";
 import { maHopLe } from "./so-kho-nhap";
 import { cached, cleanCodes, cleanDoi, dayGet, dayWrite, doiGhi, kiemList, lechList, marksGet, nhapList, videoList } from "./kho-store";
 
@@ -188,7 +188,8 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       title: "Magickids: tồn kho thực và tổng kiểm kho (trang Quản lý kho)",
       description:
         "Tồn thực Pancake gom theo mã hàng (chỉ mã, không tên sản phẩm) và số đơn đang chờ hàng; lọc `ma` để xem từng phân loại. " +
-        "`kiem_ke` = ngày bắt đầu đợt tổng kiểm kho: tổng số đếm và các phân loại lệch so với tồn Pancake. Số lưu tạm 10 phút. Chỉ đọc.",
+        "`kiem_ke` = ngày bắt đầu đợt tổng kiểm kho: tổng số đếm và các phân loại lệch so với tồn Pancake. Số lưu tạm 10 phút. " +
+        "Luôn kèm `so_kho`: tồn sổ kho phần mềm so với tồn Pancake từng phân loại (không lọc `ma` thì chỉ liệt kê ô lệch). Chỉ đọc.",
       inputSchema: {
         ma: z.array(z.string().trim().min(3).max(30)).max(30).optional().describe("Mã hàng cần xem, vd ADT26001"),
         kiem_ke: date.optional().describe("Ngày bắt đầu đợt tổng kiểm kho"),
@@ -199,6 +200,12 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       const now = Date.now();
       const stock = await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0);
       const out: Record<string, unknown> = { doc_luc: vnTime(now), so_ton_luc: vnTime(stock.at), ...tomTatTon(stock.stock, ma) };
+      // Sổ kho lỗi thì vẫn trả tồn Pancake, ghi rõ lỗi thay vì mất cả hai.
+      try {
+        out.so_kho = tomTatSoPancake((await docTon()).rows, stock.stock, ma);
+      } catch (err) {
+        out.so_kho = { loi: err instanceof Error ? err.message : String(err) };
+      }
       if (kiem_ke) out.kiem_ke = { dot: kiem_ke, ...tomTatKiemKe((await kiemList(kiem_ke)).entries, stock.stock) };
       return out;
     })

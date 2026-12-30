@@ -290,6 +290,37 @@ export function tomTatTon(stock: StockRow[], ma?: string[]): Record<string, unkn
   return out;
 }
 
+/**
+ * Tồn sổ kho phần mềm đặt cạnh tồn thực Pancake từng phân loại (anh Tùng 30/12/2026: "hằng ngày cân lại kho phần mềm với pancake").
+ * chenh = sổ − Pancake; pancake null = phân loại không có trong Pancake. Phân loại chưa có mốc (ton null) chỉ đếm, không so.
+ * Có `ma` thì trả mọi phân loại của mã đó; không có thì chỉ trả ô lệch, lệch nhiều trước.
+ */
+export function tomTatSoPancake(so: Array<{ sku: string; kiem: string; ton: number | null }>, stock: StockRow[], ma?: string[], toiDa = 300): Record<string, unknown> {
+  const loc = (ma ?? []).map((m) => normSku(m)).filter(Boolean);
+  const pk = new Map(stock.map((r) => [normSku(r[0]), r[1]] as const));
+  const trong = so.filter((r) => !loc.length || loc.some((m) => r.sku.startsWith(m)));
+  const rows = trong
+    .filter((r) => r.ton != null)
+    .map((r) => {
+      const p = pk.has(r.sku) ? pk.get(r.sku)! : null;
+      return { ma: r.sku, so: r.ton!, pancake: p, chenh: r.ton! - (p ?? 0), da_kiem: r.kiem === "da_chuan_hoa" };
+    });
+  const coSo = new Set(trong.map((r) => r.sku));
+  const lech = rows.filter((r) => r.chenh !== 0);
+  const ra = (loc.length ? rows : lech).sort((a, b) => Math.abs(b.chenh) - Math.abs(a.chenh) || a.ma.localeCompare(b.ma));
+  return {
+    cach_doc: "chenh = sổ kho phần mềm − Pancake",
+    phan_loai_so_duoc: rows.length,
+    khop: rows.length - lech.length,
+    lech: lech.length,
+    lech_tu_5: lech.filter((r) => Math.abs(r.chenh) >= 5).length,
+    so_chua_co_moc: trong.length - rows.length,
+    pancake_con_hang_ma_so_khong_co: stock.filter((r) => r[1] !== 0 && !coSo.has(normSku(r[0])) && (!loc.length || loc.some((m) => normSku(r[0]).startsWith(m)))).slice(0, 50).map((r) => ({ ma: r[0], pancake: r[1] })),
+    dong: ra.slice(0, toiDa),
+    ...(ra.length > toiDa ? { con_nua: ra.length - toiDa } : {}),
+  };
+}
+
 /** Số đếm của một đợt tổng kiểm kho, gộp theo phân loại (lượt sau cộng dồn, qty âm là lượt hủy) và so với tồn Pancake. */
 export function tomTatKiemKe(entries: KiemKe[], stock: StockRow[] | null, toiDa = 100): Record<string, unknown> {
   const dem = new Map<string, number>();
