@@ -361,6 +361,11 @@ describe("tồn Pancake cho trang Quản lý kho", () => {
     assert.deepEqual(stockRow("QD26036DEN140", 5, v), ["QD26036DEN140", 5, "Quần gió QD26036", "QD26036", 3]);
     assert.deepEqual(stockRow("X", NaN, {}), ["X", 0, "", "", 0]);
   });
+  it("tồn ngoài kho chính", async () => {
+    const { tonKhoKhac, KHO_CHINH_PANCAKE } = await import("../src/lib/kho");
+    assert.equal(tonKhoKhac({ variations_warehouses: [{ warehouse_id: KHO_CHINH_PANCAKE, actual_remain_quantity: 5 }, { warehouse_id: "khac", actual_remain_quantity: 3 }] }), 3);
+    assert.equal(tonKhoKhac({}), 0);
+  });
   it("ảnh đại diện: ảnh phân loại trước, rồi ảnh sản phẩm; bỏ đường dẫn không phải https", async () => {
     const { variationImage } = await import("../src/lib/kho");
     assert.equal(variationImage({ images: ["https://a.test/1.jpg"], product: { image: "https://a.test/p.jpg" } }), "https://a.test/1.jpg");

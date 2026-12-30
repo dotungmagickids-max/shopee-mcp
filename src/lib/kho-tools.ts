@@ -189,7 +189,7 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       description:
         "Tồn thực Pancake gom theo mã hàng (chỉ mã, không tên sản phẩm) và số đơn đang chờ hàng; lọc `ma` để xem từng phân loại. " +
         "`kiem_ke` = ngày bắt đầu đợt tổng kiểm kho: tổng số đếm và các phân loại lệch so với tồn Pancake. Số lưu tạm 10 phút. " +
-        "Luôn kèm `so_kho`: tồn sổ kho phần mềm so với tồn Pancake từng phân loại (không lọc `ma` thì chỉ liệt kê ô lệch). Chỉ đọc.",
+        "Luôn kèm `so_kho`: tồn sổ kho phần mềm so với tồn kho chính Pancake từng phân loại, không tính Kho Hà Nội (các số tồn khác ở đây cộng cả hai kho; không lọc `ma` thì chỉ liệt kê ô lệch). Chỉ đọc.",
       inputSchema: {
         ma: z.array(z.string().trim().min(3).max(30)).max(30).optional().describe("Mã hàng cần xem, vd ADT26001"),
         kiem_ke: date.optional().describe("Ngày bắt đầu đợt tổng kiểm kho"),
@@ -202,7 +202,9 @@ export function registerKhoTools(server: McpServer, _ctx: ApiKeyContext): void {
       const out: Record<string, unknown> = { doc_luc: vnTime(now), so_ton_luc: vnTime(stock.at), ...tomTatTon(stock.stock, ma) };
       // Sổ kho lỗi thì vẫn trả tồn Pancake, ghi rõ lỗi thay vì mất cả hai.
       try {
-        out.so_kho = tomTatSoPancake((await docTon()).rows, stock.stock, ma);
+        // Bản lưu tạm từ trước khi có khoKhac thì đọc lại: thiếu phần này sẽ so nhầm cả Kho Hà Nội.
+        const s = stock.khoKhac ? stock : await cached("tonpancake3", 10 * 60_000, pancakeStock, (v) => v.stock.length > 0, true);
+        out.so_kho = { pancake_luc: vnTime(s.at), ...tomTatSoPancake((await docTon()).rows, s.stock, s.khoKhac, ma) };
       } catch (err) {
         out.so_kho = { loi: err instanceof Error ? err.message : String(err) };
       }

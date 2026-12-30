@@ -197,15 +197,22 @@ describe("sổ kho phần mềm so với Pancake", () => {
   ];
   const stock: StockRow[] = [["AA11111DO120", 5, "", "AA11111", 0], ["AA11111DO130", 9, "", "AA11111", 0], ["CC33333DO120", 4, "", "CC33333", 0]];
   it("không lọc: chỉ liệt kê ô lệch, lệch nhiều trước; mã thiếu mốc không so", () => {
-    const r = tomTatSoPancake(so, stock) as any;
+    const r = tomTatSoPancake(so, stock, []) as any;
     assert.deepEqual([r.phan_loai_so_duoc, r.khop, r.lech, r.lech_tu_5, r.so_chua_co_moc], [3, 1, 2, 1, 1]);
     assert.deepEqual(r.dong.map((d: any) => [d.ma, d.chenh, d.pancake]), [["AA11111DO130", -7, 9], ["BB22222XANH140", 1, null]]);
     assert.deepEqual(r.pancake_con_hang_ma_so_khong_co, [{ ma: "CC33333DO120", pancake: 4 }]);
   });
+  it("trừ hàng ở Kho Hà Nội: chỉ so kho chính, không báo lệch giả", () => {
+    const r = tomTatSoPancake(so, stock, [["aa11111do130", 7], ["CC33333DO120", 4]]) as any;
+    assert.deepEqual(r.dong.map((d: any) => d.ma), ["BB22222XANH140"]);
+    assert.deepEqual(r.pancake_con_hang_ma_so_khong_co, []);
+    const m = tomTatSoPancake(so, stock, [["AA11111DO130", 7]], ["AA11111DO130"]) as any;
+    assert.deepEqual([m.dong[0].pancake, m.dong[0].chenh, m.dong[0].kho_khac], [2, 0, 7]);
+  });
   it("lọc mã: trả cả ô khớp của mã đó; vượt giới hạn thì báo còn nữa", () => {
-    const r = tomTatSoPancake(so, stock, ["aa11111"]) as any;
+    const r = tomTatSoPancake(so, stock, [], ["aa11111"]) as any;
     assert.equal(r.dong.length, 2);
     assert.equal(r.pancake_con_hang_ma_so_khong_co.length, 0);
-    assert.equal((tomTatSoPancake(so, stock, undefined, 1) as any).con_nua, 1);
+    assert.equal((tomTatSoPancake(so, stock, [], undefined, 1) as any).con_nua, 1);
   });
 });
